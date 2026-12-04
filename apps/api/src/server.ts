@@ -553,7 +553,7 @@ async function replayHistoricalCreateOrderPreview(
   return { preview, receipt };
 }
 
-export async function buildServer(db: Kysely<Database>, options: { assistantTransport?: ModelTransport; wechatMember?: { config: WechatMemberConfig; service: WechatService; sms?: MemberSms } } = {}) {
+export async function buildServer(db: Kysely<Database>, options: { reconciliationSocketPath?: string; assistantTransport?: ModelTransport; wechatMember?: { config: WechatMemberConfig; service: WechatService; sms?: MemberSms } } = {}) {
   const allowedWebOrigins = webOriginAllowlist();
   const app = Fastify({ ajv: { customOptions: { discriminator: true } }, logger: { level: process.env.LOG_LEVEL ?? "info" }, genReqId: () => crypto.randomUUID() });
   const receiptSerializerCompiler = createReceiptSerializerCompiler();
@@ -692,7 +692,7 @@ export async function buildServer(db: Kysely<Database>, options: { assistantTran
   registerMembershipCatalog(app, db);
   registerPmsIntegration(app, db);
   registerExternalPayments(app, db);
-  registerPaymentAllocation(app, db);
+  registerPaymentAllocation(app, db, options.reconciliationSocketPath);
   registerDashboard(app, db);
   registerWorkbench(app, db);
   registerPaymentReconciliation(app, db);
@@ -710,7 +710,9 @@ export async function buildServer(db: Kysely<Database>, options: { assistantTran
     const noticeAdmins = principal.credentialType === "SESSION" && propertyIds.length
       ? await db.selectFrom("staff_profile_assignments").select("property_id").where("subject_id","=",principal.subjectId)
         .where("property_id","in",propertyIds).where("profile","=","ADMIN").execute() : [];
-    return { ...(noticeAdmins.length ? { memberNotificationAdminProperties: noticeAdmins.map(row => row.property_id) } : {}),
+    const reviewProperties = noticeAdmins.filter(row => principal.propertyAccess.get(row.property_id) === "WRITE").map(row => row.property_id);
+    return { ...(reviewProperties.length ? { reversedAllocationReviewProperties: reviewProperties } : {}),
+      ...(noticeAdmins.length ? { memberNotificationAdminProperties: noticeAdmins.map(row => row.property_id) } : {}),
       ...(wechatConfig && propertyIds.includes(wechatConfig.propertyId) ? { wechatMemberPropertyId: wechatConfig.propertyId } : {}),
       properties, inventoryUnits: await projectCatalogUnitNames(db, units), pricingPolicyVersions: policies, members: [], memberContracts: [], membershipProducts };
   });

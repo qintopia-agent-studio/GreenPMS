@@ -31,6 +31,11 @@ services:
       WECHAT_MEMBER_SMS_SDK_APP_ID: ${WECHAT_MEMBER_SMS_SDK_APP_ID:-}
       WECHAT_MEMBER_SMS_SIGN_NAME: ${WECHAT_MEMBER_SMS_SIGN_NAME:-}
       WECHAT_MEMBER_SMS_TEMPLATE_ID: ${WECHAT_MEMBER_SMS_TEMPLATE_ID:-}
+    volumes:
+      - type: bind
+        source: /run/greenpms-reconciliation
+        target: /run/greenpms-reconciliation
+        read_only: true
     ports:
       - "${APP_BIND:-127.0.0.1}:${APP_HOST_PORT:-4100}:4100"
     healthcheck:

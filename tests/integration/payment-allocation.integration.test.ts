@@ -10,6 +10,7 @@ import type { WecomBill } from "../../packages/db/src/wecom-client.ts";
 import { resetDatabase, testDatabaseUrl } from "../helpers/database.ts";
 import { runtimeDatabaseUrlForTesting } from "../helpers/runtime-database.ts";
 import { authScope } from "../helpers/auth-principals.ts";
+import { buildServer } from "../../apps/api/src/server.ts";
 
 // Dedicated synthetic database on the same server as the existing test suite.
 const defaultDatabaseUrl = new URL(testDatabaseUrl);
@@ -77,6 +78,50 @@ beforeEach(async () => {
 afterEach(async () => { await runtime?.destroy(); await db?.destroy(); vi.unstubAllEnvs(); });
 
 describe("payment allocation through real Preview/Confirm", () => {
+  it("shows unresolved shares only to an administrator of the requested property, without changing the ledger", async () => {
+    const id = await order(1, 61000);
+    await sync([bill("parent", 61000)]);
+    const source = await payment("parent");
+    const first = await execute(collect(id, source.id, 47400));
+    const second = await execute(collect(id, source.id, 13600));
+    for (const receipt of [first, second]) {
+      await execute({ commandType: "REVERSE_FACT", input: {
+        propertyId: demo.propertyId, orderId: id, reversesFactId: receipt.factRefs[0], note: "核对原流水占用"
+      } });
+    }
+    const ledger = await facts();
+    const app = await buildServer(createDatabase(runtimeDatabaseUrlForTesting(databaseUrl)));
+    try {
+      async function login(username: string) {
+        const response = await app.inject({ method: "POST", url: "/api/v1/auth/login", payload: { username, password: "demo-pass-2026" } });
+        expect(response.statusCode, response.body).toBe(200);
+        return { qintopia_session: response.cookies.find(c => c.name === "qintopia_session")!.value };
+      }
+      const admin = await login("admin");
+      const staff = await login("operator");
+      const read = (cookies: typeof admin, propertyId: string) => app.inject({
+        method: "GET", url: `/api/v2/orders/${id}/unreleased-reversals?propertyId=${propertyId}`, cookies
+      });
+      const response = await read(admin, demo.propertyId);
+      expect(response.statusCode, response.body).toBe(200);
+      expect(response.json().items.map((item: { amountMinor: number }) => item.amountMinor).sort()).toEqual([13600,47400]);
+      expect((await read(staff, demo.propertyId)).statusCode).toBe(403);
+      const other = "property_review_test";
+      await db.insertInto("properties").values({ id:other, code:"REVIEW-TEST", name:"第二物业", timezone:"Asia/Shanghai", currency:"CNY" }).execute();
+      expect((await read(admin, other)).statusCode).toBe(403);
+      await db.insertInto("subject_property_grants").values({ subject_id:principal.subjectId, property_id:other, access_level:"WRITE" }).execute();
+      await db.insertInto("staff_profile_assignments").values({ subject_id:principal.subjectId, property_id:other, profile:"STAFF" }).execute();
+      expect((await read(admin, other)).statusCode).toBe(403);
+      await db.updateTable("staff_profile_assignments").set({ profile:"ADMIN" }).where("subject_id","=",principal.subjectId).where("property_id","=",other).execute();
+      expect((await read(admin, other)).statusCode).toBe(404);
+      const meta = await app.inject({ method:"GET", url:"/api/v1/meta", cookies:admin });
+      expect(meta.json().reversedAllocationReviewProperties).toEqual(expect.arrayContaining([demo.propertyId, other]));
+      expect(await facts()).toEqual(ledger);
+      expect((await payment("parent")).remainingMinor).toBe(0);
+    } finally {
+      await app.close();
+    }
+  });
   it("allocates 100000 as 40000/60000 and keeps the partial bill discoverable", async () => {
     const a = await order(1, 40000), b = await order(3, 60000);
     await sync([bill("parent")]);

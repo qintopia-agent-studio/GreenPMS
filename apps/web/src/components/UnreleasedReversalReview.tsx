@@ -1,0 +1,166 @@
+import { useEffect, useRef, useState } from "react";
+import { api } from "../api";
+import { formatMinor, InlineError } from "../uiBasic";
+
+type Result = Awaited<ReturnType<typeof api.unreleasedReversals>>;
+type Preview = Awaited<ReturnType<typeof api.reconcileReversal>>;
+
+export function UnreleasedReversalReview({
+  propertyId,
+  orderId,
+  onCommitted,
+  blocked,
+}: {
+  propertyId: string;
+  orderId: string;
+  onCommitted: () => void;
+  blocked: boolean;
+}) {
+  const [open, setOpen] = useState(false);
+  const [result, setResult] = useState<Result>();
+  const [error, setError] = useState<unknown>();
+  const [actionError, setActionError] = useState<unknown>();
+  const [preview, setPreview] = useState<{ billId: string; data: Preview }>();
+  const [busy, setBusy] = useState(false);
+  const pending = useRef(false);
+  const alive = useRef(true);
+  const [revision, setRevision] = useState(0);
+  useEffect(() => {
+    alive.current = true;
+    return () => {
+      alive.current = false;
+    };
+  }, []);
+  useEffect(() => {
+    if (!open) return;
+    const controller = new AbortController();
+    setError(undefined);
+    void api
+      .unreleasedReversals(propertyId, orderId, controller.signal)
+      .then((data) => {
+        if (!controller.signal.aborted) setResult(data);
+      })
+      .catch((e) => {
+        if (!controller.signal.aborted) setError(e);
+      });
+    return () => controller.abort();
+  }, [propertyId, orderId, open, revision]);
+  async function act(billId: string, confirm = false) {
+    if (pending.current || blocked) return;
+    const ticket = confirm && preview?.billId === billId ? preview.data.ticket : undefined;
+    if (confirm && !ticket) return;
+    pending.current = true;
+    setBusy(true);
+    setActionError(undefined);
+    setPreview(undefined);
+    try {
+      const data = await api.reconcileReversal(
+        propertyId,
+        orderId,
+        billId,
+        ticket ? { mode: "execute", confirmation: true, ticket } : { mode: "preview" },
+      );
+      if (!alive.current) return;
+      if (data.status === "verified") {
+        setRevision((n) => n + 1);
+        onCommitted();
+      } else setPreview({ billId, data });
+    } catch (e) {
+      if (alive.current) {
+        setActionError(e);
+        if (confirm) {
+          setRevision((n) => n + 1);
+          onCommitted();
+        }
+      }
+    } finally {
+      pending.current = false;
+      if (alive.current) setBusy(false);
+    }
+  }
+  return (
+    <details
+      className="detail-disclosure"
+      onToggle={(e) => {
+        setOpen(e.currentTarget.open);
+        if (!e.currentTarget.open) setPreview(undefined);
+      }}
+    >
+      <summary>核对已冲销的企微收款占用</summary>
+      {error ? (
+        <InlineError error={error} title="未能读取流水及回执" />
+      ) : !result ? (
+        <p>正在核对流水…</p>
+      ) : (
+        <>
+          {result.receipts.map((r) => (
+            <p role="status" key={r.operation}>
+              已核销 {formatMinor(r.amountMinor, "CNY")} 至原单，流水 {r.reference}，回执 {r.operation}。
+            </p>
+          ))}
+          {!result.items.length ? (
+            <p>本单没有已全额冲销且仍占用流水的收款分配。</p>
+          ) : (
+            <>
+              <div className="table-region">
+                <table className="data-table compact-table">
+                  <caption>已冲销、尚未释放的分配</caption>
+                  <thead>
+                    <tr>
+                      <th>企微流水号</th>
+                      <th>占用金额</th>
+                      <th>原登记编号</th>
+                      <th>冲销编号</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {result.items.map((i) => (
+                      <tr key={i.allocationId}>
+                        <td>{i.reference}</td>
+                        <td>{formatMinor(i.amountMinor, "CNY")}</td>
+                        <td>{i.originalFactId}</td>
+                        <td>{i.reversalFactId}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+              {Array.from(new Map(result.items.map((i) => [i.billId, i.reference]))).map(([id, reference]) => (
+                <button
+                  type="button"
+                  className="button button-secondary"
+                  key={id}
+                  disabled={busy || blocked}
+                  onClick={() => void act(id)}
+                >
+                  预览流水 {reference} 核销
+                </button>
+              ))}
+            </>
+          )}
+          {preview?.data.ticket && (
+            <section aria-label="原单核销预览">
+              <p>
+                {preview.data.reason}。将释放 {preview.data.shares} 笔占用，将
+                {formatMinor(preview.data.amountMinor, "CNY")} 核销回当前订单。当前欠款{" "}
+                {formatMinor(preview.data.dueMinor, "CNY")}，预计核销后为零。
+              </p>
+              <button
+                type="button"
+                className="button button-primary"
+                disabled={busy || blocked}
+                onClick={() => void act(preview.billId, true)}
+              >
+                确认核销回原单
+              </button>
+              <button type="button" className="button button-secondary" onClick={() => setPreview(undefined)}>
+                取消
+              </button>
+            </section>
+          )}
+        </>
+      )}
+      {actionError ? <InlineError error={actionError} title="未取得核销回执，请核对原单记录" /> : null}
+    </details>
+  );
+}

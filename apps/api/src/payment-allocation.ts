@@ -1,12 +1,16 @@
 import { Type } from '@sinclair/typebox';
 import type { FastifyInstance } from 'fastify';
-import type { Kysely } from 'kysely';
+import { sql, type Kysely } from 'kysely';
+import { DomainError } from '@qintopia/contracts';
 import type { Database } from '@qintopia/db';
 import { listPaymentAllocations, type PaymentAllocationQuery } from '../../../packages/db/src/payment-allocation.ts';
 import { listRetainedFunds, type RetainedFundsQuery } from '../../../packages/db/src/retained-funds.ts';
 import { requirePrincipal, requirePropertyAccess } from './auth.ts';
 import { ErrorResponse, Id } from './schemas.ts';
 import { paymentRefundContextSchemas } from './payment-reconciliation.ts';
+import { registerReconciliationAction } from "./reversed-allocation-action.ts";
+import { registerReversedAllocationCase } from './reversed-allocation-case.ts';
+import { staffSessionContext } from './account-management.ts';
 const opt=(schema:ReturnType<typeof Type.String>)=>Type.Optional(schema);
 const nullableId=Type.Union([Id,Type.Null()]);
 const int=Type.Integer({minimum:0,maximum:2147483647});
@@ -17,7 +21,62 @@ const allocationItem=Type.Object({id:Id,kind:Type.Union([Type.Literal('COLLECTIO
   allocatedMinor:int,remainingMinor:int,allocations:Type.Array(Type.Object({id:Id,orderId:Id,factId:Id,amountMinor:int,released:Type.Boolean(),createdAt:Type.String()})),...paymentRefundContextSchemas});
 const retainedItem=Type.Object({id:Id,propertyId:Id,sourceOrderId:Id,sourceFactId:Id,billId:Id,ownerName:Type.String(),ownerContact:Type.String(),confirmationNote:Type.String(),
   amountMinor:int,usedMinor:int,refundedMinor:int,releasedMinor:int,remainingMinor:int,createdAt:Type.String()});
-export function registerPaymentAllocation(app:FastifyInstance,db:Kysely<Database>){
+export function registerPaymentAllocation(app:FastifyInstance,db:Kysely<Database>,socketPath?:string){
+  registerReversedAllocationCase(app, db);
+  registerReconciliationAction(app, db, socketPath);
+  app.get('/api/v2/orders/:orderId/unreleased-reversals', {
+    schema: {
+      tags: ['queries'],
+      params: Type.Object({ orderId: Id }, { additionalProperties: false }),
+      querystring: Type.Object({ propertyId: Id }, { additionalProperties: false }),
+      response: {
+        200: Type.Object({ items: Type.Array(Type.Object({
+          billId: Id, reference: Type.String(), amountMinor: int, allocationId: Id,
+          originalFactId: Id, reversalFactId: Id
+        })), receipts: Type.Array(Type.Object({operation:Id, fact:Id, reference:Type.String(), amountMinor:int})) }),
+        401: ErrorResponse, 403: ErrorResponse, 404: ErrorResponse
+      }
+    }
+  }, async (request, reply) => {
+    const principal = await requirePrincipal(db, request);
+    const { propertyId } = request.query as { propertyId: string };
+    const { orderId } = request.params as { orderId: string };
+    reply.header('Cache-Control', 'no-store');
+    return db.transaction().setIsolationLevel('repeatable read').execute(async trx => {
+      await sql`SET TRANSACTION READ ONLY`.execute(trx);
+      const actor = await staffSessionContext(trx, principal, propertyId);
+      if (actor.profile !== 'ADMIN') throw new DomainError('INSUFFICIENT_ACCESS', '仅本物业管理员可核对已冲销流水占用', 403);
+      const order = await trx.selectFrom('orders').select('id').where('id', '=', orderId)
+        .where('property_id', '=', propertyId).executeTakeFirst();
+      if (!order) throw new DomainError('NOT_FOUND', '当前物业未找到该订单', 404);
+      const result = await sql<{
+        billId: string; reference: string; amountMinor: number; allocationId: string; originalFactId: string; reversalFactId: string;
+      }>`
+        SELECT b.id AS "billId", b.reference, a.amount_minor AS "amountMinor", a.id AS "allocationId",
+               f.fact_id AS "originalFactId", r.fact_id AS "reversalFactId"
+        FROM collection_facts f
+        JOIN external_payment_allocations a ON a.collection_fact_id=f.fact_id
+        JOIN external_payment_bills b ON b.id=a.bill_id AND b.property_id=${propertyId}
+        JOIN collection_facts r ON r.reverses_fact_id=f.fact_id AND r.order_id=f.order_id
+        WHERE f.order_id=${orderId} AND f.fact_type='COLLECTION' AND f.method='WECOM' AND f.currency='CNY'
+          AND b.kind='COLLECTION' AND f.transaction_reference=b.reference
+          AND r.fact_type='REVERSAL' AND r.net_effect_minor=-f.net_effect_minor
+          AND r.amount_minor=f.amount_minor AND f.amount_minor=a.amount_minor
+          AND NOT EXISTS (SELECT FROM external_payment_allocation_releases x WHERE x.allocation_id=a.id)
+        ORDER BY b.id,a.id,r.fact_id
+      `.execute(trx);
+      const receipts = await sql<{operation:string; fact:string; reference:string; amountMinor:number}>`
+        SELECT c.id AS operation, f.fact_id AS fact, b.reference, a.amount_minor AS "amountMinor"
+        FROM collection_facts f JOIN external_payment_allocations a ON a.collection_fact_id=f.fact_id
+        JOIN external_payment_bills b ON b.id=a.bill_id AND b.property_id=${propertyId}
+        JOIN command_executions c ON c.id=f.command_id AND c.property_id=b.property_id AND c.state='APPLIED'
+        JOIN command_receipts r ON r.command_id=c.id AND r.business_committed
+        WHERE f.order_id=${orderId} AND EXISTS(SELECT FROM audit_entries e WHERE e.command_id=c.id
+          AND e.action='SINGLE_BILL_REPAIR' AND e.decision='ALLOWED' AND e.subject_id=c.subject_id)
+        ORDER BY r.committed_at DESC`.execute(trx);
+      return { items: result.rows, receipts: receipts.rows };
+    });
+  });
   app.get('/api/v2/external-payments',{schema:{tags:['queries'],querystring:Type.Object({propertyId:Id,kind:Type.Union([Type.Literal('COLLECTION'),Type.Literal('REFUND')]),
     recommended:Type.Optional(Type.Boolean()),amountMinor:Type.Optional(Type.Integer({minimum:1,maximum:2147483647})),query:opt(Type.String({maxLength:200})),
     status:Type.Optional(Type.Union(['AVAILABLE','PARTIALLY_MATCHED','ALL','MATCHED','HISTORICAL'].map(x=>Type.Literal(x)))),begin:opt(Type.String({format:'date-time'})),end:opt(Type.String({format:'date-time'})),

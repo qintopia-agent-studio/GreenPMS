@@ -2864,6 +2864,7 @@ export const MembershipProductRowSchema = strictObject({
 });
 
 export const MetaResponseSchema = strictObject({
+  reversedAllocationReviewProperties: Type.Optional(Type.Array(Id)),
   memberNotificationAdminProperties: Type.Optional(Type.Array(Type.String())),
   wechatMemberPropertyId: Type.Optional(Type.String()),
   properties: Type.Array(PropertyRowSchema),
