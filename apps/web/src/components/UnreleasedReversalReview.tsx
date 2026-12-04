@@ -8,10 +8,27 @@ export function UnreleasedReversalReview({ propertyId, orderId }: { propertyId: 
   const [open, setOpen] = useState(false);
   const [result, setResult] = useState<Result>();
   const [error, setError] = useState<unknown>();
+  const [downloadError, setDownloadError] = useState<unknown>();
+  async function downloadCase(billId: string) {
+    setDownloadError(undefined);
+    try {
+      const data = await api.reversedAllocationCase(propertyId, orderId, billId);
+      const blob = new Blob([JSON.stringify(data, null, 2)], { type: "application/json" });
+      const href = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = href;
+      link.download = `reconciliation-${billId}.json`;
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(href), 1000);
+    } catch (cause) {
+      setDownloadError(cause);
+    }
+  }
   useEffect(() => {
     if (!open) return;
     const controller = new AbortController();
     setResult(undefined);
+    setDownloadError(undefined);
     setError(undefined);
     void api.unreleasedReversals(propertyId, orderId, controller.signal).then(value => {
       if (!controller.signal.aborted) setResult(value);
@@ -33,6 +50,12 @@ export function UnreleasedReversalReview({ propertyId, orderId }: { propertyId: 
           <td>{item.reference}</td><td>{formatMinor(item.amountMinor, "CNY")}</td>
           <td>{item.originalFactId}</td><td>{item.reversalFactId}</td>
         </tr>)}</tbody>
-      </table></div>}
+      </table>
+        {Array.from(new Set(result.items.map(item => item.billId))).map(billId => {
+          const reference = result.items.find(item => item.billId === billId)!.reference;
+          return <p key={billId}><button type="button" className="button button-secondary" onClick={() => void downloadCase(billId)}>导出流水 {reference} 的核销工单资料</button></p>;
+        })}
+        {downloadError ? <InlineError error={downloadError} title="未能导出更正工单" /> : null}
+      </div>}
   </details>;
 }

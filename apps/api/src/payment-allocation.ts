@@ -8,6 +8,7 @@ import { listRetainedFunds, type RetainedFundsQuery } from '../../../packages/db
 import { requirePrincipal, requirePropertyAccess } from './auth.ts';
 import { ErrorResponse, Id } from './schemas.ts';
 import { paymentRefundContextSchemas } from './payment-reconciliation.ts';
+import { registerReversedAllocationCase } from './reversed-allocation-case.ts';
 import { staffSessionContext } from './account-management.ts';
 const opt=(schema:ReturnType<typeof Type.String>)=>Type.Optional(schema);
 const nullableId=Type.Union([Id,Type.Null()]);
@@ -20,6 +21,7 @@ const allocationItem=Type.Object({id:Id,kind:Type.Union([Type.Literal('COLLECTIO
 const retainedItem=Type.Object({id:Id,propertyId:Id,sourceOrderId:Id,sourceFactId:Id,billId:Id,ownerName:Type.String(),ownerContact:Type.String(),confirmationNote:Type.String(),
   amountMinor:int,usedMinor:int,refundedMinor:int,releasedMinor:int,remainingMinor:int,createdAt:Type.String()});
 export function registerPaymentAllocation(app:FastifyInstance,db:Kysely<Database>){
+  registerReversedAllocationCase(app, db);
   app.get('/api/v2/orders/:orderId/unreleased-reversals', {
     schema: {
       tags: ['queries'],

@@ -223,6 +223,8 @@ export const api = {
   externalPayments: (query: Record<string, string>, signal?: AbortSignal) => request<ExternalPaymentList>(
     `/api/v1/external-payments?${new URLSearchParams(query)}`, signal ? { signal } : {}),
   paymentAllocations: (query: Record<string, string>, signal?: AbortSignal) => request<PaymentAllocationList>(`/api/v2/external-payments?${new URLSearchParams(query)}`, signal ? { signal } : {}),
+  reversedAllocationCase: (propertyId: string, orderId: string, billId: string) =>
+    request<Record<string, unknown>>(`/api/v2/orders/${encodeURIComponent(orderId)}/unreleased-reversals/${encodeURIComponent(billId)}/case?${new URLSearchParams({ propertyId })}`),
   unreleasedReversals: (propertyId: string, orderId: string, signal: AbortSignal) =>
     request<{ items: Array<{ billId: string; reference: string; amountMinor: number; allocationId: string; originalFactId: string; reversalFactId: string }> }>(
       `/api/v2/orders/${encodeURIComponent(orderId)}/unreleased-reversals?${new URLSearchParams({ propertyId })}`, { signal }),

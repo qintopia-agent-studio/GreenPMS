@@ -13,7 +13,7 @@ export interface AssistantKnowledgeTopic {
   sources: readonly string[];
   content: string;
 }
-export const assistantKnowledgeRevision = "2026-11-19.4";
+export const assistantKnowledgeRevision = "2026-12-04.1";
 export const assistantKnowledgeBaseline = "1.9.1";
 
 export const assistantKnowledgeTopics: readonly AssistantKnowledgeTopic[] = [
@@ -68,7 +68,7 @@ export const assistantKnowledgeTopics: readonly AssistantKnowledgeTopic[] = [
   },
   {
     id: "booking", title: "新建预订、渠道、免费住宿与报价", commands: ["CREATE_ORDER"],
-    sources: ["docs/implementation/spec-historical-payment-reconciliation.md", "docs/implementation/direct-stay-amount-precision.md", "docs/implementation/channel-amount-precision.md", "apps/web/src/pages/InventoryPage.tsx", "apps/web/src/ui.tsx", "待开发项/QinTopia-PMS-在住升级会员与历史补录-实施规格.md"],
+    sources: ["docs/implementation/spec-reversed-allocation-reconciliation.md", "docs/implementation/spec-historical-payment-reconciliation.md", "docs/implementation/direct-stay-amount-precision.md", "docs/implementation/channel-amount-precision.md", "apps/web/src/pages/InventoryPage.tsx", "apps/web/src/ui.tsx", "待开发项/QinTopia-PMS-在住升级会员与历史补录-实施规格.md"],
     content: `从房态空闲位置或页面新建入口开始，核对房间/床位、入住与离店日期、住宿人及住宿类型。普通住宿的手工本单金额支持最多两位小数，包括企微直订及住宿补录，例如387.50元；本单金额与实际收款是两个字段，都需按真实金额填写，不要取整或改渠道绕过。政策基础价仍按原规则计算，人工调价原因仍必填；会员卡价格及免费零价规则保持不变。普通住宿按表单选择渠道并填写所需渠道订单号；渠道是订单来源，不等于收款方式。游牧岛、携程、美团的“本单渠道应结金额”按平台应结给物业的金额填写，支持最多两位小数，例如277.20元；新建、改期、续住、缩短、换房和金额更正均保留角分，不要自行取整。金额更正需填写原因；已退房的外部渠道订单可追加应结金额更正，不改变退房、库存或历史收退款。已取消、未到及撤销入住订单仍不能用金额更正恢复应结金额；不能把更正金额或取消订单当作平台已退款的证明。会员住宿通过选择会员计算覆盖，不把它伪装成渠道订单。
 报价后核对金额、住宿范围和规则，再提交预订；报价、预订、办理入住是不同步骤。价格以当前表单和服务端报价为准，不能由助手凭记忆计算或承诺。
 普通非会员 WECOM 新建及更正金额必须大于0；正式免费住宿、会员权益覆盖的合法零现金除外，有会员档案不等于使用权益。免费住宿按正式免费住宿入口填写依据，不伪造一笔现金或企微收款；渠道差额按页面说明处理，不用改订单金额或重复记收款来消除未知差额。`
@@ -123,7 +123,7 @@ export const assistantKnowledgeTopics: readonly AssistantKnowledgeTopic[] = [
     id: "payment-allocation", title: "一笔钱覆盖两个或多个预订", commands: ["RECORD_COLLECTION"],
     sources: ["docs/implementation/spec-historical-payment-reconciliation.md", "docs/implementation/spec-payment-allocation-retained-funds.md", "apps/web/src/components/OrderFundsFormDialog.tsx", "apps/web/src/components/ExternalPaymentPicker.tsx"],
     content: `同店企微到账可分配至多张普通直订单，会员订单收款仍整笔独占。分配和流水来源均启用时，在每单选同一成功流水，填本单份额，核对剩余额度，逐单预览确认。未启用时整笔匹配。
-有冲销记录的订单中，本物业可写管理员可展开“核对已冲销的企微收款占用”，查看金额、流水及原登记和冲销编号。仅查询，勿重复收款。
+本物业可写管理员在订单页展开“核对已冲销的企微收款占用”，可导出工单。独立维护账号核销后查原单欠款，勿重复收款。
 合付款保留各单真实合同金额，按真实份额分配；款记在另一单不能调0或改免费/权益绕过。历史归属及已退房零价错误交管理员核对，助手不承诺已修复。
 例：同收1000元，A订单分400元，B订单选择同一流水分600元；三个或更多订单同理。现金和银行款按实际凭据登记。昵称、金额相同不能证明归属。`
   },
