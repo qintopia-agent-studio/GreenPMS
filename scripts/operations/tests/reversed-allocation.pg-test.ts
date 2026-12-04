@@ -1,3 +1,5 @@
+import { createReconciliationService } from "../../../packages/db/src/maintenance/reconciliation-web.ts";
+import { buildWebReconciliationPlan } from "../../../packages/db/src/maintenance/web-reconciliation-plan.ts";
 // Run with: node --import tsx --test scripts/operations/tests/reversed-allocation.pg-test.ts
 // initdb/pg_ctl must be on PATH. All connections use a fresh private Unix socket.
 import test from "node:test";
@@ -318,7 +320,12 @@ test("sealed reconciliation runs only as the independent property administrator"
   // Clone the clean preview snapshot for an actual refund arriving before confirmation.
   const dump = join(temp, "before.dump");
   execFileSync("pg_dump", ["-Fc", "-f", dump, url("fixture_root")]);
-  for (const database of ["refund_fixture", "lost_receipt_fixture"]) {
+  for (const database of [
+    "refund_fixture",
+    "lost_receipt_fixture",
+    "web_fixture",
+    ...(process.env.PMS_TEST_BROWSER_EXECUTABLE ? ["web_ui_fixture"] : []),
+  ]) {
     await sql.raw("CREATE DATABASE " + database + " OWNER operator").execute(db);
     execFileSync("pg_restore", ["--exit-on-error", "-d", url("fixture_root", database), dump]);
   }
@@ -337,6 +344,135 @@ test("sealed reconciliation runs only as the independent property administrator"
     await refundDb.destroy();
   }
 
+  process.env.SINGLE_BILL_MAINTENANCE_URL = url("operator", "web_fixture");
+  const socketPath = join(temp, "pms.sock");
+  const service = createReconciliationService((target, session, secret) =>
+    buildWebReconciliationPlan(target, session, secret, async (database) => {
+      assert.equal(database, "web_fixture");
+      return "isolated clone restore";
+    }),
+  );
+  await new Promise<void>((resolve, reject) => {
+    service.once("error", reject);
+    service.listen(socketPath, resolve);
+  });
+  const webApp = await buildServer(createDatabase(url("qintopia_runtime", "web_fixture")), {
+    reconciliationSocketPath: socketPath,
+  });
+  const control = createDatabase(url("fixture_root", "web_fixture"));
+  try {
+    const endpoint = `/api/v2/orders/${order}/unreleased-reversals/${bill}/action`;
+    const login = async () => {
+      const r = await webApp.inject({
+        method: "POST",
+        url: "/api/v1/auth/login",
+        payload: { username: "operator", password: "demo-pass-2026" },
+      });
+      assert.equal(r.statusCode, 200, r.body);
+      return { qintopia_session: r.cookies.find((c) => c.name === "qintopia_session")!.value };
+    };
+    const clerk = await login();
+    const action = (who: typeof clerk, payload: Record<string, unknown>) =>
+      webApp.inject({ method: "POST", url: endpoint, cookies: who, payload: { propertyId: property, ...payload } });
+    assert.equal((await action(cookies, { mode: "preview" })).statusCode, 403);
+    assert.equal((await action(clerk, { mode: "preview", propertyId: "other-property" })).statusCode, 403);
+    const preview = await action(clerk, { mode: "preview" });
+    assert.equal(preview.statusCode, 200, preview.body);
+    assert.equal(preview.json().dueMinor, 15000);
+    const confirm = { mode: "execute", confirmation: true, ticket: preview.json().ticket };
+    assert.equal((await action(await login(), confirm)).statusCode, 409);
+    await control
+      .updateTable("staff_profile_assignments")
+      .set({ profile: "STAFF" })
+      .where("subject_id", "=", plan.subject)
+      .where("property_id", "=", property)
+      .execute();
+    assert.equal((await action(clerk, confirm)).statusCode, 403);
+    await control
+      .updateTable("staff_profile_assignments")
+      .set({ profile: "ADMIN" })
+      .where("subject_id", "=", plan.subject)
+      .where("property_id", "=", property)
+      .execute();
+    const [one, two] = await Promise.all([action(clerk, confirm), action(clerk, confirm)]);
+    assert.equal(one.statusCode, 200, one.body);
+    assert.equal(two.statusCode, 200, two.body);
+    assert.equal(one.json().fact, two.json().fact);
+    assert.equal(one.json().dueMinor, 0);
+    const list = await webApp.inject({
+      method: "GET",
+      url: `/api/v2/orders/${order}/unreleased-reversals?propertyId=${property}`,
+      cookies: clerk,
+    });
+    assert.equal(list.json().items.length, 0);
+    assert.equal(list.json().receipts[0].fact, one.json().fact);
+    const audit = await control
+      .selectFrom("audit_entries")
+      .select(["subject_id", "metadata"])
+      .where("command_id", "=", one.json().operation)
+      .executeTakeFirstOrThrow();
+    assert.equal(audit.subject_id, plan.subject);
+    assert.ok((audit.metadata as { webSessionId: string }).webSessionId);
+    const detail = await webApp.inject({ method: "GET", url: "/api/v1/orders/" + order, cookies: clerk });
+    assert.equal(detail.json().amounts.collectionDifference.minorUnits, 0);
+  } finally {
+    await webApp.close();
+    await control.destroy();
+    await new Promise<void>((resolve) => service.close(() => resolve()));
+  }
+  if (process.env.PMS_TEST_BROWSER_EXECUTABLE) {
+    const { chromium } = await import("@playwright/test");
+    const uiSocket = join(temp, "browser.sock");
+    const uiService = createReconciliationService((target, id, secret) =>
+      buildWebReconciliationPlan(target, id, secret, async () => "isolated browser clone"),
+    );
+    await new Promise<void>((resolve, reject) => {
+      uiService.once("error", reject);
+      uiService.listen(uiSocket, resolve);
+    });
+    process.env.SINGLE_BILL_MAINTENANCE_URL = url("operator", "web_ui_fixture");
+    const oldOrigin = process.env.WEB_ORIGIN;
+    const origin = "http://127.0.0.1:49283";
+    process.env.WEB_ORIGIN = origin;
+    const uiApp = await buildServer(createDatabase(url("qintopia_runtime", "web_ui_fixture")), {
+      reconciliationSocketPath: uiSocket,
+    });
+    const browser = await chromium.launch({ executablePath: process.env.PMS_TEST_BROWSER_EXECUTABLE, headless: true });
+    try {
+      await uiApp.listen({ host: "127.0.0.1", port: 49283 });
+      const context = await browser.newContext();
+      const login = await uiApp.inject({
+        method: "POST",
+        url: "/api/v1/auth/login",
+        payload: { username: "operator", password: "demo-pass-2026" },
+      });
+      assert.equal(login.statusCode, 200, login.body);
+      await context.addCookies([
+        {
+          name: "qintopia_session",
+          value: login.cookies.find((c) => c.name === "qintopia_session")!.value,
+          url: origin,
+        },
+      ]);
+      const page = await context.newPage();
+      await page.goto(origin + "/orders/" + order);
+      await page.getByText("核对已冲销的企微收款占用", { exact: true }).click({ timeout: 15000 });
+      await page.getByRole("button", { name: /预览流水.*核销/ }).click({ timeout: 10000 });
+      await page.getByRole("button", { name: "确认核销回原单" }).click({ timeout: 10000 });
+      await page
+        .getByRole("status")
+        .filter({ hasText: /已核销.*至原单/ })
+        .waitFor({ timeout: 15000 });
+      const response = await context.request.get(origin + "/api/v1/orders/" + order);
+      assert.equal((await response.json()).amounts.collectionDifference.minorUnits, 0);
+    } finally {
+      await browser.close();
+      await uiApp.close();
+      await new Promise<void>((resolve) => uiService.close(() => resolve()));
+      if (oldOrigin === undefined) delete process.env.WEB_ORIGIN;
+      else process.env.WEB_ORIGIN = oldOrigin;
+    }
+  }
   const lostReceiptPlan = { ...plan, database: "lost_receipt_fixture" };
   process.env.SINGLE_BILL_MAINTENANCE_URL = url("operator", "lost_receipt_fixture");
   // Drop only the successful write transaction's acknowledgement, after Postgres commits it.

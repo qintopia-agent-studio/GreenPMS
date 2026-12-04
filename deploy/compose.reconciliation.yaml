@@ -1,0 +1,22 @@
+# Separate from the business API. Start only in a provisioned maintenance environment.
+services:
+  reconciliation:
+    image: ${GREENPMS_IMAGE:?GREENPMS_IMAGE must match the deployed immutable release}
+    pull_policy: never
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    command: ["node", "packages/db/src/maintenance/reconciliation-service-main.js"]
+    env_file: [/etc/greenpms/reconciliation.env]
+    environment:
+      PMS_PAYMENT_ALLOCATION_ENABLED: ${PMS_PAYMENT_ALLOCATION_ENABLED:-false}
+    volumes:
+      - type: bind
+        source: /run/greenpms-reconciliation
+        target: /run/greenpms-reconciliation
+        bind: {create_host_path: false}
+      - type: bind
+        source: /etc/greenpms/reconciliation-recovery.json
+        target: /etc/greenpms/reconciliation-recovery.json
+        read_only: true
+        bind: {create_host_path: false}

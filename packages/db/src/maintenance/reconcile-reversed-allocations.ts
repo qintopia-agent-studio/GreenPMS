@@ -16,6 +16,7 @@ export async function reconcileReversedAllocations(
   plan: ReconciliationPlan,
   approvedDigest: string,
   mode: MaintenanceMode,
+  web?: { subject: string; sessionId: string; sessionHash: string; expires?: number; expectedBaseline?: string },
 ) {
   assert(["preview", "execute", "verify"].includes(mode), "无效执行模式");
   validatePlan(plan, approvedDigest);
@@ -45,6 +46,13 @@ export async function reconcileReversedAllocations(
         AND s.status='ACTIVE' AND g.access_level='WRITE' ${lock ? sql`FOR SHARE OF s,g,c,profile` : sql``}`.execute(
       trx,
     );
+    if (web) {
+      assert.equal(web.subject, plan.subject, "当前账号与授权办理账号不符");
+      const session = await sql`SELECT id FROM web_sessions WHERE id=${web.sessionId} AND subject_id=${plan.subject}
+        AND secret_hash=${web.sessionHash} AND revoked_at IS NULL AND expires_at>clock_timestamp()
+        ${lock ? sql`FOR SHARE` : sql``}`.execute(trx);
+      assert.equal(session.rows.length, 1, "办理会话已失效");
+    }
     assert(result.rows.length === 1, "无匹配的具名维护登录、数据库所有者或物业登记权限");
   }
   async function readAndValidateLedger(trx: Tx, committed: boolean) {
@@ -200,7 +208,9 @@ export async function reconcileReversedAllocations(
       AND c.subject_id=${plan.subject} AND c.credential_id=${credentialId} AND c.request_hash=${stableHash(input)} AND r.execution_status='EXECUTED' AND r.business_committed
       AND r.fact_refs=${JSON.stringify([a.fact])}::jsonb AND r.resource_refs=${JSON.stringify([plan.order])}::jsonb AND r.result->>'factId'=${a.fact}
       AND a.subject_id=c.subject_id AND a.credential_id=c.credential_id AND a.correlation_id=c.id AND a.action='SINGLE_BILL_REPAIR' AND a.decision='ALLOWED'
-      AND a.reason=${JSON.stringify(reason)}::jsonb AND a.metadata=${JSON.stringify(evidence)}::jsonb`.execute(trx)
+      AND a.reason=${JSON.stringify(reason)}::jsonb AND (a.metadata - 'webSessionId')=${JSON.stringify(evidence)}::jsonb`.execute(
+        trx,
+      )
     ).rows;
     assert.equal(audit.length, 1, "本次独立授权、回执或历史指纹不匹配");
     const events = (
@@ -265,6 +275,10 @@ export async function reconcileReversedAllocations(
           if (await operationExists(trx)) return readAndValidateLedger(trx, true);
           const before = await readAndValidateLedger(trx, false);
           if (mode === "preview") return before;
+          if (web) {
+            assert(web.expires && web.expires > Date.now(), "预览已过期");
+            assert.equal(web.expectedBaseline, before.baseline, "预览依据已变化，请重新预览");
+          }
           for (const [i, s] of plan.shares.entries()) {
             // 旧命令仅作外键来源；本次维护授权写在以下独立审计中，失败则同时回滚。
             await sql`INSERT INTO external_payment_allocation_releases(id,allocation_id,reversal_fact_id,command_id)
@@ -340,6 +354,7 @@ export async function reconcileReversedAllocations(
                 login: plan.login,
                 database: plan.database,
                 recoveryEvidence: plan.recoveryEvidence,
+                ...(web ? { webSessionId: web.sessionId } : {}),
                 baseline: before.baseline,
                 links: plan.shares.map((s, i) => ({
                   ...s,

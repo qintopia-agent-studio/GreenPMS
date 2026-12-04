@@ -8,6 +8,7 @@ import { listRetainedFunds, type RetainedFundsQuery } from '../../../packages/db
 import { requirePrincipal, requirePropertyAccess } from './auth.ts';
 import { ErrorResponse, Id } from './schemas.ts';
 import { paymentRefundContextSchemas } from './payment-reconciliation.ts';
+import { registerReconciliationAction } from "./reversed-allocation-action.ts";
 import { registerReversedAllocationCase } from './reversed-allocation-case.ts';
 import { staffSessionContext } from './account-management.ts';
 const opt=(schema:ReturnType<typeof Type.String>)=>Type.Optional(schema);
@@ -20,8 +21,9 @@ const allocationItem=Type.Object({id:Id,kind:Type.Union([Type.Literal('COLLECTIO
   allocatedMinor:int,remainingMinor:int,allocations:Type.Array(Type.Object({id:Id,orderId:Id,factId:Id,amountMinor:int,released:Type.Boolean(),createdAt:Type.String()})),...paymentRefundContextSchemas});
 const retainedItem=Type.Object({id:Id,propertyId:Id,sourceOrderId:Id,sourceFactId:Id,billId:Id,ownerName:Type.String(),ownerContact:Type.String(),confirmationNote:Type.String(),
   amountMinor:int,usedMinor:int,refundedMinor:int,releasedMinor:int,remainingMinor:int,createdAt:Type.String()});
-export function registerPaymentAllocation(app:FastifyInstance,db:Kysely<Database>){
+export function registerPaymentAllocation(app:FastifyInstance,db:Kysely<Database>,socketPath?:string){
   registerReversedAllocationCase(app, db);
+  registerReconciliationAction(app, db, socketPath);
   app.get('/api/v2/orders/:orderId/unreleased-reversals', {
     schema: {
       tags: ['queries'],
@@ -31,7 +33,7 @@ export function registerPaymentAllocation(app:FastifyInstance,db:Kysely<Database
         200: Type.Object({ items: Type.Array(Type.Object({
           billId: Id, reference: Type.String(), amountMinor: int, allocationId: Id,
           originalFactId: Id, reversalFactId: Id
-        })) }),
+        })), receipts: Type.Array(Type.Object({operation:Id, fact:Id, reference:Type.String(), amountMinor:int})) }),
         401: ErrorResponse, 403: ErrorResponse, 404: ErrorResponse
       }
     }
@@ -63,7 +65,16 @@ export function registerPaymentAllocation(app:FastifyInstance,db:Kysely<Database
           AND NOT EXISTS (SELECT FROM external_payment_allocation_releases x WHERE x.allocation_id=a.id)
         ORDER BY b.id,a.id,r.fact_id
       `.execute(trx);
-      return { items: result.rows };
+      const receipts = await sql<{operation:string; fact:string; reference:string; amountMinor:number}>`
+        SELECT c.id AS operation, f.fact_id AS fact, b.reference, a.amount_minor AS "amountMinor"
+        FROM collection_facts f JOIN external_payment_allocations a ON a.collection_fact_id=f.fact_id
+        JOIN external_payment_bills b ON b.id=a.bill_id AND b.property_id=${propertyId}
+        JOIN command_executions c ON c.id=f.command_id AND c.property_id=b.property_id AND c.state='APPLIED'
+        JOIN command_receipts r ON r.command_id=c.id AND r.business_committed
+        WHERE f.order_id=${orderId} AND EXISTS(SELECT FROM audit_entries e WHERE e.command_id=c.id
+          AND e.action='SINGLE_BILL_REPAIR' AND e.decision='ALLOWED' AND e.subject_id=c.subject_id)
+        ORDER BY r.committed_at DESC`.execute(trx);
+      return { items: result.rows, receipts: receipts.rows };
     });
   });
   app.get('/api/v2/external-payments',{schema:{tags:['queries'],querystring:Type.Object({propertyId:Id,kind:Type.Union([Type.Literal('COLLECTION'),Type.Literal('REFUND')]),

@@ -553,7 +553,7 @@ async function replayHistoricalCreateOrderPreview(
   return { preview, receipt };
 }
 
-export async function buildServer(db: Kysely<Database>, options: { assistantTransport?: ModelTransport; wechatMember?: { config: WechatMemberConfig; service: WechatService; sms?: MemberSms } } = {}) {
+export async function buildServer(db: Kysely<Database>, options: { reconciliationSocketPath?: string; assistantTransport?: ModelTransport; wechatMember?: { config: WechatMemberConfig; service: WechatService; sms?: MemberSms } } = {}) {
   const allowedWebOrigins = webOriginAllowlist();
   const app = Fastify({ ajv: { customOptions: { discriminator: true } }, logger: { level: process.env.LOG_LEVEL ?? "info" }, genReqId: () => crypto.randomUUID() });
   const receiptSerializerCompiler = createReceiptSerializerCompiler();
@@ -692,7 +692,7 @@ export async function buildServer(db: Kysely<Database>, options: { assistantTran
   registerMembershipCatalog(app, db);
   registerPmsIntegration(app, db);
   registerExternalPayments(app, db);
-  registerPaymentAllocation(app, db);
+  registerPaymentAllocation(app, db, options.reconciliationSocketPath);
   registerDashboard(app, db);
   registerWorkbench(app, db);
   registerPaymentReconciliation(app, db);
