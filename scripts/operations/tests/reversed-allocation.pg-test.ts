@@ -236,6 +236,7 @@ test("sealed reconciliation runs only as the independent property administrator"
     .where("subject_id", "=", plan.subject)
     .where("property_id", "=", property)
     .execute();
+  let cookies: { qintopia_session: string };
   const app = await buildServer(createDatabase(url("qintopia_runtime")));
   try {
     const login = await app.inject({
@@ -244,7 +245,7 @@ test("sealed reconciliation runs only as the independent property administrator"
       payload: { username: "admin", password: "demo-pass-2026" },
     });
     assert.equal(login.statusCode, 200, login.body);
-    const cookies = { qintopia_session: login.cookies.find((cookie) => cookie.name === "qintopia_session")!.value };
+    cookies = { qintopia_session: login.cookies.find((cookie) => cookie.name === "qintopia_session")!.value };
     const route = `/api/v2/orders/${order}/unreleased-reversals/${bill}/case`;
     const exported = await app.inject({ method: "GET", url: route + "?propertyId=" + property, cookies });
     assert.equal(exported.statusCode, 200, exported.body);
@@ -367,4 +368,16 @@ test("sealed reconciliation runs only as the independent property administrator"
   assert.deepEqual(await run("verify"), a);
   assert.deepEqual(await run("execute"), a);
   assert.equal((await releases()).length, 3);
+  const readback = await buildServer(createDatabase(url("qintopia_runtime")));
+  try {
+    const response = await readback.inject({ method: "GET", url: "/api/v1/orders/" + order, cookies });
+    assert.equal(response.statusCode, 200, response.body);
+    const { currentContractAmount, netRecordedCollection, collectionDifference } = response.json().amounts;
+    assert.deepEqual(
+      [currentContractAmount.minorUnits, netRecordedCollection.minorUnits, collectionDifference.minorUnits],
+      [19000, 19000, 0],
+    );
+  } finally {
+    await readback.close();
+  }
 });
