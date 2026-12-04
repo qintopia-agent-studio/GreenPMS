@@ -124,6 +124,7 @@ export const assistantKnowledgeTopics: readonly AssistantKnowledgeTopic[] = [
     sources: ["docs/implementation/spec-historical-payment-reconciliation.md", "docs/implementation/spec-payment-allocation-retained-funds.md", "apps/web/src/components/OrderFundsFormDialog.tsx", "apps/web/src/components/ExternalPaymentPicker.tsx"],
     content: `同店企微真实收款可按份额覆盖多张普通直订住宿单，不新增现金；会员订单收款仍整笔独占。分配和来源启用才可办理，未启用保留整笔匹配，不绕过。
 分别打开订单记录收款，选择同一成功流水，填写本单份额，逐单预览确认；核对已分配及剩余额度，不重复记整笔，无多订单一键提交。
+管理员可在自己有管理和写权限的物业打开含冲销记录的订单，展开“核对已冲销的企微收款占用”，查看未释放分配对应的流水、金额、原登记和冲销编号。此处只读，不改变欠款。已到账的款项请勿要求客人再付。
 合付款保留各单真实合同金额，按真实份额分配；款记在另一单不能调0或改免费/权益绕过。历史归属及已退房零价错误交管理员核对，助手不承诺已修复。
 例：收1000元，A订单分400元，B订单选择同一流水分600元；三个或更多订单同理，合计不超余额。示例不是实时余额。现金、银行按实际方式和凭据登记，不套用企微拆分；付款昵称、相同金额仅是线索，不证明款项归属。`
   },

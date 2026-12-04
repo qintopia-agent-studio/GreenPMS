@@ -710,7 +710,9 @@ export async function buildServer(db: Kysely<Database>, options: { assistantTran
     const noticeAdmins = principal.credentialType === "SESSION" && propertyIds.length
       ? await db.selectFrom("staff_profile_assignments").select("property_id").where("subject_id","=",principal.subjectId)
         .where("property_id","in",propertyIds).where("profile","=","ADMIN").execute() : [];
-    return { ...(noticeAdmins.length ? { memberNotificationAdminProperties: noticeAdmins.map(row => row.property_id) } : {}),
+    const reviewProperties = noticeAdmins.filter(row => principal.propertyAccess.get(row.property_id) === "WRITE").map(row => row.property_id);
+    return { ...(reviewProperties.length ? { reversedAllocationReviewProperties: reviewProperties } : {}),
+      ...(noticeAdmins.length ? { memberNotificationAdminProperties: noticeAdmins.map(row => row.property_id) } : {}),
       ...(wechatConfig && propertyIds.includes(wechatConfig.propertyId) ? { wechatMemberPropertyId: wechatConfig.propertyId } : {}),
       properties, inventoryUnits: await projectCatalogUnitNames(db, units), pricingPolicyVersions: policies, members: [], memberContracts: [], membershipProducts };
   });
