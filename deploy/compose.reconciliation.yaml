@@ -3,6 +3,12 @@ services:
   reconciliation:
     image: ${GREENPMS_IMAGE:?GREENPMS_IMAGE must match the deployed immutable release}
     pull_policy: never
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "node", "-e", "require('node:http').get({socketPath:'/run/greenpms-reconciliation/pms.sock',path:'/ready'},r=>process.exit(r.statusCode===200?0:1)).on('error',()=>process.exit(1))"]
+      interval: 30s
+      timeout: 8s
+      retries: 3
     read_only: true
     cap_drop: [ALL]
     security_opt: [no-new-privileges:true]

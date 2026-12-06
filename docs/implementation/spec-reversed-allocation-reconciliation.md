@@ -22,9 +22,9 @@
 
 ### 运行配置
 
-常规发布镜像同时包含网页、API 和维护服务。网页应用使用 `compose.server.yaml` 中只读的 `/run/greenpms-reconciliation` 套接字目录。维护主机用同一不可变镜像启动 `deploy/compose.reconciliation.yaml` 的服务，并在数据库维护及镜像切换期间将其停机。该服务没有对外网络监听端口。套接字目录由维护主机管理，网页进程仅能连接套接字。每个维护实例对应一个真实的数据库直连身份；网页核销按适用规则检查单人办理管理员或发起人与复核人的物业权限。后台数据库服务身份独立于两个 PMS 用户名，命令行继续使用原有身份校验。
+常规发布镜像同时包含网页、API 和维护服务。网页应用使用 `compose.server.yaml` 中只读的 `/run/greenpms-reconciliation` 套接字目录。维护主机用同一不可变镜像启动 `deploy/compose.reconciliation.yaml` 的服务，并在数据库维护及镜像切换期间将其停机。该服务没有对外网络监听端口。套接字目录由维护主机管理，网页进程仅能连接套接字。每个维护实例对应一个真实的数据库直连身份；网页核销按适用规则检查单人办理管理员或发起人与复核人的物业权限。后台固定使用 qintopia_reconciliation_service，仅有库连接、public schema 使用权限及专用函数执行权限。该账号不能直接读写账表、会话或员工权限。专用函数校验绑定原单和操作的会话证明，在持锁事务中重建资金依据并校验独立复核或新版单人办理资格，提交时生成收款、分配和审计。命令行继续使用原有身份校验。
 
-维护服务的专用环境文件为 `/etc/greenpms/reconciliation.env`，使用已配置的 `SINGLE_BILL_MAINTENANCE_URL`。恢复核验记录为由维护主机管理的 `/etc/greenpms/reconciliation-recovery.json`，字段为 `database`、`backupId`、`sha256`、`verifiedAt` 和 `restored`。记录应来自成功恢复核验的备份，且归属当前数据库。该文件以只读方式挂入维护容器。缺少具名连接、有效恢复记录或旧单所需的独立复核申请时，界面会报告不能执行，原账保持完整。
+维护服务的专用环境文件为 `/etc/greenpms/reconciliation.env`，使用已配置的 `SINGLE_BILL_MAINTENANCE_URL`。恢复核验记录为由维护主机管理的 `/etc/greenpms/reconciliation-recovery.json`，字段为 `database`、`backupId`、`sha256`、`verifiedAt` 和 `restored`。记录应来自成功恢复核验的备份，且归属当前数据库。该文件以只读方式挂入维护容器。缺少专用连接、有效恢复记录或旧单所需的独立复核申请时，界面会报告不能执行，原账保持完整。
 
 ## 验收
 
