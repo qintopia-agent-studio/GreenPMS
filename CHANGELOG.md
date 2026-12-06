@@ -2,6 +2,13 @@
 
 每个部署版本使用独立 Git 标签和 GitHub Release，优化说明与升级说明随代码保存。版本规则及发布步骤见 [发布约定](docs/releases/README.md)。
 
+## [1.27.0](https://github.com/qintopia-agent-studio/GreenPMS/compare/v1.26.0...v1.27.0) (2026-12-06)
+
+
+### Features
+
+* 使用最小权限数据库服务办理原单核销 ([#165](https://github.com/qintopia-agent-studio/GreenPMS/issues/165)) ([2c89782](https://github.com/qintopia-agent-studio/GreenPMS/commit/2c89782c63d437a342c47f6d6300c8c05240b8f3))
+
 ## [1.26.0](https://github.com/qintopia-agent-studio/GreenPMS/compare/v1.25.0...v1.26.0) (2026-12-06)
 
 
