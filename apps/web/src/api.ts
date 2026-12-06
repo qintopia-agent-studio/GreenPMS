@@ -223,6 +223,12 @@ export const api = {
   externalPayments: (query: Record<string, string>, signal?: AbortSignal) => request<ExternalPaymentList>(
     `/api/v1/external-payments?${new URLSearchParams(query)}`, signal ? { signal } : {}),
   paymentAllocations: (query: Record<string, string>, signal?: AbortSignal) => request<PaymentAllocationList>(`/api/v2/external-payments?${new URLSearchParams(query)}`, signal ? { signal } : {}),
+  allocationReviewStatus: (propertyId: string, orderId: string, billId: string, signal: AbortSignal) =>
+    request<{reviewers: Array<{id: string; username: string}>; nominated: string | null; mayRequest: boolean; mayReview: boolean}>(
+      `/api/v2/orders/${encodeURIComponent(orderId)}/unreleased-reversals/${encodeURIComponent(billId)}/review?${new URLSearchParams({propertyId})}`, {signal}),
+  requestAllocationReview: (propertyId: string, orderId: string, billId: string, reviewerId: string) =>
+    request<{id: string}>(`/api/v2/orders/${encodeURIComponent(orderId)}/unreleased-reversals/${encodeURIComponent(billId)}/review`,
+      {method: "POST", body: JSON.stringify({propertyId, reviewerId})}),
   reconcileReversal: (propertyId:string,orderId:string,billId:string,action:{mode:"preview"} | {mode:"execute"; confirmation:true; ticket:{baseline:string;expires:number;mac:string}}) =>
     request<{status:"ready"|"verified";operation:string;amountMinor:number;netMinor:number;dueMinor:number;shares:number;reason:string;fact?:string;ticket?:{baseline:string;expires:number;mac:string}}>(
       `/api/v2/orders/${encodeURIComponent(orderId)}/unreleased-reversals/${encodeURIComponent(billId)}/action`,{method:"POST",body:JSON.stringify({propertyId,...action})}),

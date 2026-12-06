@@ -1,3 +1,4 @@
+import { latestReview } from "./reconciliation-review.ts";
 import assert from "node:assert/strict";
 import { sql } from "kysely";
 import { sha256, stableHash } from "@qintopia/domain";
@@ -64,10 +65,10 @@ export async function buildWebReconciliationPlan(
         const actor = (
           await sql<{ login: string; database: string }>`
         SELECT current_user AS login, current_database() AS database FROM pg_database d
-        JOIN subjects s ON s.username=current_user AND s.id=${target.subject} AND s.status='ACTIVE'
+        JOIN subjects s ON s.id=${target.subject} AND s.status='ACTIVE'
         JOIN web_sessions w ON w.subject_id=s.id AND w.id=${sessionId} AND w.secret_hash=${sha256(secret)}
         JOIN subject_property_grants g ON g.subject_id=s.id AND g.property_id=${target.property} AND g.access_level='WRITE'
-        JOIN staff_profile_assignments a ON a.subject_id=s.id AND a.property_id=g.property_id AND a.profile='ADMIN'
+        JOIN staff_profile_assignments a ON a.subject_id=s.id AND a.property_id=g.property_id AND a.profile IN ('STAFF','ADMIN')
         JOIN subject_command_grants c ON c.subject_id=s.id AND c.property_id=g.property_id AND c.command_type='RECORD_COLLECTION'
         WHERE d.datname=current_database() AND session_user=current_user AND current_user=pg_get_userbyid(d.datdba)
           AND NOT pg_has_role(session_user,'qintopia_runtime','MEMBER')
@@ -76,8 +77,17 @@ export async function buildWebReconciliationPlan(
         ).rows[0];
         assert(actor, "办理会话或具名维护登录无效");
         const business = await readReconciliationSnapshot(trx, target.property, target.order, target.bill);
+        const application = await latestReview(trx, target);
+        assert(
+          application &&
+            application.reviewer === target.subject &&
+            application.initiator !== target.subject &&
+            application.snapshot === stableHash(business),
+          "待复核申请不匹配或原单已变化",
+        );
         return {
           ...business,
+          review: { id: application.id, initiator: application.initiator, session: application.session },
           ...actor,
           subject: target.subject,
           operation: "pms-" + stableHash([target.property, target.order, target.bill, business.shares]),
