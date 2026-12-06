@@ -1,5 +1,4 @@
 import { createReconciliationService } from "../../../packages/db/src/maintenance/reconciliation-web.ts";
-import { buildWebReconciliationPlan } from "../../../packages/db/src/maintenance/web-reconciliation-plan.ts";
 // Run with: node --import tsx --test scripts/operations/tests/reversed-allocation.pg-test.ts
 // initdb/pg_ctl must be on PATH. All connections use a fresh private Unix socket.
 import test from "node:test";
@@ -9,7 +8,7 @@ import { mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { sql } from "kysely";
 import pg from "pg";
-import { stableHash } from "@qintopia/domain";
+import { sha256, stableHash } from "@qintopia/domain";
 import { createCommandPreview, confirmCommandPreview, createDatabase } from "@qintopia/db";
 import type { CommandEnvelope } from "@qintopia/contracts";
 import { buildServer } from "../../../apps/api/src/server.ts";
@@ -51,7 +50,7 @@ test("sealed CLI and independent PMS review preserve the original ledger", { tim
   try {
     await bootstrap.query("CREATE DATABASE qintopia");
     await bootstrap.query("CREATE ROLE operator LOGIN");
-    await bootstrap.query("CREATE ROLE fixture_maintenance LOGIN");
+
   } finally {
     await bootstrap.end();
   }
@@ -358,9 +357,9 @@ test("sealed CLI and independent PMS review preserve the original ledger", { tim
     if (database.startsWith("web_")) {
       const fixture = createDatabase(url("fixture_root", database));
       try {
-        await sql.raw("ALTER DATABASE " + database + " OWNER TO fixture_maintenance").execute(fixture);
-        await sql.raw("GRANT ALL ON ALL TABLES IN SCHEMA public TO fixture_maintenance").execute(fixture);
-        await sql.raw("GRANT EXECUTE ON ALL FUNCTIONS IN SCHEMA public TO fixture_maintenance").execute(fixture);
+        // Plain pg_restore into an existing database does not restore database ACLs.
+        await sql.raw("REVOKE TEMPORARY,CREATE ON DATABASE " + database + " FROM PUBLIC").execute(fixture);
+        await sql.raw("ALTER ROLE qintopia_reconciliation_service LOGIN").execute(fixture);
         await fixture
           .updateTable("subjects")
           .set({ status: "DISABLED" })
@@ -392,14 +391,12 @@ test("sealed CLI and independent PMS review preserve the original ledger", { tim
     await refundDb.destroy();
   }
 
-  process.env.SINGLE_BILL_MAINTENANCE_URL = url("fixture_maintenance", "web_fixture");
+  process.env.SINGLE_BILL_MAINTENANCE_URL = url("qintopia_reconciliation_service", "web_fixture");
   const socketPath = join(temp, "pms.sock");
-  const service = createReconciliationService((target, session, secret) =>
-    buildWebReconciliationPlan(target, session, secret, async (database) => {
-      assert.equal(database, "web_fixture");
-      return "isolated clone restore";
-    }),
-  );
+  const service = createReconciliationService(async database => {
+    assert.equal(database, "web_fixture");
+    return "isolated clone restore";
+  });
   await new Promise<void>((resolve, reject) => {
     service.once("error", reject);
     service.listen(socketPath, resolve);
@@ -433,6 +430,35 @@ test("sealed CLI and independent PMS review preserve the original ledger", { tim
         cookies: who,
         payload: { propertyId: property, reviewerId },
       });
+    // Use the real dedicated login without the HTTP route. The database itself
+    // must protect staff identity, property scope, the ledger and the review.
+    const limited = new pg.Client({connectionString: url("qintopia_reconciliation_service", "web_fixture")});
+    await limited.connect();
+    try {
+      for (const statement of [
+        "SELECT secret_hash FROM web_sessions LIMIT 0",
+        "SELECT password_hash FROM subjects LIMIT 0",
+        "UPDATE collection_facts SET net_effect_minor=0 WHERE false",
+        "DELETE FROM audit_entries WHERE false",
+        "UPDATE subject_command_grants SET command_type=command_type WHERE false",
+        "SELECT * FROM allocation_reconciliation_previews LIMIT 0",
+        "SELECT qintopia_reconciliation_basis('x','x','x','x')",
+        "SET ROLE qintopia_runtime",
+      ]) {
+        await assert.rejects(limited.query(statement), {code: "42501"});
+      }
+      const loginSession = await control.selectFrom("web_sessions").select("id")
+        .where("secret_hash","=", sha256(cookies.qintopia_session)).executeTakeFirstOrThrow();
+      for (const [scope, secret] of [[property,cookies.qintopia_session], ["other-property",cookies.qintopia_session], [property,"invalid"]]) {
+        await assert.rejects(limited.query(
+          "SELECT public.qintopia_reconcile_original_bill($1,$2,$3,$4,$5,$6,'preview',null,'fixture')",
+          [scope,order,bill,demo.administratorSubjectId,loginSession.id,
+            sha256(JSON.stringify([scope,order,bill,demo.administratorSubjectId,loginSession.id,"preview",null])+sha256(secret!))]
+        ), {code: "42501"});
+      }
+    } finally {
+      await limited.end();
+    }
     const candidates = await webApp.inject({ method: "GET", url: reviewUrl + "?propertyId=" + property, cookies });
     assert.equal(candidates.statusCode, 200, candidates.body);
     assert.deepEqual(
@@ -484,6 +510,13 @@ test("sealed CLI and independent PMS review preserve the original ledger", { tim
       .where("subject_id", "=", plan.subject)
       .where("property_id", "=", property)
       .execute();
+    await sql`UPDATE external_payment_sources SET enabled=false WHERE id='s'`.execute(control);
+    assert.equal((await action(clerk, confirm)).statusCode, 409);
+    await sql`UPDATE external_payment_sources SET enabled=true WHERE id='s'`.execute(control);
+    await sql.raw("CREATE TRIGGER fixture_failure BEFORE INSERT ON audit_entries FOR EACH ROW WHEN (NEW.action='SINGLE_BILL_REPAIR') EXECUTE FUNCTION fixture_failure()").execute(control);
+    assert.equal((await action(clerk, confirm)).statusCode, 409);
+    assert.equal((await control.selectFrom("external_payment_allocation_releases").select("id").execute()).length, 0);
+    await sql.raw("DROP TRIGGER fixture_failure ON audit_entries").execute(control);
     const [one, two] = await Promise.all([action(clerk, confirm), action(clerk, confirm)]);
     assert.equal(one.statusCode, 200, one.body);
     assert.equal(two.statusCode, 200, two.body);
@@ -562,14 +595,12 @@ test("sealed CLI and independent PMS review preserve the original ledger", { tim
   if (process.env.PMS_TEST_BROWSER_EXECUTABLE) {
     const { chromium } = await import("@playwright/test");
     const uiSocket = join(temp, "browser.sock");
-    const uiService = createReconciliationService((target, id, secret) =>
-      buildWebReconciliationPlan(target, id, secret, async () => "isolated browser clone"),
-    );
+    const uiService = createReconciliationService(async () => "isolated browser clone");
     await new Promise<void>((resolve, reject) => {
       uiService.once("error", reject);
       uiService.listen(uiSocket, resolve);
     });
-    process.env.SINGLE_BILL_MAINTENANCE_URL = url("fixture_maintenance", "web_ui_fixture");
+    process.env.SINGLE_BILL_MAINTENANCE_URL = url("qintopia_reconciliation_service", "web_ui_fixture");
     const oldOrigin = process.env.WEB_ORIGIN;
     const origin = "http://127.0.0.1:49283";
     process.env.WEB_ORIGIN = origin;

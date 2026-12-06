@@ -122,10 +122,10 @@ export const assistantKnowledgeTopics: readonly AssistantKnowledgeTopic[] = [
   {
     id: "payment-allocation", title: "一笔钱覆盖两个或多个预订", commands: ["RECORD_COLLECTION"],
     sources: ["docs/implementation/spec-historical-payment-reconciliation.md", "docs/implementation/spec-payment-allocation-retained-funds.md", "apps/web/src/components/OrderFundsFormDialog.tsx", "apps/web/src/components/ExternalPaymentPicker.tsx"],
-    content: `同店企微到账可分给多张普通直订单，会员订单收款仍整笔独占。分配和流水来源均启用时，各单选同一成功流水，核对份额及余额，逐单预览确认。未启用时整笔匹配。
-本物业可写管理员在原单展开“核对已冲销的企微收款占用”。新规后登记及冲销可单人纠错，须有收款权限。旧单指定复核人，须有收款权限、与发起账号不同且未参与原登记或冲销。预览、确认核销回原单，查回执及欠款，勿重复收款。
+    content: `同店企微可分多张普通直订单，会员订单收款仍整笔独占。启用分配与流水来源后，选同一成功流水、核对份额和余额，逐单预览确认；否则整笔匹配。
+本物业可写管理员打开原单“核对已冲销的企微收款占用”。新规后登记及冲销可单人纠错。旧单指定复核人，与发起账号不同且未参与原登记或冲销。办理均须本店收款权限。预览并确认核销回原单，查回执及欠款，勿重复收款。后台用核销专户。
 合付款保留各单真实合同金额，按真实份额分配；款记在另一单不能调0或改免费/权益绕过。历史归属及已退房零价错误交管理员核对，助手不承诺已修复。
-例：同收1000元，A订单分400元，B订单选择同一流水分600元，三个或更多订单同理。现金、银行款凭据登记。昵称金额相同不能证明归属。`
+同收1000元，A订单分400元，B订单选择同一流水分600元，三个或更多订单同理。现金、银行款凭据登记。昵称金额相同不能证明归属。`
   },
   {
     id: "refund-reconciliation", title: "收退款补记", commands: [],
