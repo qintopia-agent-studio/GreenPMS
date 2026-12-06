@@ -1,3 +1,4 @@
+import { allocationCorrectionPolicy, hasProspectiveReversals } from "./prospective-reconciliation.ts";
 import { latestReview, lockReview } from "./reconciliation-review.ts";
 import assert from "node:assert/strict";
 import { sql, type Transaction } from "kysely";
@@ -21,9 +22,18 @@ export async function reconcileReversedAllocations(
 ) {
   assert(["preview", "execute", "verify"].includes(mode), "无效执行模式");
   validatePlan(plan, approvedDigest);
+  const singleAdmin = plan.singleAdmin === true;
+  assert(!singleAdmin || (web && !plan.review), "管理员单人纠错必须使用 PMS 会话");
   const operationId = plan.operation,
     planSha256 = stableHash(plan),
     credentialId = web ? web.sessionId : `postgres-login:${plan.login}`;
+  const approvalEvidence = singleAdmin
+    ? {
+        approval: allocationCorrectionPolicy,
+        before: { netMinor: plan.contractMinor - plan.billMinor, dueMinor: plan.billMinor },
+        after: { netMinor: plan.contractMinor, dueMinor: 0 },
+      }
+    : {};
   const reason = { code: "SINGLE_BILL_REPAIR", note: plan.basis };
   const input = {
     propertyId: plan.property,
@@ -36,7 +46,7 @@ export async function reconcileReversedAllocations(
   };
   const releaseId = (i: number) => `${operationId}:release:${i + 1}`;
   async function requireMaintenanceIdentity(trx: Tx, lock: boolean) {
-    if (web) {
+    if (web && !singleAdmin) {
       assert(plan.review && plan.review.initiator !== plan.subject, "缺少独立复核申请");
       if (lock) await lockReview(trx, plan);
       const current = await latestReview(trx, plan);
@@ -57,7 +67,7 @@ export async function reconcileReversedAllocations(
     }
     const result = await sql`SELECT 1 FROM pg_database d JOIN subjects s ON s.id=${plan.subject}
       JOIN subject_property_grants g ON g.subject_id=s.id AND g.property_id=${plan.property}
-      JOIN staff_profile_assignments profile ON profile.subject_id=s.id AND profile.property_id=g.property_id AND ${web ? sql`profile.profile IN ('STAFF','ADMIN')` : sql`profile.profile='ADMIN'`}
+      JOIN staff_profile_assignments profile ON profile.subject_id=s.id AND profile.property_id=g.property_id AND ${web && !singleAdmin ? sql`profile.profile IN ('STAFF','ADMIN')` : sql`profile.profile='ADMIN'`}
       JOIN subject_command_grants c ON c.subject_id=s.id AND c.property_id=g.property_id AND c.command_type='RECORD_COLLECTION'
       WHERE d.datname=current_database() AND d.datname=${plan.database} AND session_user=current_user
         AND current_user=pg_get_userbyid(d.datdba) AND current_user=${plan.login} ${web ? sql`` : sql`AND s.username=current_user`}
@@ -182,8 +192,10 @@ export async function reconcileReversedAllocations(
       JOIN command_receipts r ON r.command_id=c.id AND r.business_committed WHERE c.id=ANY(${ids}::text[]) AND c.property_id=${plan.property}
         AND c.state='APPLIED' ORDER BY c.id,a.id`.execute(trx)
     ).rows;
+    if (singleAdmin) assert(await hasProspectiveReversals(trx, plan), "原登记或冲销适用独立复核");
     assert(
-      ids.every((id) => history.some((r) => r.id === id)) && history.every((r) => r.subject_id !== plan.subject),
+      ids.every((id) => history.some((r) => r.id === id)) &&
+        (singleAdmin || history.every((r) => r.subject_id !== plan.subject)),
       "原授权或冲销审计不可区分",
     );
     // 指纹不含新增记录；提交后用同一算法独立核查历史事实、其他款项及原授权。
@@ -211,6 +223,7 @@ export async function reconcileReversedAllocations(
     );
     const links = plan.shares.map((s, i) => ({ ...s, release: releaseId(i) }));
     const evidence = {
+      ...approvalEvidence,
       ...(plan.review ? { review: plan.review } : {}),
       planSha256: planSha256,
       login: plan.login,
@@ -371,6 +384,7 @@ export async function reconcileReversedAllocations(
               reason,
               target_refs: JSON.stringify([plan.order, plan.bill]),
               metadata: {
+                ...approvalEvidence,
                 ...(plan.review ? { review: plan.review } : {}),
                 planSha256: planSha256,
                 login: plan.login,

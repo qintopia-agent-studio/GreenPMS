@@ -117,118 +117,144 @@ test("sealed CLI and independent PMS review preserve the original ledger", { tim
   const property = demo.propertyId,
     bill = "synthetic-bill",
     reference = "synthetic-trade";
-  const quote = await createQuoteForTesting(db, {
-    propertyId: property,
-    inventoryUnitId: demo.roomId,
-    stayType: "TRANSIENT",
-    arrivalDate: "2028-12-01",
-    departureDate: "2028-12-02",
-    pricingPolicyVersionId: demo.transientPolicyId,
-  });
-  const order = (
-    await apply({
-      commandType: "CREATE_ORDER",
-      input: {
-        propertyId: property,
-        quoteId: quote.quoteId,
-        primaryGuest: { fullName: "Synthetic", nickname: "Fixture" },
-        bookingChannelCode: "WECOM",
-        targetCurrentContractAmountMinor: 19000,
-        manualPriceAdjustmentReason: "Synthetic agreement",
-      },
-    })
-  ).result!.orderId as string;
   await sql`INSERT INTO external_payment_sources(id,corp_id,enabled,matching_since,import_since,synced_until,baseline_complete) VALUES('s','c',true,'2026-09-01','2026-09-01',now(),true)`.execute(
     db,
   );
   await sql`INSERT INTO external_payment_accounts VALUES('s','m',${property})`.execute(db);
-  await sql`INSERT INTO external_payment_bills(id,source_id,merchant_id,property_id,kind,reference,original_trade_no,transaction_id,amount_minor,occurred_at,state)
+  async function prepareOrder(
+    bill: string,
+    reference: string,
+    arrivalDate: string,
+    departureDate: string,
+  ): Promise<ReconciliationPlan> {
+    const quote = await createQuoteForTesting(db, {
+      propertyId: property,
+      inventoryUnitId: demo.roomId,
+      stayType: "TRANSIENT",
+      arrivalDate,
+      departureDate,
+      pricingPolicyVersionId: demo.transientPolicyId,
+    });
+    const order = (
+      await apply({
+        commandType: "CREATE_ORDER",
+        input: {
+          propertyId: property,
+          quoteId: quote.quoteId,
+          primaryGuest: { fullName: "Synthetic", nickname: "Fixture" },
+          bookingChannelCode: "WECOM",
+          targetCurrentContractAmountMinor: 19000,
+          manualPriceAdjustmentReason: "Synthetic agreement",
+        },
+      })
+    ).result!.orderId as string;
+    await sql`INSERT INTO external_payment_bills(id,source_id,merchant_id,property_id,kind,reference,original_trade_no,transaction_id,amount_minor,occurred_at,state)
     VALUES(${bill},'s','m',${property},'COLLECTION',${reference},'trade',${reference},15000,'2026-10-01','SUCCESS')`.execute(
-    db,
-  );
-  const shares: ReconciliationPlan["shares"] = [];
-  for (const amount of [2000, 2000, 11000]) {
-    const fact = (
+      db,
+    );
+    const shares: ReconciliationPlan["shares"] = [];
+    for (const amount of [2000, 2000, 11000]) {
+      const fact = (
+        await apply({
+          commandType: "RECORD_COLLECTION",
+          input: {
+            propertyId: property,
+            orderId: order,
+            externalPaymentBillId: bill,
+            amountMinor: amount,
+            method: "WECOM",
+            transactionReference: reference,
+            note: "Synthetic share",
+          },
+        })
+      ).factRefs[0]!;
+      const reversal = (
+        await apply({
+          commandType: "REVERSE_FACT",
+          input: {
+            propertyId: property,
+            orderId: order,
+            reversesFactId: fact,
+            note: "Synthetic reversal",
+          },
+        })
+      ).factRefs[0]!;
+      const allocation = await db
+        .selectFrom("external_payment_allocations")
+        .select("id")
+        .where("collection_fact_id", "=", fact)
+        .executeTakeFirstOrThrow();
+      const reverse = await db
+        .selectFrom("collection_facts")
+        .select("command_id")
+        .where("fact_id", "=", reversal)
+        .executeTakeFirstOrThrow();
+      shares.push({
+        amount,
+        fact,
+        reversal,
+        allocation: allocation.id,
+        reversalCommand: reverse.command_id,
+      });
+    }
+    const cash = (
       await apply({
         commandType: "RECORD_COLLECTION",
         input: {
           propertyId: property,
           orderId: order,
-          externalPaymentBillId: bill,
-          amountMinor: amount,
-          method: "WECOM",
-          transactionReference: reference,
-          note: "Synthetic share",
+          amountMinor: 4000,
+          method: "CASH",
+          note: "Fixture cash",
         },
       })
     ).factRefs[0]!;
-    const reversal = (
-      await apply({
-        commandType: "REVERSE_FACT",
-        input: {
-          propertyId: property,
-          orderId: order,
-          reversesFactId: fact,
-          note: "Synthetic reversal",
+    const { version } = await db
+      .selectFrom("orders")
+      .select("version")
+      .where("id", "=", order)
+      .executeTakeFirstOrThrow();
+    return {
+      operation: "fixture-reconcile",
+      property,
+      order,
+      version,
+      contractMinor: 19000,
+      bill,
+      reference,
+      billMinor: 15000,
+      shares,
+      otherFacts: [
+        {
+          id: cash,
+          amount: 4000,
+          net: 4000,
+          type: "COLLECTION",
+          currency: "CNY",
         },
-      })
-    ).factRefs[0]!;
-    const allocation = await db
-      .selectFrom("external_payment_allocations")
-      .select("id")
-      .where("collection_fact_id", "=", fact)
-      .executeTakeFirstOrThrow();
-    const reverse = await db
-      .selectFrom("collection_facts")
-      .select("command_id")
-      .where("fact_id", "=", reversal)
-      .executeTakeFirstOrThrow();
-    shares.push({
-      amount,
-      fact,
-      reversal,
-      allocation: allocation.id,
-      reversalCommand: reverse.command_id,
-    });
+      ],
+      database: "allocation_fixture",
+      login: "operator",
+      subject: demo.operatorSubjectId,
+      basis: "Fixture sealed case",
+      recoveryEvidence: "fixture-restore-record",
+    };
   }
-  const cash = (
-    await apply({
-      commandType: "RECORD_COLLECTION",
-      input: {
-        propertyId: property,
-        orderId: order,
-        amountMinor: 4000,
-        method: "CASH",
-        note: "Fixture cash",
-      },
-    })
-  ).factRefs[0]!;
-  const { version } = await db.selectFrom("orders").select("version").where("id", "=", order).executeTakeFirstOrThrow();
-  const plan: ReconciliationPlan = {
-    operation: "fixture-reconcile",
-    property,
-    order,
-    version,
-    contractMinor: 19000,
-    bill,
-    reference,
-    billMinor: 15000,
-    shares,
-    otherFacts: [
-      {
-        id: cash,
-        amount: 4000,
-        net: 4000,
-        type: "COLLECTION",
-        currency: "CNY",
-      },
-    ],
-    database: "allocation_fixture",
-    login: "operator",
-    subject: demo.operatorSubjectId,
-    basis: "Fixture sealed case",
-    recoveryEvidence: "fixture-restore-record",
-  };
+  // A synthetic pre-upgrade registration followed by post-upgrade reversals.
+  await sql`CREATE FUNCTION fixture_legacy_receipt() RETURNS trigger LANGUAGE plpgsql AS $$
+    BEGIN
+      IF NEW.result ? 'allocationCorrectionPolicy' AND EXISTS (
+        SELECT FROM command_executions WHERE id=NEW.command_id AND command_type='RECORD_COLLECTION'
+      ) THEN NEW.result=NEW.result-'allocationCorrectionPolicy'; END IF;
+      RETURN NEW;
+    END $$`.execute(db);
+  await sql`CREATE TRIGGER fixture_legacy_receipt BEFORE INSERT ON command_receipts FOR EACH ROW EXECUTE FUNCTION fixture_legacy_receipt()`.execute(
+    db,
+  );
+  const plan = await prepareOrder(bill, reference, "2028-12-01", "2028-12-02");
+  await sql`DROP TRIGGER fixture_legacy_receipt ON command_receipts`.execute(db);
+  const fresh = await prepareOrder("new-bill", "new-trade", "2028-12-03", "2028-12-04");
+  const { order, version, shares } = plan;
   const run = (mode: "preview" | "execute" | "verify", p = plan) =>
     reconcileReversedAllocations(p, stableHash(p), mode);
   const releases = () => db.selectFrom("external_payment_allocation_releases").select("id").execute();
@@ -481,6 +507,53 @@ test("sealed CLI and independent PMS review preserve the original ledger", { tim
     assert.ok((audit.metadata as { webSessionId: string }).webSessionId);
     const detail = await webApp.inject({ method: "GET", url: "/api/v1/orders/" + order, cookies: clerk });
     assert.equal(detail.json().amounts.collectionDifference.minorUnits, 0);
+
+    const freshPath = `/api/v2/orders/${fresh.order}/unreleased-reversals/${fresh.bill}`;
+    const soloStatus = await webApp.inject({
+      method: "GET",
+      url: freshPath + "/review?propertyId=" + property,
+      cookies,
+    });
+    assert.equal(soloStatus.json().singleAdmin, true, soloStatus.body);
+    const solo = (user: typeof cookies, payload: Record<string, unknown>) =>
+      webApp.inject({
+        method: "POST",
+        url: freshPath + "/action",
+        cookies: user,
+        payload: { propertyId: property, ...payload },
+      });
+    assert.equal((await solo(clerk, { mode: "preview" })).statusCode, 403);
+    const adminPreview = await solo(cookies, { mode: "preview" });
+    assert.equal(adminPreview.statusCode, 200, adminPreview.body);
+    const confirmSolo = { mode: "execute", confirmation: true, ticket: adminPreview.json().ticket };
+    await control
+      .updateTable("staff_profile_assignments")
+      .set({ profile: "STAFF" })
+      .where("subject_id", "=", demo.administratorSubjectId)
+      .where("property_id", "=", property)
+      .execute();
+    assert.equal((await solo(cookies, confirmSolo)).statusCode, 403);
+    await control
+      .updateTable("staff_profile_assignments")
+      .set({ profile: "ADMIN" })
+      .where("subject_id", "=", demo.administratorSubjectId)
+      .where("property_id", "=", property)
+      .execute();
+    const [first, repeat] = await Promise.all([solo(cookies, confirmSolo), solo(cookies, confirmSolo)]);
+    assert.equal(first.statusCode, 200, first.body);
+    assert.equal(repeat.statusCode, 200, repeat.body);
+    assert.equal(first.json().fact, repeat.json().fact);
+    assert.equal(first.json().dueMinor, 0);
+    const soloAudit = await control
+      .selectFrom("audit_entries")
+      .select(["metadata", "subject_id"])
+      .where("command_id", "=", first.json().operation)
+      .executeTakeFirstOrThrow();
+    assert.equal(soloAudit.subject_id, demo.administratorSubjectId);
+    assert.equal((soloAudit.metadata as { approval: string }).approval, "PROPERTY_ADMIN_V1");
+    const amounts = soloAudit.metadata as { before: unknown; after: unknown };
+    assert.deepEqual(amounts.before, { netMinor: 4000, dueMinor: 15000 });
+    assert.deepEqual(amounts.after, { netMinor: 19000, dueMinor: 0 });
   } finally {
     await webApp.close();
     await control.destroy();
@@ -545,6 +618,17 @@ test("sealed CLI and independent PMS review preserve the original ledger", { tim
         .waitFor({ timeout: 15000 });
       const response = await context.request.get(origin + "/api/v1/orders/" + order);
       assert.equal((await response.json()).amounts.collectionDifference.minorUnits, 0);
+      await adminPage.goto(origin + "/orders/" + fresh.order);
+      await adminPage.getByText("核对已冲销的企微收款占用", { exact: true }).click();
+      await adminPage.getByRole("button", { name: /管理员单人纠错.*预览流水/ }).click();
+      await adminPage.getByRole("button", { name: "确认核销回原单" }).click();
+      await adminPage
+        .getByRole("status")
+        .filter({ hasText: /已核销.*至原单/ })
+        .waitFor({ timeout: 15000 });
+      await adminPage.getByRole("status").filter({ hasText: "管理员单人办理（admin）" }).waitFor({ timeout: 10000 });
+      const freshDetail = await initiator.request.get(origin + "/api/v1/orders/" + fresh.order);
+      assert.equal((await freshDetail.json()).amounts.collectionDifference.minorUnits, 0);
     } finally {
       await browser.close();
       await uiApp.close();

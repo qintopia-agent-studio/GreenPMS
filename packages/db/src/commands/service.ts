@@ -1,3 +1,4 @@
+import { allocationCorrectionPolicy } from "../maintenance/prospective-reconciliation.ts";
 import { reportTransactionFailure } from "./transaction-failure.ts";
 import { sql, type Kysely, type Transaction } from "kysely";
 import {
@@ -1379,9 +1380,10 @@ export function projectReceiptResultForRead(
     };
   }
   if (commandType === "RECORD_COLLECTION" || commandType === "RECORD_REFUND" || commandType === "REVERSE_FACT") {
-    if (result.operation === refundReconciliationOperation) return result;
+    const { allocationCorrectionPolicy: _policy, ...businessResult } = result;
+    if (result.operation === refundReconciliationOperation) return businessResult;
     return {
-      ...result,
+      ...businessResult,
       transactionReference: Object.hasOwn(result, "transactionReference") ? result.transactionReference : null
     };
   }
@@ -2027,7 +2029,9 @@ export async function confirmCommandPreview(db: Kysely<Database>, principal: Aut
           command_id: inserted.id,
           execution_status: "EXECUTED",
           business_committed: true,
-          result: persistedResult,
+          result: (commandType === "RECORD_COLLECTION" && rebuilt.effect.method === "WECOM"
+            && rebuilt.effect.operation !== refundReconciliationOperation) || commandType === "REVERSE_FACT"
+            ? { ...persistedResult, allocationCorrectionPolicy } : persistedResult,
           error: null,
           resource_refs: JSON.stringify(applied.resourceRefs),
           fact_refs: JSON.stringify(applied.factRefs),

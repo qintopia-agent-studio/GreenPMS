@@ -89,9 +89,9 @@ function BillReview({
           )}
         </>
       )}
-      {status?.mayReview && (
+      {(status?.mayReview || status?.singleAdmin) && (
         <button type="button" className="button button-secondary" disabled={blocked} onClick={onPreview}>
-          预览流水 {reference} 核销
+          {status.singleAdmin ? "管理员单人纠错 · " : ""}预览流水 {reference} 核销
         </button>
       )}
     </section>
@@ -194,7 +194,7 @@ export function UnreleasedReversalReview({
         <>
           {result.receipts.map((r) => (
             <p role="status" key={r.operation}>
-              已核销 {formatMinor(r.amountMinor, "CNY")} 至原单，流水 {r.reference}，回执 {r.operation}。
+              已核销 {formatMinor(r.amountMinor, "CNY")} 至原单，流水 {r.reference}，回执 {r.operation}。{r.singleAdmin && `管理员单人办理（${r.username}）。`}
             </p>
           ))}
           {!result.items.length ? (
