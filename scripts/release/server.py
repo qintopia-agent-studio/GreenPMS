@@ -433,6 +433,9 @@ class Deployer:
         if not self.journal.exists():
             return
         transaction = json.loads(self.journal.read_bytes())
+        if transaction.get("kind") == "reconciliation-mount":
+            from reconciliation_mount import recover
+            return recover(self, transaction)
         if transaction.get("kind") == "ai-configuration":
             from ai_config import recover
             recover(self, transaction)
@@ -643,7 +646,7 @@ def signal_failure(_signum, _frame):
 
 def serve(argv=None):
     parser = argparse.ArgumentParser()
-    parser.add_argument("operation", choices=["deploy", "prepare-database", "rollback", "maintenance", "recover", "adopt", "rollback-local", "configure-ai"])
+    parser.add_argument("operation", choices=["deploy", "prepare-database", "rollback", "maintenance", "recover", "adopt", "rollback-local", "configure-ai", "configure-reconciliation-mount"])
     parser.add_argument("args", nargs="*")
     arguments = parser.parse_args(argv)
     operation, args = arguments.operation, arguments.args
@@ -672,7 +675,10 @@ def serve(argv=None):
     for sig in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP):
         signal.signal(sig, signal_failure)
     with deployment_lock(config["stateDir"]):
-        if operation == "configure-ai":
+        if operation == "configure-reconciliation-mount":
+            from reconciliation_mount import configure
+            result = configure(deployer)
+        elif operation == "configure-ai":
             from ai_config import configure
             result = configure(deployer)
         elif operation == "adopt":
@@ -702,7 +708,7 @@ def serve(argv=None):
         else:
             result = deployer.deploy(*args, rollback=operation == "rollback", prepare_database=operation == "prepare-database")
         print(json.dumps(result, separators=(",", ":")), flush=True)
-        if operation in ("adopt", "recover", "rollback-local", "configure-ai"):
+        if operation in ("adopt", "recover", "rollback-local", "configure-ai", "configure-reconciliation-mount"):
             return
         # Hold flock until COS marker + all deletes finish. Lost SSH never means success.
         # No lease expiry while a live client may still be deleting COS objects.

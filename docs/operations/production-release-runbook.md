@@ -415,3 +415,7 @@ rtk proxy ssh "$ADMIN_ALIAS" \
 若源 owner/runtime 会话明确使用 `PRC`，而固定演练镜像只有 `Asia/Shanghai`，适配器仅在无网络临时克隆补建缺失的 `PRC` 别名；已有文件或链接不覆盖，源连接配置和生产时区不改，后续仍逐字核对会话时区。别名处理也记录在恢复证据中。
 
 修改服务器端 `database_upgrade.py` 不会因 GitHub main 合并自动安装。修复经 PR 检查后，管理员须在无未完成发布事务时持部署锁，核对旧文件 SHA、备份原文件并安装准确审核版本，再用同一已发布 tag 的 `workflow_dispatch` 重跑；不得以跳过恢复门禁替代服务器入口更新。
+
+### 接通核销服务的只读目录
+
+在独立核销服务已就绪后，主机管理员执行 `sudo /usr/local/sbin/greenpms-deploy configure-reconciliation-mount`。入口不接受参数，固定为 PMS 应用挂载同路径的 `/run/greenpms-reconciliation`。工具先核对已登记的发布和配置摘要，再比较 Docker Compose 解析后的候选配置。只重建当前镜像的 app，并从该容器检查实际挂载为只读、核销服务的 `/ready` 正常。成功后登记配置摘要和审计。重复执行会验证已接通的服务。切换失败或进程中断时，由现有 `recover` 按提交状态恢复。该操作使用现有发布锁，仅主机管理员可执行。
