@@ -1,3 +1,4 @@
+import { hasProspectiveReversals } from "../../../packages/db/src/maintenance/prospective-reconciliation.ts";
 import { Type } from "@sinclair/typebox";
 import type { FastifyInstance } from "fastify";
 import type { Database } from "@qintopia/db";
@@ -21,6 +22,7 @@ export function registerAllocationReviewRequests(app: FastifyInstance, db: Kysel
     nominated: Type.Union([Id, Type.Null()]),
     mayRequest: Type.Boolean(),
     mayReview: Type.Boolean(),
+    singleAdmin: Type.Boolean(),
   });
   app.get(
     path,
@@ -56,7 +58,8 @@ export function registerAllocationReviewRequests(app: FastifyInstance, db: Kysel
             throw new DomainError("INSUFFICIENT_ACCESS", "当前账号未受指派", 403);
           const mayRequest =
             admin && principal.propertyCommandGrants.get(propertyId)?.has("RECORD_COLLECTION") === true;
-          const reviewers = mayRequest ? await eligibleReviewers(trx, scope, actor.id) : [];
+          const singleAdmin = mayRequest && (await hasProspectiveReversals(trx, scope));
+          const reviewers = mayRequest && !singleAdmin ? await eligibleReviewers(trx, scope, actor.id) : [];
           const mayReview =
             current?.reviewer === actor.id &&
             current.initiator !== actor.id &&
@@ -64,7 +67,8 @@ export function registerAllocationReviewRequests(app: FastifyInstance, db: Kysel
           return {
             reviewers,
             nominated: current?.reviewer ?? null,
-            mayRequest,
+            mayRequest: mayRequest && !singleAdmin,
+            singleAdmin,
             mayReview,
           };
         });

@@ -1,3 +1,4 @@
+import { allocationCorrectionPolicy } from "../../../packages/db/src/maintenance/prospective-reconciliation.ts";
 import { Type } from '@sinclair/typebox';
 import type { FastifyInstance } from 'fastify';
 import { sql, type Kysely } from 'kysely';
@@ -35,7 +36,7 @@ export function registerPaymentAllocation(app:FastifyInstance,db:Kysely<Database
         200: Type.Object({ items: Type.Array(Type.Object({
           billId: Id, reference: Type.String(), amountMinor: int, allocationId: Id,
           originalFactId: Id, reversalFactId: Id
-        })), receipts: Type.Array(Type.Object({operation:Id, fact:Id, reference:Type.String(), amountMinor:int})) }),
+        })), receipts: Type.Array(Type.Object({operation:Id, fact:Id, reference:Type.String(), amountMinor:int, singleAdmin:Type.Boolean(), username:Type.String()})) }),
         401: ErrorResponse, 403: ErrorResponse, 404: ErrorResponse
       }
     }
@@ -72,12 +73,15 @@ export function registerPaymentAllocation(app:FastifyInstance,db:Kysely<Database
           AND NOT EXISTS (SELECT FROM external_payment_allocation_releases x WHERE x.allocation_id=a.id)
         ORDER BY b.id,a.id,r.fact_id
       `.execute(trx);
-      const receipts = await sql<{operation:string; fact:string; reference:string; amountMinor:number}>`
-        SELECT c.id AS operation, f.fact_id AS fact, b.reference, a.amount_minor AS "amountMinor"
+      const receipts = await sql<{operation:string; fact:string; reference:string; amountMinor:number; singleAdmin:boolean; username:string}>`
+        SELECT c.id AS operation, f.fact_id AS fact, b.reference, a.amount_minor AS "amountMinor", u.username,
+          EXISTS(SELECT FROM audit_entries e WHERE e.command_id=c.id AND e.subject_id=c.subject_id
+            AND e.action='SINGLE_BILL_REPAIR' AND e.decision='ALLOWED' AND e.metadata->>'approval'=${allocationCorrectionPolicy}) AS "singleAdmin"
         FROM collection_facts f JOIN external_payment_allocations a ON a.collection_fact_id=f.fact_id
         JOIN external_payment_bills b ON b.id=a.bill_id AND b.property_id=${propertyId}
         JOIN command_executions c ON c.id=f.command_id AND c.property_id=b.property_id AND c.state='APPLIED'
         JOIN command_receipts r ON r.command_id=c.id AND r.business_committed
+        JOIN subjects u ON u.id=c.subject_id
         WHERE (${admin} OR b.id=ANY(${assigned}::text[])) AND f.order_id=${orderId} AND EXISTS(SELECT FROM audit_entries e WHERE e.command_id=c.id
           AND e.action='SINGLE_BILL_REPAIR' AND e.decision='ALLOWED' AND e.subject_id=c.subject_id)
         ORDER BY r.committed_at DESC`.execute(trx);

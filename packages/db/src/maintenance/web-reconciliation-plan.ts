@@ -1,3 +1,4 @@
+import { hasProspectiveReversals } from "./prospective-reconciliation.ts";
 import { latestReview } from "./reconciliation-review.ts";
 import assert from "node:assert/strict";
 import { sql } from "kysely";
@@ -63,8 +64,8 @@ export async function buildWebReconciliationPlan(
       .execute(async (trx) => {
         await sql`SET TRANSACTION READ ONLY`.execute(trx);
         const actor = (
-          await sql<{ login: string; database: string }>`
-        SELECT current_user AS login, current_database() AS database FROM pg_database d
+          await sql<{ login: string; database: string; profile: string }>`
+        SELECT current_user AS login, current_database() AS database, a.profile FROM pg_database d
         JOIN subjects s ON s.id=${target.subject} AND s.status='ACTIVE'
         JOIN web_sessions w ON w.subject_id=s.id AND w.id=${sessionId} AND w.secret_hash=${sha256(secret)}
         JOIN subject_property_grants g ON g.subject_id=s.id AND g.property_id=${target.property} AND g.access_level='WRITE'
@@ -77,18 +78,26 @@ export async function buildWebReconciliationPlan(
         ).rows[0];
         assert(actor, "办理会话或具名维护登录无效");
         const business = await readReconciliationSnapshot(trx, target.property, target.order, target.bill);
-        const application = await latestReview(trx, target);
-        assert(
-          application &&
-            application.reviewer === target.subject &&
-            application.initiator !== target.subject &&
-            application.snapshot === stableHash(business),
-          "待复核申请不匹配或原单已变化",
-        );
+        const singleAdmin = actor.profile === "ADMIN" && (await hasProspectiveReversals(trx, target));
+        let approval: Pick<ReconciliationPlan, "review" | "singleAdmin">;
+        if (singleAdmin) {
+          approval = { singleAdmin: true };
+        } else {
+          const application = await latestReview(trx, target);
+          assert(
+            application &&
+              application.reviewer === target.subject &&
+              application.initiator !== target.subject &&
+              application.snapshot === stableHash(business),
+            "待复核申请不匹配或原单已变化",
+          );
+          approval = { review: { id: application.id, initiator: application.initiator, session: application.session } };
+        }
         return {
           ...business,
-          review: { id: application.id, initiator: application.initiator, session: application.session },
-          ...actor,
+          ...approval,
+          login: actor.login,
+          database: actor.database,
           subject: target.subject,
           operation: "pms-" + stableHash([target.property, target.order, target.bill, business.shares]),
           basis: "原企微分配已全额冲销但仍占用，将原流水重新核销至同一订单",

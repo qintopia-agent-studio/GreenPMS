@@ -224,7 +224,7 @@ export const api = {
     `/api/v1/external-payments?${new URLSearchParams(query)}`, signal ? { signal } : {}),
   paymentAllocations: (query: Record<string, string>, signal?: AbortSignal) => request<PaymentAllocationList>(`/api/v2/external-payments?${new URLSearchParams(query)}`, signal ? { signal } : {}),
   allocationReviewStatus: (propertyId: string, orderId: string, billId: string, signal: AbortSignal) =>
-    request<{reviewers: Array<{id: string; username: string}>; nominated: string | null; mayRequest: boolean; mayReview: boolean}>(
+    request<{reviewers: Array<{id: string; username: string}>; nominated: string | null; mayRequest: boolean; singleAdmin: boolean; mayReview: boolean}>(
       `/api/v2/orders/${encodeURIComponent(orderId)}/unreleased-reversals/${encodeURIComponent(billId)}/review?${new URLSearchParams({propertyId})}`, {signal}),
   requestAllocationReview: (propertyId: string, orderId: string, billId: string, reviewerId: string) =>
     request<{id: string}>(`/api/v2/orders/${encodeURIComponent(orderId)}/unreleased-reversals/${encodeURIComponent(billId)}/review`,
@@ -233,7 +233,7 @@ export const api = {
     request<{status:"ready"|"verified";operation:string;amountMinor:number;netMinor:number;dueMinor:number;shares:number;reason:string;fact?:string;ticket?:{baseline:string;expires:number;mac:string}}>(
       `/api/v2/orders/${encodeURIComponent(orderId)}/unreleased-reversals/${encodeURIComponent(billId)}/action`,{method:"POST",body:JSON.stringify({propertyId,...action})}),
   unreleasedReversals: (propertyId: string, orderId: string, signal: AbortSignal) =>
-    request<{ receipts:Array<{operation:string;fact:string;reference:string;amountMinor:number}>; items: Array<{ billId: string; reference: string; amountMinor: number; allocationId: string; originalFactId: string; reversalFactId: string }> }>(
+    request<{ receipts:Array<{operation:string;fact:string;reference:string;amountMinor:number;singleAdmin:boolean;username:string}>; items: Array<{ billId: string; reference: string; amountMinor: number; allocationId: string; originalFactId: string; reversalFactId: string }> }>(
       `/api/v2/orders/${encodeURIComponent(orderId)}/unreleased-reversals?${new URLSearchParams({ propertyId })}`, { signal }),
   retainedFunds: (query: Record<string, string>, signal?: AbortSignal) => request<RetainedFundList>(`/api/v2/retained-funds?${new URLSearchParams(query)}`, signal ? { signal } : {}),
   commandMetadata: (scope: string): ClientCommandMetadata => {

@@ -1,3 +1,4 @@
+import { hasProspectiveReversals } from "../../../packages/db/src/maintenance/prospective-reconciliation.ts";
 import { latestReview } from "../../../packages/db/src/maintenance/reconciliation-review.ts";
 import { Type } from "@sinclair/typebox";
 import { DomainError } from "@qintopia/contracts";
@@ -113,8 +114,10 @@ export function registerReconciliationAction(
         throw new DomainError("VALIDATION_ERROR", "请先预览，再确认本次核销", 400);
       const { orderId, billId } = request.params as { orderId: string; billId: string };
       const actor = await staffSessionContext(db, principal, propertyId);
-      const nomination = await latestReview(db, { property: propertyId, order: orderId, bill: billId });
-      if (nomination?.reviewer !== actor.id || nomination.initiator === actor.id)
+      const scope = { property: propertyId, order: orderId, bill: billId };
+      const singleAdmin = actor.profile === "ADMIN" && (await hasProspectiveReversals(db, scope));
+      const nomination = singleAdmin ? undefined : await latestReview(db, scope);
+      if (!singleAdmin && (nomination?.reviewer !== actor.id || nomination.initiator === actor.id))
         throw new DomainError("INSUFFICIENT_ACCESS", "仅本单指定的独立复核人可预览、确认", 403);
       const eligibility = (
         await sql<{ authorised: boolean; prior: boolean }>`
@@ -129,8 +132,8 @@ export function registerReconciliationAction(
           WHERE a.bill_id=b.id AND f.order_id=o.id)`.execute(db)
       ).rows[0];
       if (!eligibility) throw new DomainError("NOT_FOUND", "本物业未找到原单与流水", 404);
-      if (!eligibility.authorised || eligibility.prior)
-        throw new DomainError("INSUFFICIENT_ACCESS", "需要有收款登记权限、且未参与原登记或冲销的管理员办理", 403);
+      if (!eligibility.authorised || (!singleAdmin && eligibility.prior))
+        throw new DomainError("INSUFFICIENT_ACCESS", "当前账号缺少本物业收款权限或不符合本笔复核条件", 403);
       reply.header("Cache-Control", "no-store");
       const { code, result } = await forward(socketPath, {
         target: { order: orderId, bill: billId, property: propertyId, subject: principal.subjectId },

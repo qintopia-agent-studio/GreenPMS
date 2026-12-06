@@ -11,6 +11,7 @@ export interface ReconciliationShare {
 
 export interface ReconciliationPlan {
   operation: string;
+  singleAdmin?: true;
   review?: { id: string; initiator: string; session: string };
   property: string;
   order: string;
