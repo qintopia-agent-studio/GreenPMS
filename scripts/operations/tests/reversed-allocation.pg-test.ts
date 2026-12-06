@@ -20,7 +20,7 @@ import { authScope } from "../../../tests/helpers/auth-principals.ts";
 import { reconcileReversedAllocations } from "../../../packages/db/src/maintenance/reconcile-reversed-allocations.ts";
 import type { ReconciliationPlan } from "../../../packages/db/src/maintenance/reversed-allocation-plan.ts";
 
-test("sealed reconciliation runs only as the independent property administrator", { timeout: 120000 }, async (t) => {
+test("sealed CLI and independent PMS review preserve the original ledger", { timeout: 120000 }, async (t) => {
   const temp = realpathSync(mkdtempSync("/tmp/greenpms-recon-"));
   const data = join(temp, "pg");
   const url = (user: string, database = "allocation_fixture") =>
@@ -51,6 +51,7 @@ test("sealed reconciliation runs only as the independent property administrator"
   try {
     await bootstrap.query("CREATE DATABASE qintopia");
     await bootstrap.query("CREATE ROLE operator LOGIN");
+    await bootstrap.query("CREATE ROLE fixture_maintenance LOGIN");
   } finally {
     await bootstrap.end();
   }
@@ -328,6 +329,27 @@ test("sealed reconciliation runs only as the independent property administrator"
   ]) {
     await sql.raw("CREATE DATABASE " + database + " OWNER operator").execute(db);
     execFileSync("pg_restore", ["--exit-on-error", "-d", url("fixture_root", database), dump]);
+    if (database.startsWith("web_")) {
+      const fixture = createDatabase(url("fixture_root", database));
+      try {
+        await sql.raw("ALTER DATABASE " + database + " OWNER TO fixture_maintenance").execute(fixture);
+        await sql.raw("GRANT ALL ON ALL TABLES IN SCHEMA public TO fixture_maintenance").execute(fixture);
+        await sql.raw("GRANT EXECUTE ON ALL FUNCTIONS IN SCHEMA public TO fixture_maintenance").execute(fixture);
+        await fixture
+          .updateTable("subjects")
+          .set({ status: "DISABLED" })
+          .where("id", "=", demo.agentSubjectId)
+          .execute();
+        await fixture
+          .updateTable("staff_profile_assignments")
+          .set({ profile: "STAFF" })
+          .where("subject_id", "=", plan.subject)
+          .where("property_id", "=", property)
+          .execute();
+      } finally {
+        await fixture.destroy();
+      }
+    }
   }
   const refundDb = createDatabase(url("fixture_root", "refund_fixture"));
   process.env.SINGLE_BILL_MAINTENANCE_URL = url("operator", "refund_fixture");
@@ -344,7 +366,7 @@ test("sealed reconciliation runs only as the independent property administrator"
     await refundDb.destroy();
   }
 
-  process.env.SINGLE_BILL_MAINTENANCE_URL = url("operator", "web_fixture");
+  process.env.SINGLE_BILL_MAINTENANCE_URL = url("fixture_maintenance", "web_fixture");
   const socketPath = join(temp, "pms.sock");
   const service = createReconciliationService((target, session, secret) =>
     buildWebReconciliationPlan(target, session, secret, async (database) => {
@@ -376,21 +398,63 @@ test("sealed reconciliation runs only as the independent property administrator"
       webApp.inject({ method: "POST", url: endpoint, cookies: who, payload: { propertyId: property, ...payload } });
     assert.equal((await action(cookies, { mode: "preview" })).statusCode, 403);
     assert.equal((await action(clerk, { mode: "preview", propertyId: "other-property" })).statusCode, 403);
-    const preview = await action(clerk, { mode: "preview" });
-    assert.equal(preview.statusCode, 200, preview.body);
-    assert.equal(preview.json().dueMinor, 15000);
-    const confirm = { mode: "execute", confirmation: true, ticket: preview.json().ticket };
-    assert.equal((await action(await login(), confirm)).statusCode, 409);
+    assert.equal((await action(clerk, { mode: "preview" })).statusCode, 403);
+    const reviewUrl = endpoint.replace(/action$/, "review");
+    const requestReview = (who: typeof clerk, reviewerId: string) =>
+      webApp.inject({
+        method: "POST",
+        url: reviewUrl,
+        cookies: who,
+        payload: { propertyId: property, reviewerId },
+      });
+    const candidates = await webApp.inject({ method: "GET", url: reviewUrl + "?propertyId=" + property, cookies });
+    assert.equal(candidates.statusCode, 200, candidates.body);
+    assert.deepEqual(
+      candidates.json().reviewers.map((r: { id: string }) => r.id),
+      [plan.subject],
+    );
+    assert.equal((await requestReview(cookies, demo.administratorSubjectId)).statusCode, 403);
+    assert.equal((await requestReview(clerk, demo.administratorSubjectId)).statusCode, 403);
+    // An administrator requesting review cannot nominate someone who registered or reversed a share.
+    await control
+      .updateTable("staff_profile_assignments")
+      .set({ profile: "ADMIN" })
+      .where("subject_id", "=", plan.subject)
+      .where("property_id", "=", property)
+      .execute();
+    const noCandidates = await webApp.inject({
+      method: "GET",
+      url: reviewUrl + "?propertyId=" + property,
+      cookies: clerk,
+    });
+    assert.deepEqual(noCandidates.json().reviewers, []);
+    assert.equal((await requestReview(clerk, demo.administratorSubjectId)).statusCode, 403);
     await control
       .updateTable("staff_profile_assignments")
       .set({ profile: "STAFF" })
       .where("subject_id", "=", plan.subject)
       .where("property_id", "=", property)
       .execute();
+    const application = await requestReview(cookies, plan.subject);
+    assert.equal(application.statusCode, 200, application.body);
+    assert.deepEqual((await requestReview(cookies, plan.subject)).json(), application.json());
+    assert.equal((await action(cookies, { mode: "preview" })).statusCode, 403);
+    assert.equal((await control.selectFrom("external_payment_allocation_releases").select("id").execute()).length, 0);
+    const preview = await action(clerk, { mode: "preview" });
+    assert.equal(preview.statusCode, 200, preview.body);
+    assert.equal(preview.json().dueMinor, 15000);
+    const confirm = { mode: "execute", confirmation: true, ticket: preview.json().ticket };
+    assert.equal((await action(await login(), confirm)).statusCode, 409);
+    await control
+      .updateTable("subject_property_grants")
+      .set({ access_level: "READ" })
+      .where("subject_id", "=", plan.subject)
+      .where("property_id", "=", property)
+      .execute();
     assert.equal((await action(clerk, confirm)).statusCode, 403);
     await control
-      .updateTable("staff_profile_assignments")
-      .set({ profile: "ADMIN" })
+      .updateTable("subject_property_grants")
+      .set({ access_level: "WRITE" })
       .where("subject_id", "=", plan.subject)
       .where("property_id", "=", property)
       .execute();
@@ -412,6 +476,8 @@ test("sealed reconciliation runs only as the independent property administrator"
       .where("command_id", "=", one.json().operation)
       .executeTakeFirstOrThrow();
     assert.equal(audit.subject_id, plan.subject);
+    assert.equal((audit.metadata as { review: { id: string; initiator: string } }).review.id, application.json().id);
+    assert.equal((audit.metadata as { review: { initiator: string } }).review.initiator, demo.administratorSubjectId);
     assert.ok((audit.metadata as { webSessionId: string }).webSessionId);
     const detail = await webApp.inject({ method: "GET", url: "/api/v1/orders/" + order, cookies: clerk });
     assert.equal(detail.json().amounts.collectionDifference.minorUnits, 0);
@@ -430,30 +496,44 @@ test("sealed reconciliation runs only as the independent property administrator"
       uiService.once("error", reject);
       uiService.listen(uiSocket, resolve);
     });
-    process.env.SINGLE_BILL_MAINTENANCE_URL = url("operator", "web_ui_fixture");
+    process.env.SINGLE_BILL_MAINTENANCE_URL = url("fixture_maintenance", "web_ui_fixture");
     const oldOrigin = process.env.WEB_ORIGIN;
     const origin = "http://127.0.0.1:49283";
     process.env.WEB_ORIGIN = origin;
     const uiApp = await buildServer(createDatabase(url("qintopia_runtime", "web_ui_fixture")), {
       reconciliationSocketPath: uiSocket,
     });
-    const browser = await chromium.launch({ executablePath: process.env.PMS_TEST_BROWSER_EXECUTABLE, headless: true });
+    const browser = await chromium.launch({
+      executablePath: process.env.PMS_TEST_BROWSER_EXECUTABLE,
+      headless: true,
+    });
     try {
       await uiApp.listen({ host: "127.0.0.1", port: 49283 });
-      const context = await browser.newContext();
-      const login = await uiApp.inject({
-        method: "POST",
-        url: "/api/v1/auth/login",
-        payload: { username: "operator", password: "demo-pass-2026" },
-      });
-      assert.equal(login.statusCode, 200, login.body);
-      await context.addCookies([
-        {
-          name: "qintopia_session",
-          value: login.cookies.find((c) => c.name === "qintopia_session")!.value,
-          url: origin,
-        },
-      ]);
+      const browserLogin = async (username: string) => {
+        const context = await browser.newContext();
+        const login = await uiApp.inject({
+          method: "POST",
+          url: "/api/v1/auth/login",
+          payload: { username, password: "demo-pass-2026" },
+        });
+        assert.equal(login.statusCode, 200, login.body);
+        await context.addCookies([
+          {
+            name: "qintopia_session",
+            value: login.cookies.find((c) => c.name === "qintopia_session")!.value,
+            url: origin,
+          },
+        ]);
+        return context;
+      };
+      const initiator = await browserLogin("admin");
+      const adminPage = await initiator.newPage();
+      await adminPage.goto(origin + "/orders/" + order);
+      await adminPage.getByText("核对已冲销的企微收款占用", { exact: true }).click({ timeout: 15000 });
+      await adminPage.getByLabel("指定复核人").selectOption(plan.subject);
+      await adminPage.getByRole("button", { name: "发起核销复核" }).click();
+      await adminPage.getByRole("status").filter({ hasText: "已指定 operator" }).waitFor({ timeout: 10000 });
+      const context = await browserLogin("operator");
       const page = await context.newPage();
       await page.goto(origin + "/orders/" + order);
       await page.getByText("核对已冲销的企微收款占用", { exact: true }).click({ timeout: 15000 });

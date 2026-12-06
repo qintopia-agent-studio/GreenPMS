@@ -8,6 +8,7 @@ import { listRetainedFunds, type RetainedFundsQuery } from '../../../packages/db
 import { requirePrincipal, requirePropertyAccess } from './auth.ts';
 import { ErrorResponse, Id } from './schemas.ts';
 import { paymentRefundContextSchemas } from './payment-reconciliation.ts';
+import { registerAllocationReviewRequests } from "./allocation-review-request.ts";
 import { registerReconciliationAction } from "./reversed-allocation-action.ts";
 import { registerReversedAllocationCase } from './reversed-allocation-case.ts';
 import { staffSessionContext } from './account-management.ts';
@@ -22,6 +23,7 @@ const allocationItem=Type.Object({id:Id,kind:Type.Union([Type.Literal('COLLECTIO
 const retainedItem=Type.Object({id:Id,propertyId:Id,sourceOrderId:Id,sourceFactId:Id,billId:Id,ownerName:Type.String(),ownerContact:Type.String(),confirmationNote:Type.String(),
   amountMinor:int,usedMinor:int,refundedMinor:int,releasedMinor:int,remainingMinor:int,createdAt:Type.String()});
 export function registerPaymentAllocation(app:FastifyInstance,db:Kysely<Database>,socketPath?:string){
+  registerAllocationReviewRequests(app,db);
   registerReversedAllocationCase(app, db);
   registerReconciliationAction(app, db, socketPath);
   app.get('/api/v2/orders/:orderId/unreleased-reversals', {
@@ -45,7 +47,12 @@ export function registerPaymentAllocation(app:FastifyInstance,db:Kysely<Database
     return db.transaction().setIsolationLevel('repeatable read').execute(async trx => {
       await sql`SET TRANSACTION READ ONLY`.execute(trx);
       const actor = await staffSessionContext(trx, principal, propertyId);
-      if (actor.profile !== 'ADMIN') throw new DomainError('INSUFFICIENT_ACCESS', '仅本物业管理员可核对已冲销流水占用', 403);
+      const admin = actor.profile === "ADMIN";
+      const assigned = admin ? [] : (await sql<{bill:string}>`SELECT bill FROM (SELECT DISTINCT ON(correlation_id) metadata->>'reviewer' AS reviewer,target_refs->>2 AS bill
+        FROM audit_entries WHERE action='REQUEST_ALLOCATION_RECONCILIATION' AND decision='ALLOWED'
+          AND target_refs->>0=${propertyId} AND target_refs->>1=${orderId} ORDER BY correlation_id,created_at DESC,id DESC) latest
+        WHERE reviewer=${actor.id}`.execute(trx)).rows.map(row=>row.bill);
+      if (!admin && (!assigned.length || !principal.propertyCommandGrants.get(propertyId)?.has("RECORD_COLLECTION"))) throw new DomainError("INSUFFICIENT_ACCESS","当前账号未受本单复核指派",403);
       const order = await trx.selectFrom('orders').select('id').where('id', '=', orderId)
         .where('property_id', '=', propertyId).executeTakeFirst();
       if (!order) throw new DomainError('NOT_FOUND', '当前物业未找到该订单', 404);
@@ -58,7 +65,7 @@ export function registerPaymentAllocation(app:FastifyInstance,db:Kysely<Database
         JOIN external_payment_allocations a ON a.collection_fact_id=f.fact_id
         JOIN external_payment_bills b ON b.id=a.bill_id AND b.property_id=${propertyId}
         JOIN collection_facts r ON r.reverses_fact_id=f.fact_id AND r.order_id=f.order_id
-        WHERE f.order_id=${orderId} AND f.fact_type='COLLECTION' AND f.method='WECOM' AND f.currency='CNY'
+        WHERE (${admin} OR b.id=ANY(${assigned}::text[])) AND f.order_id=${orderId} AND f.fact_type='COLLECTION' AND f.method='WECOM' AND f.currency='CNY'
           AND b.kind='COLLECTION' AND f.transaction_reference=b.reference
           AND r.fact_type='REVERSAL' AND r.net_effect_minor=-f.net_effect_minor
           AND r.amount_minor=f.amount_minor AND f.amount_minor=a.amount_minor
@@ -71,7 +78,7 @@ export function registerPaymentAllocation(app:FastifyInstance,db:Kysely<Database
         JOIN external_payment_bills b ON b.id=a.bill_id AND b.property_id=${propertyId}
         JOIN command_executions c ON c.id=f.command_id AND c.property_id=b.property_id AND c.state='APPLIED'
         JOIN command_receipts r ON r.command_id=c.id AND r.business_committed
-        WHERE f.order_id=${orderId} AND EXISTS(SELECT FROM audit_entries e WHERE e.command_id=c.id
+        WHERE (${admin} OR b.id=ANY(${assigned}::text[])) AND f.order_id=${orderId} AND EXISTS(SELECT FROM audit_entries e WHERE e.command_id=c.id
           AND e.action='SINGLE_BILL_REPAIR' AND e.decision='ALLOWED' AND e.subject_id=c.subject_id)
         ORDER BY r.committed_at DESC`.execute(trx);
       return { items: result.rows, receipts: receipts.rows };

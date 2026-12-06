@@ -1,3 +1,4 @@
+import { latestReview } from "../../../packages/db/src/maintenance/reconciliation-review.ts";
 import { Type } from "@sinclair/typebox";
 import { DomainError } from "@qintopia/contracts";
 import type { Database } from "@qintopia/db";
@@ -112,7 +113,9 @@ export function registerReconciliationAction(
         throw new DomainError("VALIDATION_ERROR", "请先预览，再确认本次核销", 400);
       const { orderId, billId } = request.params as { orderId: string; billId: string };
       const actor = await staffSessionContext(db, principal, propertyId);
-      if (actor.profile !== "ADMIN") throw new DomainError("INSUFFICIENT_ACCESS", "仅目标物业的管理员可办理", 403);
+      const nomination = await latestReview(db, { property: propertyId, order: orderId, bill: billId });
+      if (nomination?.reviewer !== actor.id || nomination.initiator === actor.id)
+        throw new DomainError("INSUFFICIENT_ACCESS", "仅本单指定的独立复核人可预览、确认", 403);
       const eligibility = (
         await sql<{ authorised: boolean; prior: boolean }>`
       SELECT EXISTS(SELECT FROM subject_command_grants g WHERE g.property_id=o.property_id

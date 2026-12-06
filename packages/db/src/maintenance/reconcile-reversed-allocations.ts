@@ -1,3 +1,4 @@
+import { latestReview, lockReview } from "./reconciliation-review.ts";
 import assert from "node:assert/strict";
 import { sql, type Transaction } from "kysely";
 import { newId, stableHash } from "@qintopia/domain";
@@ -22,7 +23,7 @@ export async function reconcileReversedAllocations(
   validatePlan(plan, approvedDigest);
   const operationId = plan.operation,
     planSha256 = stableHash(plan),
-    credentialId = `postgres-login:${plan.login}`;
+    credentialId = web ? web.sessionId : `postgres-login:${plan.login}`;
   const reason = { code: "SINGLE_BILL_REPAIR", note: plan.basis };
   const input = {
     propertyId: plan.property,
@@ -35,12 +36,31 @@ export async function reconcileReversedAllocations(
   };
   const releaseId = (i: number) => `${operationId}:release:${i + 1}`;
   async function requireMaintenanceIdentity(trx: Tx, lock: boolean) {
+    if (web) {
+      assert(plan.review && plan.review.initiator !== plan.subject, "缺少独立复核申请");
+      if (lock) await lockReview(trx, plan);
+      const current = await latestReview(trx, plan);
+      assert(
+        current?.id === plan.review.id &&
+          current.reviewer === plan.subject &&
+          current.initiator === plan.review.initiator &&
+          current.session === plan.review.session,
+        "待复核申请已变更",
+      );
+      const issuer =
+        await sql`SELECT 1 FROM subjects u JOIN subject_property_grants g ON g.subject_id=u.id AND g.property_id=${plan.property}
+        JOIN staff_profile_assignments p ON p.subject_id=u.id AND p.property_id=g.property_id
+        JOIN subject_command_grants c ON c.subject_id=u.id AND c.property_id=g.property_id AND c.command_type='RECORD_COLLECTION'
+        WHERE u.id=${current.initiator} AND u.status='ACTIVE' AND g.access_level='WRITE' AND p.profile='ADMIN'
+        ${lock ? sql`FOR SHARE OF u,g,p,c` : sql``}`.execute(trx);
+      assert.equal(issuer.rows.length, 1, "发起人权限已撤销");
+    }
     const result = await sql`SELECT 1 FROM pg_database d JOIN subjects s ON s.id=${plan.subject}
       JOIN subject_property_grants g ON g.subject_id=s.id AND g.property_id=${plan.property}
-      JOIN staff_profile_assignments profile ON profile.subject_id=s.id AND profile.property_id=g.property_id AND profile.profile='ADMIN'
+      JOIN staff_profile_assignments profile ON profile.subject_id=s.id AND profile.property_id=g.property_id AND ${web ? sql`profile.profile IN ('STAFF','ADMIN')` : sql`profile.profile='ADMIN'`}
       JOIN subject_command_grants c ON c.subject_id=s.id AND c.property_id=g.property_id AND c.command_type='RECORD_COLLECTION'
       WHERE d.datname=current_database() AND d.datname=${plan.database} AND session_user=current_user
-        AND current_user=pg_get_userbyid(d.datdba) AND current_user=${plan.login} AND s.username=current_user
+        AND current_user=pg_get_userbyid(d.datdba) AND current_user=${plan.login} ${web ? sql`` : sql`AND s.username=current_user`}
         AND current_user NOT IN ('postgres','qintopia_runtime','qintopia_payment_worker','qintopia_allocation_delivery_worker')
         AND NOT pg_has_role(session_user,'qintopia_runtime','MEMBER')
         AND s.status='ACTIVE' AND g.access_level='WRITE' ${lock ? sql`FOR SHARE OF s,g,c,profile` : sql``}`.execute(
@@ -191,6 +211,7 @@ export async function reconcileReversedAllocations(
     );
     const links = plan.shares.map((s, i) => ({ ...s, release: releaseId(i) }));
     const evidence = {
+      ...(plan.review ? { review: plan.review } : {}),
       planSha256: planSha256,
       login: plan.login,
       database: plan.database,
@@ -350,6 +371,7 @@ export async function reconcileReversedAllocations(
               reason,
               target_refs: JSON.stringify([plan.order, plan.bill]),
               metadata: {
+                ...(plan.review ? { review: plan.review } : {}),
                 planSha256: planSha256,
                 login: plan.login,
                 database: plan.database,

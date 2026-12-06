@@ -1,16 +1,111 @@
 import { useEffect, useRef, useState } from "react";
-import { api } from "../api";
+import { api, ApiError } from "../api";
 import { formatMinor, InlineError } from "../uiBasic";
 
 type Result = Awaited<ReturnType<typeof api.unreleasedReversals>>;
 type Preview = Awaited<ReturnType<typeof api.reconcileReversal>>;
 
+function BillReview({
+  propertyId,
+  orderId,
+  billId,
+  reference,
+  blocked,
+  onPreview,
+}: {
+  propertyId: string;
+  orderId: string;
+  billId: string;
+  reference: string;
+  blocked: boolean;
+  onPreview: () => void;
+}) {
+  const [status, setStatus] = useState<Awaited<ReturnType<typeof api.allocationReviewStatus>>>();
+  const [selected, setSelected] = useState("");
+  const [error, setError] = useState<unknown>();
+  const [saving, setSaving] = useState(false);
+  const [revision, refresh] = useState(0);
+  useEffect(() => {
+    const controller = new AbortController();
+    api
+      .allocationReviewStatus(propertyId, orderId, billId, controller.signal)
+      .then((value) => {
+        if (!controller.signal.aborted) setStatus(value);
+      })
+      .catch((e) => {
+        if (!controller.signal.aborted) setError(e);
+      });
+    return () => controller.abort();
+  }, [propertyId, orderId, billId, revision]);
+  async function nominate() {
+    if (!selected || saving || blocked) return;
+    setSaving(true);
+    setError(undefined);
+    try {
+      await api.requestAllocationReview(propertyId, orderId, billId, selected);
+      setSelected("");
+      refresh((n) => n + 1);
+    } catch (e) {
+      setError(e);
+    } finally {
+      setSaving(false);
+    }
+  }
+  return (
+    <section aria-label={`流水 ${reference} 复核`}>
+      {error ? <InlineError error={error} title="未能核对复核申请" /> : null}
+      {status?.mayRequest && (
+        <>
+          {status.nominated && (
+            <p role="status">
+              已指定 {status.reviewers.find((r) => r.id === status.nominated)?.username ?? "复核账号"}
+              ，请复核人登录后打开原单。
+            </p>
+          )}
+          {status.reviewers.length ? (
+            <>
+              <label>
+                指定复核人{" "}
+                <select value={selected} onChange={(e) => setSelected(e.target.value)}>
+                  <option value="">请选择账号</option>
+                  {status.reviewers.map((r) => (
+                    <option key={r.id} value={r.id}>
+                      {r.username}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <button
+                type="button"
+                className="button button-secondary"
+                disabled={blocked || saving || !selected}
+                onClick={() => void nominate()}
+              >
+                发起核销复核
+              </button>
+            </>
+          ) : (
+            <p>当前物业没有符合条件的复核人。</p>
+          )}
+        </>
+      )}
+      {status?.mayReview && (
+        <button type="button" className="button button-secondary" disabled={blocked} onClick={onPreview}>
+          预览流水 {reference} 核销
+        </button>
+      )}
+    </section>
+  );
+}
+
 export function UnreleasedReversalReview({
+  admin,
   propertyId,
   orderId,
   onCommitted,
   blocked,
 }: {
+  admin: boolean;
   propertyId: string;
   orderId: string;
   onCommitted: () => void;
@@ -32,7 +127,7 @@ export function UnreleasedReversalReview({
     };
   }, []);
   useEffect(() => {
-    if (!open) return;
+    if (admin && !open) return;
     const controller = new AbortController();
     setError(undefined);
     void api
@@ -41,10 +136,13 @@ export function UnreleasedReversalReview({
         if (!controller.signal.aborted) setResult(data);
       })
       .catch((e) => {
-        if (!controller.signal.aborted) setError(e);
+        if (!controller.signal.aborted) {
+          setResult(undefined);
+          setError(e);
+        }
       });
     return () => controller.abort();
-  }, [propertyId, orderId, open, revision]);
+  }, [admin, propertyId, orderId, open, revision]);
   async function act(billId: string, confirm = false) {
     if (pending.current || blocked) return;
     const ticket = confirm && preview?.billId === billId ? preview.data.ticket : undefined;
@@ -78,6 +176,7 @@ export function UnreleasedReversalReview({
       if (alive.current) setBusy(false);
     }
   }
+  if (!admin && ((!result && !error) || (error instanceof ApiError && error.status === 403))) return null;
   return (
     <details
       className="detail-disclosure"
@@ -126,15 +225,15 @@ export function UnreleasedReversalReview({
                 </table>
               </div>
               {Array.from(new Map(result.items.map((i) => [i.billId, i.reference]))).map(([id, reference]) => (
-                <button
-                  type="button"
-                  className="button button-secondary"
+                <BillReview
                   key={id}
-                  disabled={busy || blocked}
-                  onClick={() => void act(id)}
-                >
-                  预览流水 {reference} 核销
-                </button>
+                  propertyId={propertyId}
+                  orderId={orderId}
+                  billId={id}
+                  reference={reference}
+                  blocked={busy || blocked}
+                  onPreview={() => void act(id)}
+                />
               ))}
             </>
           )}
