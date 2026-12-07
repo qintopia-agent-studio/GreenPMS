@@ -9,6 +9,7 @@ import { listRetainedFunds, type RetainedFundsQuery } from '../../../packages/db
 import { requirePrincipal, requirePropertyAccess } from './auth.ts';
 import { ErrorResponse, Id } from './schemas.ts';
 import { paymentRefundContextSchemas } from './payment-reconciliation.ts';
+import { originalReleaseReceiptSchema, originalReleaseReceipts } from "./original-allocation-release-receipt.ts";
 import { registerAllocationReleaseImpact } from "./allocation-release-impact.ts";
 import { registerAllocationReviewRequests } from "./allocation-review-request.ts";
 import { registerReconciliationAction } from "./reversed-allocation-action.ts";
@@ -38,7 +39,7 @@ export function registerPaymentAllocation(app:FastifyInstance,db:Kysely<Database
         200: Type.Object({ items: Type.Array(Type.Object({
           billId: Id, reference: Type.String(), amountMinor: int, allocationId: Id,
           originalFactId: Id, reversalFactId: Id
-        })), receipts: Type.Array(Type.Object({operation:Id, fact:Id, reference:Type.String(), amountMinor:int, singleAdmin:Type.Boolean(), username:Type.String()})) }),
+        })), originalReleaseReceipts: Type.Array(originalReleaseReceiptSchema), receipts: Type.Array(Type.Object({operation:Id, fact:Id, reference:Type.String(), amountMinor:int, singleAdmin:Type.Boolean(), username:Type.String()})) }),
         401: ErrorResponse, 403: ErrorResponse, 404: ErrorResponse
       }
     }
@@ -87,7 +88,9 @@ export function registerPaymentAllocation(app:FastifyInstance,db:Kysely<Database
         WHERE (${admin} OR b.id=ANY(${assigned}::text[])) AND f.order_id=${orderId} AND EXISTS(SELECT FROM audit_entries e WHERE e.command_id=c.id
           AND e.action='SINGLE_BILL_REPAIR' AND e.decision='ALLOWED' AND e.subject_id=c.subject_id)
         ORDER BY r.committed_at DESC`.execute(trx);
-      return { items: result.rows, receipts: receipts.rows };
+      const originalReleases = admin && principal.propertyCommandGrants.get(propertyId)?.has("RECORD_COLLECTION")
+        ? await originalReleaseReceipts(trx, propertyId, orderId) : [];
+      return { items: result.rows, receipts: receipts.rows, originalReleaseReceipts: originalReleases };
     });
   });
   app.get('/api/v2/external-payments',{schema:{tags:['queries'],querystring:Type.Object({propertyId:Id,kind:Type.Union([Type.Literal('COLLECTION'),Type.Literal('REFUND')]),

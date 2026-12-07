@@ -8,6 +8,7 @@ import { listPaymentAllocations } from "../../../packages/db/src/payment-allocat
 import { staffSessionContext } from "./account-management.ts";
 import { requirePrincipal } from "./auth.ts";
 import { ErrorResponse, Id } from "./schemas.ts";
+import { originalReleaseReceiptSchema, originalReleaseReceipts } from "./original-allocation-release-receipt.ts";
 
 const money = Type.Integer({ minimum: 0, maximum: 2147483647 });
 
@@ -74,7 +75,10 @@ export function registerAllocationReleaseImpact(app: FastifyInstance, db: Kysely
   app.post(path + "/release-requests", {
     schema: {tags: ["payments"], params,
       body: Type.Object({propertyId: Id, confirmed: Type.Literal(true), impact: impactSchema}, {additionalProperties: false}),
-      response: {200: Type.Object({requestId: Id, actor: Type.String(), status: Type.Literal("REQUEST_RECORDED")}), ...failures}},
+      response: {200: Type.Union([
+        Type.Object({requestId: Id, actor: Type.String(), status: Type.Literal("REQUEST_RECORDED")}),
+        Type.Object({status: Type.Literal("RELEASED_AT_REVERSAL"), receipt: originalReleaseReceiptSchema}),
+      ]), ...failures}},
   }, async (request, reply) => {
     const principal = await requirePrincipal(db, request);
     const target = request.params as Target;
@@ -91,6 +95,15 @@ export function registerAllocationReleaseImpact(app: FastifyInstance, db: Kysely
       const requestId = "release_request_" + stableHash([scope, actor.id, principal.credentialId, impact]);
       await sql`SELECT pg_advisory_xact_lock(hashtextextended(${"payment-allocation:" + propertyId},0))`.execute(trx);
       const result = {requestId, actor: actor.username, status: "REQUEST_RECORDED" as const};
+      const [receipt] = await originalReleaseReceipts(trx, propertyId, target.orderId, target);
+      if (receipt) {
+        if (receipt.reference !== impact.reference || receipt.allocationId !== impact.allocationId ||
+            receipt.originalFactId !== impact.originalFactId || receipt.reversalFactId !== impact.reversalFactId ||
+            receipt.amountMinor !== impact.amountMinor) {
+          throw new DomainError("AGGREGATE_VERSION_CONFLICT", "本次分配依据与原释放回执不符", 409);
+        }
+        return {status: "RELEASED_AT_REVERSAL" as const, receipt};
+      }
       const previous = await trx.selectFrom("audit_entries").select("id").where("id","=",requestId).executeTakeFirst();
       if (previous) return result;
       const current = await readImpact(trx, propertyId, target);

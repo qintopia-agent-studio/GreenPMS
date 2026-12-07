@@ -5,6 +5,11 @@ import { formatMinor, InlineError } from "../uiBasic";
 type Result = Awaited<ReturnType<typeof api.unreleasedReversals>>;
 type Preview = Awaited<ReturnType<typeof api.reconcileReversal>>;
 
+function OriginalRelease({receipt}: {receipt: Result["originalReleaseReceipts"][number]}) {
+  return <p role="status">原冲销时已释放 {formatMinor(receipt.amountMinor, "CNY")}，流水 {receipt.reference}，
+    经办账号 {receipt.actor}，原回执 {receipt.receiptId}。</p>;
+}
+
 function ReleaseImpact({propertyId, orderId, item}: {
   propertyId: string; orderId: string; item: Result["items"][number];
 }) {
@@ -46,7 +51,8 @@ function ReleaseImpact({propertyId, orderId, item}: {
       若仅释放本笔，预计可分配 {formatMinor(impact.projectedRemainingMinor, "CNY")}。</p>}
     {impact && !record && <button type="button" className="button button-secondary" disabled={loading}
       onClick={() => void confirmRequest()}>确认提交本笔释放申请</button>}
-    {record && <p role="status">申请已记录，资金尚未释放。经办账号 {record.actor}，申请编号 {record.requestId}。</p>}
+    {record?.status === "RELEASED_AT_REVERSAL" && <OriginalRelease receipt={record.receipt} />}
+    {record?.status === "REQUEST_RECORDED" && <p role="status">本次申请已记录，申请未变更余额。经办账号 {record.actor}，申请编号 {record.requestId}。</p>}
   </>;
 }
 
@@ -237,6 +243,7 @@ export function UnreleasedReversalReview({
         <p>正在核对流水…</p>
       ) : (
         <>
+          {result.originalReleaseReceipts?.map(receipt => <OriginalRelease key={receipt.eventId} receipt={receipt} />)}
           {result.receipts.map((r) => (
             <p role="status" key={r.operation}>
               已核销 {formatMinor(r.amountMinor, "CNY")} 至原单，流水 {r.reference}，回执 {r.operation}。{r.singleAdmin && `管理员单人办理（${r.username}）。`}

@@ -92,10 +92,10 @@ test("historical administrator corrections, independent PMS review and sealed CL
     idempotencyKey: "fixture-" + ++n,
     correlationId: "fixture-" + n,
   });
-  async function apply(command: CommandEnvelope) {
-    const pre = await createCommandPreview(db, actor, command, meta());
+  async function apply(command: CommandEnvelope, targetDb = db) {
+    const pre = await createCommandPreview(targetDb, actor, command, meta());
     const receipt = await confirmCommandPreview(
-      db,
+      targetDb,
       actor,
       pre.preview.previewId,
       {
@@ -661,6 +661,7 @@ test("historical administrator corrections, independent PMS review and sealed CL
       method: "GET", url: `/api/v2/orders/${historical.order}/unreleased-reversals?propertyId=${property}`, cookies,
     });
     assert.deepEqual(historyList.json().items, []);
+    assert.deepEqual(historyList.json().originalReleaseReceipts, []);
     assert.deepEqual(historyList.json().receipts, [{
       operation: posted.json().operation, fact: posted.json().fact, reference: historical.reference,
       amountMinor: historical.billMinor, username: "admin", singleAdmin: true,
@@ -727,6 +728,62 @@ test("historical administrator corrections, independent PMS review and sealed CL
     const amounts = soloAudit.metadata as { before: unknown; after: unknown };
     assert.deepEqual(amounts.before, { netMinor: 4000, dueMinor: 15000 });
     assert.deepEqual(amounts.after, { netMinor: 19000, dueMinor: 0 });
+
+    // This second split bill has affirmative instructions in its original confirmations.
+    // Exercise real command, event and receipt creation inside the isolated database.
+    const directBill = "fixture-original-release";
+    await sql`INSERT INTO external_payment_bills
+      (id,source_id,merchant_id,property_id,kind,reference,original_trade_no,transaction_id,amount_minor,occurred_at,state)
+      VALUES (${directBill},'s','m',${property},'COLLECTION',${directBill},${directBill},${directBill},8800,'2026-10-01','SUCCESS')`.execute(control);
+    const directParts = [];
+    for (const [index, amount] of [5800,3000].entries()) {
+      const sourceOrder = splitParts[index]!.order;
+      const collected = await apply({commandType: "RECORD_COLLECTION", input: {
+        propertyId: property, orderId: sourceOrder, method: "WECOM", amountMinor: amount,
+        externalPaymentBillId: directBill, transactionReference: directBill, note: "Original release fixture",
+      }}, control);
+      const fact = collected.factRefs[0]!;
+      const allocation = await control.selectFrom("external_payment_allocations").select("id")
+        .where("collection_fact_id", "=", fact).executeTakeFirstOrThrow();
+      directParts.push({orderId: sourceOrder, amount, fact, allocation: allocation.id});
+    }
+    await apply({commandType: "CANCEL_ORDER", input: {propertyId: property, orderId: directParts[0]!.orderId}}, control);
+    const balance = async () => {
+      const read = await webApp.inject({method: "GET", cookies,
+        url: `/api/v2/external-payments?propertyId=${property}&kind=COLLECTION&status=ALL&billId=${directBill}`});
+      assert.equal(read.statusCode, 200, read.body);
+      return read.json().items[0].remainingMinor as number;
+    };
+    let beforeMinor = 0;
+    assert.equal(await balance(), beforeMinor);
+    for (const part of directParts) {
+      const original = await apply({commandType: "REVERSE_FACT", input: {propertyId: property, orderId: part.orderId,
+        reversesFactId: part.fact, releaseExternalPaymentAllocation: true, note: "Release at original reversal"}}, control);
+      const base = `/api/v2/orders/${part.orderId}/unreleased-reversals`;
+      const list = await webApp.inject({method: "GET", cookies, url: base + "?propertyId=" + property});
+      assert.equal(list.statusCode, 200, list.body);
+      assert.equal(list.json().originalReleaseReceipts.length, 1);
+      const [receipt] = list.json().originalReleaseReceipts;
+      assert.equal(receipt.receiptId, original.receiptId);
+      assert.equal(receipt.actorId, actor.subjectId);
+      assert.equal(receipt.actor, "admin");
+      assert.equal(receipt.allocationId, part.allocation);
+      assert.equal(receipt.amountMinor, part.amount);
+      const impact = {reference: directBill, allocationId: part.allocation, originalFactId: part.fact,
+        reversalFactId: original.factRefs[0], amountMinor: part.amount, currentRemainingMinor: beforeMinor,
+        projectedRemainingMinor: beforeMinor + part.amount};
+      const recover = (scope = property, value = impact) => webApp.inject({method: "POST", cookies,
+        url: `${base}/${directBill}/allocations/${part.allocation}/release-requests`,
+        payload: {propertyId: scope, confirmed: true, impact: value}});
+      for (const response of await Promise.all([recover(), recover()])) {
+        assert.equal(response.statusCode, 200, response.body);
+        assert.deepEqual(response.json(), {status: "RELEASED_AT_REVERSAL", receipt});
+      }
+      assert.equal((await recover("other-property")).statusCode, 403);
+      assert.equal((await recover(property, {...impact, originalFactId: "unrelated-fact"})).statusCode, 409);
+      beforeMinor += part.amount;
+      assert.equal(await balance(), beforeMinor);
+    }
   } finally {
     await webApp.close();
     await control.destroy();
