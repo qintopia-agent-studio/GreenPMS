@@ -223,6 +223,9 @@ export const api = {
   externalPayments: (query: Record<string, string>, signal?: AbortSignal) => request<ExternalPaymentList>(
     `/api/v1/external-payments?${new URLSearchParams(query)}`, signal ? { signal } : {}),
   paymentAllocations: (query: Record<string, string>, signal?: AbortSignal) => request<PaymentAllocationList>(`/api/v2/external-payments?${new URLSearchParams(query)}`, signal ? { signal } : {}),
+  allocationReleaseImpact: (propertyId: string, orderId: string, billId: string, allocationId: string) =>
+    request<{reference: string; allocationId: string; originalFactId: string; reversalFactId: string; amountMinor: number; currentRemainingMinor: number; projectedRemainingMinor: number}>(
+      `/api/v2/orders/${encodeURIComponent(orderId)}/unreleased-reversals/${encodeURIComponent(billId)}/allocations/${encodeURIComponent(allocationId)}/impact?${new URLSearchParams({propertyId})}`),
   allocationReviewStatus: (propertyId: string, orderId: string, billId: string, signal: AbortSignal) =>
     request<{reviewers: Array<{id: string; username: string}>; nominated: string | null; mayRequest: boolean; singleAdmin: boolean; mayReview: boolean}>(
       `/api/v2/orders/${encodeURIComponent(orderId)}/unreleased-reversals/${encodeURIComponent(billId)}/review?${new URLSearchParams({propertyId})}`, {signal}),
