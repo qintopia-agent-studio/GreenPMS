@@ -44,22 +44,24 @@ export function registerAllocationReviewRequests(app: FastifyInstance, db: Kysel
         .execute(async (trx) => {
           await sql`SET TRANSACTION READ ONLY`.execute(trx);
           const actor = await staffSessionContext(trx, principal, propertyId);
-          const order = await trx
-            .selectFrom("orders")
-            .select("id")
-            .where("property_id", "=", propertyId)
-            .where("id", "=", orderId)
-            .executeTakeFirst();
-          if (!order) throw new DomainError("NOT_FOUND", "本物业未找到原单", 404);
+          const target = await sql`
+            SELECT b.id FROM orders o
+            JOIN collection_facts f ON f.order_id=o.id
+            JOIN external_payment_allocations a ON a.collection_fact_id=f.fact_id
+            JOIN external_payment_bills b ON b.id=a.bill_id AND b.property_id=o.property_id
+            WHERE o.property_id=${propertyId} AND o.id=${orderId} AND b.id=${billId}
+            LIMIT 1`.execute(trx);
+          if (!target.rows.length) throw new DomainError("NOT_FOUND", "本物业未找到原单与流水", 404);
           const scope = { property: propertyId, order: orderId, bill: billId };
           const current = await latestReview(trx, scope);
           const admin = actor.profile === "ADMIN";
           if (!admin && current?.reviewer !== actor.id)
             throw new DomainError("INSUFFICIENT_ACCESS", "当前账号未受指派", 403);
-          const mayRequest =
+          const canCorrect =
             admin && principal.propertyCommandGrants.get(propertyId)?.has("RECORD_COLLECTION") === true;
-          const singleAdmin = mayRequest && (await hasProspectiveReversals(trx, scope));
-          const reviewers = mayRequest && !singleAdmin ? await eligibleReviewers(trx, scope, actor.id) : [];
+          // Older cases also retain the option of requesting independent review.
+          const mayNominate = canCorrect && !(await hasProspectiveReversals(trx, scope));
+          const reviewers = mayNominate ? await eligibleReviewers(trx, scope, actor.id) : [];
           const mayReview =
             current?.reviewer === actor.id &&
             current.initiator !== actor.id &&
@@ -67,8 +69,8 @@ export function registerAllocationReviewRequests(app: FastifyInstance, db: Kysel
           return {
             reviewers,
             nominated: current?.reviewer ?? null,
-            mayRequest: mayRequest && !singleAdmin,
-            singleAdmin,
+            mayRequest: mayNominate,
+            singleAdmin: canCorrect && !(mayNominate && mayReview),
             mayReview,
           };
         });

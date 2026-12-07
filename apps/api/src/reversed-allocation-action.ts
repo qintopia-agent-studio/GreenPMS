@@ -1,4 +1,3 @@
-import { hasProspectiveReversals } from "../../../packages/db/src/maintenance/prospective-reconciliation.ts";
 import { latestReview } from "../../../packages/db/src/maintenance/reconciliation-review.ts";
 import { Type } from "@sinclair/typebox";
 import { DomainError } from "@qintopia/contracts";
@@ -115,7 +114,7 @@ export function registerReconciliationAction(
       const { orderId, billId } = request.params as { orderId: string; billId: string };
       const actor = await staffSessionContext(db, principal, propertyId);
       const scope = { property: propertyId, order: orderId, bill: billId };
-      const singleAdmin = actor.profile === "ADMIN" && (await hasProspectiveReversals(db, scope));
+      const singleAdmin = actor.profile === "ADMIN";
       const nomination = singleAdmin ? undefined : await latestReview(db, scope);
       if (!singleAdmin && (nomination?.reviewer !== actor.id || nomination.initiator === actor.id))
         throw new DomainError("INSUFFICIENT_ACCESS", "仅本单指定的独立复核人可预览、确认", 403);

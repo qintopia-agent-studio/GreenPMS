@@ -76,7 +76,7 @@ export function registerPaymentAllocation(app:FastifyInstance,db:Kysely<Database
       const receipts = await sql<{operation:string; fact:string; reference:string; amountMinor:number; singleAdmin:boolean; username:string}>`
         SELECT c.id AS operation, f.fact_id AS fact, b.reference, a.amount_minor AS "amountMinor", u.username,
           EXISTS(SELECT FROM audit_entries e WHERE e.command_id=c.id AND e.subject_id=c.subject_id
-            AND e.action='SINGLE_BILL_REPAIR' AND e.decision='ALLOWED' AND e.metadata->>'approval'=${allocationCorrectionPolicy}) AS "singleAdmin"
+            AND e.action='SINGLE_BILL_REPAIR' AND e.decision='ALLOWED' AND e.metadata->>'approval' IN (${allocationCorrectionPolicy},'PROPERTY_ADMIN_HISTORICAL_V1')) AS "singleAdmin"
         FROM collection_facts f JOIN external_payment_allocations a ON a.collection_fact_id=f.fact_id
         JOIN external_payment_bills b ON b.id=a.bill_id AND b.property_id=${propertyId}
         JOIN command_executions c ON c.id=f.command_id AND c.property_id=b.property_id AND c.state='APPLIED'
