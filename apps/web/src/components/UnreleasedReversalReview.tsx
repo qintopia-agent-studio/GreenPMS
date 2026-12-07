@@ -11,10 +11,24 @@ function ReleaseImpact({propertyId, orderId, item}: {
   const [impact, setImpact] = useState<Awaited<ReturnType<typeof api.allocationReleaseImpact>>>();
   const [error, setError] = useState<unknown>();
   const [loading, setLoading] = useState(false);
+  const [record, setRecord] = useState<Awaited<ReturnType<typeof api.requestAllocationRelease>>>();
+  async function confirmRequest() {
+    if (!impact || loading) return;
+    setLoading(true);
+    setError(undefined);
+    try {
+      setRecord(await api.requestAllocationRelease(propertyId, orderId, item.billId, impact));
+    } catch (e) {
+      setError(e);
+    } finally {
+      setLoading(false);
+    }
+  }
   async function readImpact() {
     setLoading(true);
     setError(undefined);
     setImpact(undefined);
+    setRecord(undefined);
     try {
       setImpact(await api.allocationReleaseImpact(propertyId, orderId, item.billId, item.allocationId));
     } catch (e) {
@@ -30,6 +44,9 @@ function ReleaseImpact({propertyId, orderId, item}: {
     {error ? <InlineError title="未能核对分配" error={error} /> : null}
     {impact && <p role="status">当前可分配 {formatMinor(impact.currentRemainingMinor, "CNY")}，
       若仅释放本笔，预计可分配 {formatMinor(impact.projectedRemainingMinor, "CNY")}。</p>}
+    {impact && !record && <button type="button" className="button button-secondary" disabled={loading}
+      onClick={() => void confirmRequest()}>确认提交本笔释放申请</button>}
+    {record && <p role="status">申请已记录，资金尚未释放。经办账号 {record.actor}，申请编号 {record.requestId}。</p>}
   </>;
 }
 

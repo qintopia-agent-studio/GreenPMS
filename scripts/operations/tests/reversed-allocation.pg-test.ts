@@ -453,6 +453,26 @@ test("historical administrator corrections, independent PMS review and sealed CL
       });
       assert.equal((await webApp.inject({method: "GET", url: impactUrl + "?propertyId=" + property, cookies: clerk})).statusCode, 403);
       assert.equal((await webApp.inject({method: "GET", url: impactUrl + "?propertyId=other-property", cookies})).statusCode, 403);
+      const submit = (session: typeof cookies, snapshot = impact.json()) => webApp.inject({
+        method: "POST", cookies: session, url: impactUrl.replace(/impact$/, "release-requests"),
+        payload: {propertyId: property, confirmed: true, impact: snapshot},
+      });
+      assert.equal((await submit(clerk)).statusCode, 403);
+      assert.equal((await submit(cookies, {...impact.json(), currentRemainingMinor: 1})).statusCode, 409);
+      const [first, retry] = await Promise.all([submit(cookies), submit(cookies)]);
+      assert.equal(first.statusCode, 200, first.body);
+      assert.equal(retry.statusCode, 200, retry.body);
+      assert.deepEqual(first.json(), retry.json());
+      assert.equal(first.json().status, "REQUEST_RECORDED");
+      const entry = await sql<{username: string; refs: string[]; subject: string; session: string}>`
+        SELECT e.metadata->>'username' AS username,e.target_refs AS refs,e.subject_id AS subject,w.id AS session
+        FROM audit_entries e JOIN web_sessions w ON w.id=e.credential_id AND w.subject_id=e.subject_id
+        WHERE e.id=${first.json().requestId} AND e.action='REQUEST_STANDALONE_ALLOCATION_RELEASE'
+        AND e.command_id IS NULL`.execute(control);
+      assert.equal(entry.rows.length, 1);
+      assert.equal(entry.rows[0]!.subject, demo.administratorSubjectId);
+      assert.equal(entry.rows[0]!.username, first.json().actor);
+      assert.deepEqual(entry.rows[0]!.refs, [property, part.order, splitBill, part.allocation]);
       const wrongOrder = splitParts.find(other => other.order !== part.order)!.order;
       assert.equal((await webApp.inject({method: "GET", url: impactUrl.replace(part.order, wrongOrder) + "?propertyId=" + property, cookies})).statusCode, 404);
     }
