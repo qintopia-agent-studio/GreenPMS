@@ -65,7 +65,7 @@ function BillReview({
           {status.reviewers.length ? (
             <>
               <label>
-                指定复核人{" "}
+                {status.singleAdmin ? "指定复核人（可选）" : "指定复核人"}{" "}
                 <select value={selected} onChange={(e) => setSelected(e.target.value)}>
                   <option value="">请选择账号</option>
                   {status.reviewers.map((r) => (
@@ -85,7 +85,7 @@ function BillReview({
               </button>
             </>
           ) : (
-            <p>当前物业没有符合条件的复核人。</p>
+            status.singleAdmin ? null : <p>当前物业没有符合条件的复核人。</p>
           )}
         </>
       )}

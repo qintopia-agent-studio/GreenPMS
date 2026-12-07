@@ -19,7 +19,7 @@ import { authScope } from "../../../tests/helpers/auth-principals.ts";
 import { reconcileReversedAllocations } from "../../../packages/db/src/maintenance/reconcile-reversed-allocations.ts";
 import type { ReconciliationPlan } from "../../../packages/db/src/maintenance/reversed-allocation-plan.ts";
 
-test("sealed CLI and independent PMS review preserve the original ledger", { timeout: 120000 }, async (t) => {
+test("historical administrator corrections, independent PMS review and sealed CLI preserve the original ledger", { timeout: 120000 }, async (t) => {
   const temp = realpathSync(mkdtempSync("/tmp/greenpms-recon-"));
   const data = join(temp, "pg");
   const url = (user: string, database = "allocation_fixture") =>
@@ -251,6 +251,10 @@ test("sealed CLI and independent PMS review preserve the original ledger", { tim
     db,
   );
   const plan = await prepareOrder(bill, reference, "2028-12-01", "2028-12-02");
+  // On this older order neither the registrations nor their reversals carry a policy marker.
+  await sql`CREATE OR REPLACE FUNCTION fixture_legacy_receipt() RETURNS trigger LANGUAGE plpgsql AS $$
+    BEGIN NEW.result=NEW.result-'allocationCorrectionPolicy'; RETURN NEW; END $$`.execute(db);
+  const historical = await prepareOrder("legacy-bill", "legacy-trade", "2028-12-05", "2028-12-06");
   await sql`DROP TRIGGER fixture_legacy_receipt ON command_receipts`.execute(db);
   const fresh = await prepareOrder("new-bill", "new-trade", "2028-12-03", "2028-12-04");
   const { order, version, shares } = plan;
@@ -419,7 +423,7 @@ test("sealed CLI and independent PMS review preserve the original ledger", { tim
     const clerk = await login();
     const action = (who: typeof clerk, payload: Record<string, unknown>) =>
       webApp.inject({ method: "POST", url: endpoint, cookies: who, payload: { propertyId: property, ...payload } });
-    assert.equal((await action(cookies, { mode: "preview" })).statusCode, 403);
+    assert.equal((await action(cookies, { mode: "preview" })).statusCode, 200);
     assert.equal((await action(clerk, { mode: "preview", propertyId: "other-property" })).statusCode, 403);
     assert.equal((await action(clerk, { mode: "preview" })).statusCode, 403);
     const reviewUrl = endpoint.replace(/action$/, "review");
@@ -449,7 +453,7 @@ test("sealed CLI and independent PMS review preserve the original ledger", { tim
       }
       const loginSession = await control.selectFrom("web_sessions").select("id")
         .where("secret_hash","=", sha256(cookies.qintopia_session)).executeTakeFirstOrThrow();
-      for (const [scope, secret] of [[property,cookies.qintopia_session], ["other-property",cookies.qintopia_session], [property,"invalid"]]) {
+      for (const [scope, secret] of [["other-property",cookies.qintopia_session], [property,"invalid"]]) {
         await assert.rejects(limited.query(
           "SELECT public.qintopia_reconcile_original_bill($1,$2,$3,$4,$5,$6,'preview',null,'fixture')",
           [scope,order,bill,demo.administratorSubjectId,loginSession.id,
@@ -490,7 +494,7 @@ test("sealed CLI and independent PMS review preserve the original ledger", { tim
     const application = await requestReview(cookies, plan.subject);
     assert.equal(application.statusCode, 200, application.body);
     assert.deepEqual((await requestReview(cookies, plan.subject)).json(), application.json());
-    assert.equal((await action(cookies, { mode: "preview" })).statusCode, 403);
+    assert.equal((await action(cookies, { mode: "preview" })).statusCode, 200);
     assert.equal((await control.selectFrom("external_payment_allocation_releases").select("id").execute()).length, 0);
     const preview = await action(clerk, { mode: "preview" });
     assert.equal(preview.statusCode, 200, preview.body);
@@ -517,6 +521,11 @@ test("sealed CLI and independent PMS review preserve the original ledger", { tim
     assert.equal((await action(clerk, confirm)).statusCode, 409);
     assert.equal((await control.selectFrom("external_payment_allocation_releases").select("id").execute()).length, 0);
     await sql.raw("DROP TRIGGER fixture_failure ON audit_entries").execute(control);
+    await control.updateTable("staff_profile_assignments").set({ profile: "ADMIN" })
+      .where("subject_id", "=", plan.subject).where("property_id", "=", property).execute();
+    const assignedStatus = await webApp.inject({method: "GET", url: reviewUrl + "?propertyId=" + property, cookies: clerk});
+    assert.equal(assignedStatus.json().mayReview, true);
+    assert.equal(assignedStatus.json().singleAdmin, false);
     const [one, two] = await Promise.all([action(clerk, confirm), action(clerk, confirm)]);
     assert.equal(one.statusCode, 200, one.body);
     assert.equal(two.statusCode, 200, two.body);
@@ -540,6 +549,70 @@ test("sealed CLI and independent PMS review preserve the original ledger", { tim
     assert.ok((audit.metadata as { webSessionId: string }).webSessionId);
     const detail = await webApp.inject({ method: "GET", url: "/api/v1/orders/" + order, cookies: clerk });
     assert.equal(detail.json().amounts.collectionDifference.minorUnits, 0);
+
+    await control.updateTable("staff_profile_assignments").set({ profile: "STAFF" })
+      .where("subject_id", "=", plan.subject).where("property_id", "=", property).execute();
+
+    const historicalPath = `/api/v2/orders/${historical.order}/unreleased-reversals/${historical.bill}`;
+    const historyReceipts = () => sql<{id: string; result: Record<string, unknown>}>`
+      SELECT r.id, r.result FROM command_receipts r JOIN collection_facts f ON f.command_id=r.command_id
+      WHERE f.fact_id=ANY(${historical.shares.flatMap(s => [s.fact,s.reversal])}::text[])
+      ORDER BY r.id`.execute(control);
+    const originals = (await historyReceipts()).rows;
+    assert.equal(originals.length, 2 * historical.shares.length);
+    assert.ok(originals.every(r => !("allocationCorrectionPolicy" in r.result)));
+    const mismatch = `/api/v2/orders/${historical.order}/unreleased-reversals/${fresh.bill}`;
+    const mismatchStatus = await webApp.inject({method: "GET", url: mismatch + "/review?propertyId=" + property, cookies});
+    assert.equal(mismatchStatus.statusCode, 404);
+    const mismatchAction = await webApp.inject({method: "POST", url: mismatch + "/action", cookies,
+      payload: {propertyId: property, mode: "preview"}});
+    assert.equal(mismatchAction.statusCode, 404);
+    const historicalAction = (user: typeof cookies, payload: Record<string, unknown>) => webApp.inject({
+      method: "POST", url: historicalPath + "/action", cookies: user, payload: {propertyId: property, ...payload},
+    });
+    assert.equal((await historicalAction(clerk, {mode: "preview"})).statusCode, 403);
+    assert.equal((await historicalAction(cookies, {mode: "preview", propertyId: "other-property"})).statusCode, 403);
+    const historicPreview = await historicalAction(cookies, {mode: "preview"});
+    assert.equal(historicPreview.statusCode, 200, historicPreview.body);
+    assert.equal(historicPreview.json().dueMinor, historical.billMinor);
+    const confirmHistory = {mode: "execute", confirmation: true, ticket: historicPreview.json().ticket};
+    // A hold for investigation after preview must stop the entire write.
+    await sql`UPDATE external_payment_bills SET needs_review=true WHERE id=${historical.bill}`.execute(control);
+    assert.equal((await historicalAction(cookies, confirmHistory)).statusCode, 409);
+    await sql`UPDATE external_payment_bills SET needs_review=false WHERE id=${historical.bill}`.execute(control);
+    const otherPreview = await historicalAction(cookies, {mode: "preview"});
+    assert.equal(otherPreview.statusCode, 200, otherPreview.body);
+    const competing = {...confirmHistory, ticket: otherPreview.json().ticket};
+    const attempts = [confirmHistory, competing];
+    const results = await Promise.all(attempts.map(payload => historicalAction(cookies, payload)));
+    assert.deepEqual(results.map(r => r.statusCode).sort(), [200, 409]);
+    const winner = results.findIndex(r => r.statusCode === 200);
+    const posted = results[winner]!;
+    const retried = await historicalAction(cookies, attempts[winner]!);
+    assert.equal(retried.statusCode, 200, retried.body);
+    assert.equal(posted.json().fact, retried.json().fact);
+    assert.equal((await historicalAction(cookies, {mode: "preview"})).statusCode, 409);
+    const historyList = await webApp.inject({
+      method: "GET", url: `/api/v2/orders/${historical.order}/unreleased-reversals?propertyId=${property}`, cookies,
+    });
+    assert.deepEqual(historyList.json().items, []);
+    assert.deepEqual(historyList.json().receipts, [{
+      operation: posted.json().operation, fact: posted.json().fact, reference: historical.reference,
+      amountMinor: historical.billMinor, username: "admin", singleAdmin: true,
+    }]);
+    const historicalDetail = await webApp.inject({method: "GET", url: "/api/v1/orders/" + historical.order, cookies});
+    assert.equal(historicalDetail.json().amounts.collectionDifference.minorUnits, 0);
+    const historyAudit = await control.selectFrom("audit_entries").select(["subject_id","credential_id","metadata"])
+      .where("command_id","=",posted.json().operation).where("action","=","SINGLE_BILL_REPAIR").executeTakeFirstOrThrow();
+    const metadata = historyAudit.metadata as {
+      approval: string; participatedInOriginalOrReversal: boolean; webSessionId: string; links: unknown[];
+    };
+    assert.equal(metadata.approval, "PROPERTY_ADMIN_HISTORICAL_V1");
+    assert.equal(metadata.participatedInOriginalOrReversal, true);
+    assert.equal(historyAudit.subject_id, demo.administratorSubjectId);
+    assert.equal(metadata.webSessionId, historyAudit.credential_id);
+    assert.equal(metadata.links.length, historical.shares.length);
+    assert.deepEqual((await historyReceipts()).rows, originals);
 
     const freshPath = `/api/v2/orders/${fresh.order}/unreleased-reversals/${fresh.bill}`;
     const soloStatus = await webApp.inject({
@@ -649,17 +722,19 @@ test("sealed CLI and independent PMS review preserve the original ledger", { tim
         .waitFor({ timeout: 15000 });
       const response = await context.request.get(origin + "/api/v1/orders/" + order);
       assert.equal((await response.json()).amounts.collectionDifference.minorUnits, 0);
-      await adminPage.goto(origin + "/orders/" + fresh.order);
-      await adminPage.getByText("核对已冲销的企微收款占用", { exact: true }).click();
-      await adminPage.getByRole("button", { name: /管理员单人纠错.*预览流水/ }).click();
-      await adminPage.getByRole("button", { name: "确认核销回原单" }).click();
-      await adminPage
-        .getByRole("status")
-        .filter({ hasText: /已核销.*至原单/ })
-        .waitFor({ timeout: 15000 });
-      await adminPage.getByRole("status").filter({ hasText: "管理员单人办理（admin）" }).waitFor({ timeout: 10000 });
-      const freshDetail = await initiator.request.get(origin + "/api/v1/orders/" + fresh.order);
-      assert.equal((await freshDetail.json()).amounts.collectionDifference.minorUnits, 0);
+      for (const target of [historical, fresh]) {
+        await adminPage.goto(origin + "/orders/" + target.order);
+        await adminPage.getByText("核对已冲销的企微收款占用", { exact: true }).click();
+        await adminPage.getByRole("button", { name: /管理员单人纠错.*预览流水/ }).click();
+        await adminPage.getByRole("button", { name: "确认核销回原单" }).click();
+        await adminPage
+          .getByRole("status")
+          .filter({ hasText: /已核销.*至原单/ })
+          .waitFor({ timeout: 15000 });
+        await adminPage.getByRole("status").filter({ hasText: "管理员单人办理（admin）" }).waitFor({ timeout: 10000 });
+        const detail = await initiator.request.get(origin + "/api/v1/orders/" + target.order);
+        assert.equal((await detail.json()).amounts.collectionDifference.minorUnits, 0);
+      }
     } finally {
       await browser.close();
       await uiApp.close();
