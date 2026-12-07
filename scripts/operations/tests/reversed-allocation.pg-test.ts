@@ -120,12 +120,7 @@ test("historical administrator corrections, independent PMS review and sealed CL
     db,
   );
   await sql`INSERT INTO external_payment_accounts VALUES('s','m',${property})`.execute(db);
-  async function prepareOrder(
-    bill: string,
-    reference: string,
-    arrivalDate: string,
-    departureDate: string,
-  ): Promise<ReconciliationPlan> {
+  async function createLodgingOrder(arrivalDate: string, departureDate: string) {
     const quote = await createQuoteForTesting(db, {
       propertyId: property,
       inventoryUnitId: demo.roomId,
@@ -134,7 +129,7 @@ test("historical administrator corrections, independent PMS review and sealed CL
       departureDate,
       pricingPolicyVersionId: demo.transientPolicyId,
     });
-    const order = (
+    return (
       await apply({
         commandType: "CREATE_ORDER",
         input: {
@@ -147,6 +142,14 @@ test("historical administrator corrections, independent PMS review and sealed CL
         },
       })
     ).result!.orderId as string;
+  }
+  async function prepareOrder(
+    bill: string,
+    reference: string,
+    arrivalDate: string,
+    departureDate: string,
+  ): Promise<ReconciliationPlan> {
+    const order = await createLodgingOrder(arrivalDate, departureDate);
     await sql`INSERT INTO external_payment_bills(id,source_id,merchant_id,property_id,kind,reference,original_trade_no,transaction_id,amount_minor,occurred_at,state)
     VALUES(${bill},'s','m',${property},'COLLECTION',${reference},'trade',${reference},15000,'2026-10-01','SUCCESS')`.execute(
       db,
@@ -257,6 +260,25 @@ test("historical administrator corrections, independent PMS review and sealed CL
   const historical = await prepareOrder("legacy-bill", "legacy-trade", "2028-12-05", "2028-12-06");
   await sql`DROP TRIGGER fixture_legacy_receipt ON command_receipts`.execute(db);
   const fresh = await prepareOrder("new-bill", "new-trade", "2028-12-03", "2028-12-04");
+  const splitBill = "fixture-impact-split";
+  await sql`INSERT INTO external_payment_bills
+    (id,source_id,merchant_id,property_id,kind,reference,original_trade_no,transaction_id,amount_minor,occurred_at,state)
+    VALUES (${splitBill},'s','m',${property},'COLLECTION',${splitBill},${splitBill},${splitBill},9600,'2026-10-01','SUCCESS')`.execute(db);
+  const splitParts: Array<{order: string; allocation: string; amount: number; fact: string; reversal: string}> = [];
+  for (const [index, amount] of [5400, 4200].entries()) {
+    const splitOrder = await createLodgingOrder(`2028-12-${10 + index}`, `2028-12-${11 + index}`);
+    const registered = await apply({ commandType: "RECORD_COLLECTION", input: {
+      propertyId: property, orderId: splitOrder, method: "WECOM", amountMinor: amount,
+      externalPaymentBillId: splitBill, transactionReference: splitBill, note: "Fixture split share",
+    }});
+    const fact = registered.factRefs[0]!;
+    const reversed = await apply({ commandType: "REVERSE_FACT", input: {
+      propertyId: property, orderId: splitOrder, reversesFactId: fact, note: "Fixture full reversal",
+    }});
+    const allocation = await db.selectFrom("external_payment_allocations").select("id")
+      .where("collection_fact_id","=",fact).executeTakeFirstOrThrow();
+    splitParts.push({order: splitOrder, allocation: allocation.id, amount, fact, reversal: reversed.factRefs[0]!});
+  }
   const { order, version, shares } = plan;
   const run = (mode: "preview" | "execute" | "verify", p = plan) =>
     reconcileReversedAllocations(p, stableHash(p), mode);
@@ -421,6 +443,29 @@ test("historical administrator corrections, independent PMS review and sealed CL
       return { qintopia_session: r.cookies.find((c) => c.name === "qintopia_session")!.value };
     };
     const clerk = await login();
+    for (const part of splitParts) {
+      const impactUrl = `/api/v2/orders/${part.order}/unreleased-reversals/${splitBill}/allocations/${part.allocation}/impact`;
+      const impact = await webApp.inject({method: "GET", url: impactUrl + "?propertyId=" + property, cookies});
+      assert.equal(impact.statusCode, 200, impact.body);
+      assert.deepEqual(impact.json(), {
+        reference: splitBill, allocationId: part.allocation, originalFactId: part.fact, reversalFactId: part.reversal,
+        amountMinor: part.amount, currentRemainingMinor: 0, projectedRemainingMinor: part.amount,
+      });
+      assert.equal((await webApp.inject({method: "GET", url: impactUrl + "?propertyId=" + property, cookies: clerk})).statusCode, 403);
+      assert.equal((await webApp.inject({method: "GET", url: impactUrl + "?propertyId=other-property", cookies})).statusCode, 403);
+      const wrongOrder = splitParts.find(other => other.order !== part.order)!.order;
+      assert.equal((await webApp.inject({method: "GET", url: impactUrl.replace(part.order, wrongOrder) + "?propertyId=" + property, cookies})).statusCode, 404);
+    }
+    const splitReadback = await webApp.inject({method: "GET", cookies,
+      url: `/api/v2/external-payments?propertyId=${property}&kind=COLLECTION&status=ALL&billId=${splitBill}`});
+    assert.equal(splitReadback.json().items[0].remainingMinor, 0);
+    assert.ok(splitReadback.json().items[0].allocations.every((a: {released: boolean}) => !a.released));
+
+    const example = splitParts[0]!;
+    const exampleUrl = `/api/v2/orders/${example.order}/unreleased-reversals/${splitBill}/allocations/${example.allocation}/impact?propertyId=${property}`;
+    await sql`UPDATE external_payment_bills SET needs_review=true WHERE id=${splitBill}`.execute(control);
+    assert.equal((await webApp.inject({method: "GET", url: exampleUrl, cookies})).statusCode, 409);
+    await sql`UPDATE external_payment_bills SET needs_review=false WHERE id=${splitBill}`.execute(control);
     const action = (who: typeof clerk, payload: Record<string, unknown>) =>
       webApp.inject({ method: "POST", url: endpoint, cookies: who, payload: { propertyId: property, ...payload } });
     assert.equal((await action(cookies, { mode: "preview" })).statusCode, 200);
@@ -600,6 +645,8 @@ test("historical administrator corrections, independent PMS review and sealed CL
       operation: posted.json().operation, fact: posted.json().fact, reference: historical.reference,
       amountMinor: historical.billMinor, username: "admin", singleAdmin: true,
     }]);
+    const releasedUrl = `${historicalPath}/allocations/${historical.shares[0]!.allocation}/impact?propertyId=${property}`;
+    assert.equal((await webApp.inject({method: "GET", url: releasedUrl, cookies})).statusCode, 409);
     const historicalDetail = await webApp.inject({method: "GET", url: "/api/v1/orders/" + historical.order, cookies});
     assert.equal(historicalDetail.json().amounts.collectionDifference.minorUnits, 0);
     const historyAudit = await control.selectFrom("audit_entries").select(["subject_id","credential_id","metadata"])
@@ -705,6 +752,11 @@ test("historical administrator corrections, independent PMS review and sealed CL
       };
       const initiator = await browserLogin("admin");
       const adminPage = await initiator.newPage();
+      const sample = splitParts[0]!;
+      await adminPage.goto(origin + "/orders/" + sample.order);
+      await adminPage.getByText("核对已冲销的企微收款占用", {exact: true}).click();
+      await adminPage.getByRole("button", {name: "查看释放影响"}).click();
+      await adminPage.getByRole("status").filter({hasText: /当前可分配.*0.00.*预计可分配.*54.00/}).waitFor();
       await adminPage.goto(origin + "/orders/" + order);
       await adminPage.getByText("核对已冲销的企微收款占用", { exact: true }).click({ timeout: 15000 });
       await adminPage.getByLabel("指定复核人").selectOption(plan.subject);

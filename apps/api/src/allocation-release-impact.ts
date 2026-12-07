@@ -1,0 +1,69 @@
+import { DomainError } from "@qintopia/contracts";
+import type { Database } from "@qintopia/db";
+import { Type } from "@sinclair/typebox";
+import type { FastifyInstance } from "fastify";
+import { sql, type Kysely } from "kysely";
+import { listPaymentAllocations } from "../../../packages/db/src/payment-allocation.ts";
+import { staffSessionContext } from "./account-management.ts";
+import { requirePrincipal } from "./auth.ts";
+import { ErrorResponse, Id } from "./schemas.ts";
+
+const money = Type.Integer({ minimum: 0, maximum: 2147483647 });
+
+export function registerAllocationReleaseImpact(app: FastifyInstance, db: Kysely<Database>) {
+  app.get("/api/v2/orders/:orderId/unreleased-reversals/:billId/allocations/:allocationId/impact", {
+    schema: {
+      tags: ["queries"],
+      params: Type.Object({ orderId: Id, billId: Id, allocationId: Id }, { additionalProperties: false }),
+      querystring: Type.Object({ propertyId: Id }, { additionalProperties: false }),
+      response: {
+        200: Type.Object({
+          reference: Type.String(), allocationId: Id, originalFactId: Id, reversalFactId: Id,
+          amountMinor: money, currentRemainingMinor: money, projectedRemainingMinor: money,
+        }),
+        401: ErrorResponse, 403: ErrorResponse, 404: ErrorResponse, 409: ErrorResponse,
+      },
+    },
+  }, async (request, reply) => {
+    const principal = await requirePrincipal(db, request);
+    const { orderId, billId, allocationId } = request.params as { orderId: string; billId: string; allocationId: string };
+    const { propertyId } = request.query as { propertyId: string };
+    reply.header("Cache-Control", "no-store");
+    return db.transaction().setIsolationLevel("repeatable read").execute(async trx => {
+      await sql`SET TRANSACTION READ ONLY`.execute(trx);
+      const actor = await staffSessionContext(trx, principal, propertyId);
+      if (actor.profile !== "ADMIN" || !principal.propertyCommandGrants.get(propertyId)?.has("RECORD_COLLECTION")) {
+        throw new DomainError("INSUFFICIENT_ACCESS", "仅本物业有收款权限的管理员可核对释放影响", 403);
+      }
+      const bills = await listPaymentAllocations(trx, propertyId, { kind: "COLLECTION", status: "ALL", billId });
+      const bill = bills.items[0];
+      const part = bill?.allocations.find(a => a.id === allocationId && a.orderId === orderId);
+      if (!bill || !part) throw new DomainError("NOT_FOUND", "本单未找到指定流水分配", 404);
+      if (!bills.enabled || part.released || bill.membershipOrderId || bill.amountMinor == null ||
+          !["MATCHED", "PARTIALLY_MATCHED"].includes(bill.status) || bill.relatedRefunds?.length) {
+        throw new DomainError("AGGREGATE_VERSION_CONFLICT", "流水已释放或当前状态需要核对", 409);
+      }
+      const facts = await sql<{ reversal: string }>`
+        SELECT r.fact_id AS reversal FROM orders o
+        JOIN collection_facts f ON f.order_id=o.id AND f.fact_id=${part.factId}
+        JOIN collection_facts r ON r.reverses_fact_id=f.fact_id AND r.order_id=o.id
+        JOIN external_payment_bills b ON b.id=${billId} AND b.property_id=o.property_id
+        JOIN external_payment_sources s ON s.id=b.source_id AND s.enabled AND b.occurred_at>=s.matching_since
+        WHERE o.property_id=${propertyId} AND o.id=${orderId} AND b.state='SUCCESS' AND NOT b.needs_review
+          AND f.fact_type='COLLECTION' AND f.method='WECOM' AND f.currency='CNY'
+          AND f.transaction_reference=b.reference AND f.amount_minor=${part.amountMinor} AND f.net_effect_minor=f.amount_minor
+          AND r.fact_type='REVERSAL' AND r.currency=f.currency AND r.amount_minor=f.amount_minor AND r.net_effect_minor=-f.net_effect_minor
+          AND NOT EXISTS(SELECT FROM retained_funds h WHERE h.source_fact_id=f.fact_id)
+          AND NOT EXISTS(SELECT FROM membership_payment_facts m WHERE m.source_collection_fact_id=f.fact_id)
+          AND NOT EXISTS(SELECT FROM stay_collection_membership_transfers m WHERE m.source_collection_fact_id=f.fact_id)
+          AND NOT EXISTS(SELECT FROM collection_facts x WHERE x.references_fact_id=f.fact_id)`.execute(trx);
+      if (facts.rows.length !== 1 || bill.remainingMinor + bill.allocatedMinor !== bill.amountMinor ||
+          bill.allocatedMinor < part.amountMinor) {
+        throw new DomainError("AGGREGATE_VERSION_CONFLICT", "原登记、全额冲销或流水余额无法核对", 409);
+      }
+      return { reference: bill.reference, allocationId, originalFactId: part.factId,
+        reversalFactId: facts.rows[0]!.reversal, amountMinor: part.amountMinor,
+        currentRemainingMinor: bill.remainingMinor, projectedRemainingMinor: bill.remainingMinor + part.amountMinor };
+    });
+  });
+}

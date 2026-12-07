@@ -5,6 +5,34 @@ import { formatMinor, InlineError } from "../uiBasic";
 type Result = Awaited<ReturnType<typeof api.unreleasedReversals>>;
 type Preview = Awaited<ReturnType<typeof api.reconcileReversal>>;
 
+function ReleaseImpact({propertyId, orderId, item}: {
+  propertyId: string; orderId: string; item: Result["items"][number];
+}) {
+  const [impact, setImpact] = useState<Awaited<ReturnType<typeof api.allocationReleaseImpact>>>();
+  const [error, setError] = useState<unknown>();
+  const [loading, setLoading] = useState(false);
+  async function readImpact() {
+    setLoading(true);
+    setError(undefined);
+    setImpact(undefined);
+    try {
+      setImpact(await api.allocationReleaseImpact(propertyId, orderId, item.billId, item.allocationId));
+    } catch (e) {
+      setError(e);
+    } finally {
+      setLoading(false);
+    }
+  }
+  return <>
+    <button type="button" className="button button-secondary" disabled={loading} onClick={() => void readImpact()}>
+      查看释放影响
+    </button>
+    {error ? <InlineError title="未能核对分配" error={error} /> : null}
+    {impact && <p role="status">当前可分配 {formatMinor(impact.currentRemainingMinor, "CNY")}，
+      若仅释放本笔，预计可分配 {formatMinor(impact.projectedRemainingMinor, "CNY")}。</p>}
+  </>;
+}
+
 function BillReview({
   propertyId,
   orderId,
@@ -210,6 +238,7 @@ export function UnreleasedReversalReview({
                       <th>占用金额</th>
                       <th>原登记编号</th>
                       <th>冲销编号</th>
+                      {admin && <th>流水余额</th>}
                     </tr>
                   </thead>
                   <tbody>
@@ -219,6 +248,7 @@ export function UnreleasedReversalReview({
                         <td>{formatMinor(i.amountMinor, "CNY")}</td>
                         <td>{i.originalFactId}</td>
                         <td>{i.reversalFactId}</td>
+                        {admin && <td><ReleaseImpact propertyId={propertyId} orderId={orderId} item={i} /></td>}
                       </tr>
                     ))}
                   </tbody>

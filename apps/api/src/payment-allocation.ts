@@ -9,6 +9,7 @@ import { listRetainedFunds, type RetainedFundsQuery } from '../../../packages/db
 import { requirePrincipal, requirePropertyAccess } from './auth.ts';
 import { ErrorResponse, Id } from './schemas.ts';
 import { paymentRefundContextSchemas } from './payment-reconciliation.ts';
+import { registerAllocationReleaseImpact } from "./allocation-release-impact.ts";
 import { registerAllocationReviewRequests } from "./allocation-review-request.ts";
 import { registerReconciliationAction } from "./reversed-allocation-action.ts";
 import { registerReversedAllocationCase } from './reversed-allocation-case.ts';
@@ -24,6 +25,7 @@ const allocationItem=Type.Object({id:Id,kind:Type.Union([Type.Literal('COLLECTIO
 const retainedItem=Type.Object({id:Id,propertyId:Id,sourceOrderId:Id,sourceFactId:Id,billId:Id,ownerName:Type.String(),ownerContact:Type.String(),confirmationNote:Type.String(),
   amountMinor:int,usedMinor:int,refundedMinor:int,releasedMinor:int,remainingMinor:int,createdAt:Type.String()});
 export function registerPaymentAllocation(app:FastifyInstance,db:Kysely<Database>,socketPath?:string){
+  registerAllocationReleaseImpact(app,db);
   registerAllocationReviewRequests(app,db);
   registerReversedAllocationCase(app, db);
   registerReconciliationAction(app, db, socketPath);
