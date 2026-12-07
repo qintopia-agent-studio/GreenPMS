@@ -2,6 +2,14 @@
 
 每个部署版本使用独立 Git 标签和 GitHub Release，优化说明与升级说明随代码保存。版本规则及发布步骤见 [发布约定](docs/releases/README.md)。
 
+## [1.28.0](https://github.com/qintopia-agent-studio/GreenPMS/compare/v1.27.0...v1.28.0) (2026-12-07)
+
+
+### Features
+
+* 允许物业管理员在原单纠正历史企微收款分配 ([#169](https://github.com/qintopia-agent-studio/GreenPMS/issues/169)) ([5602d86](https://github.com/qintopia-agent-studio/GreenPMS/commit/5602d8697e78eade4824a1d11a1d08c9cbd96c71))
+* 支持受控安装核销服务的只读挂载 ([#167](https://github.com/qintopia-agent-studio/GreenPMS/issues/167)) ([8cffa2b](https://github.com/qintopia-agent-studio/GreenPMS/commit/8cffa2be0ba489d726ad4cb8582351dff1410671))
+
 ## [1.27.0](https://github.com/qintopia-agent-studio/GreenPMS/compare/v1.26.0...v1.27.0) (2026-12-06)
 
 
