@@ -28,6 +28,8 @@ async function readImpact(trx: Kysely<Database>, propertyId: string, {orderId, b
     JOIN collection_facts f ON f.order_id=o.id AND f.fact_id=${part.factId}
     JOIN collection_facts r ON r.reverses_fact_id=f.fact_id AND r.order_id=o.id
     JOIN external_payment_bills b ON b.id=${billId} AND b.property_id=o.property_id
+    JOIN external_payment_allocations a ON a.id=${allocationId} AND a.bill_id=b.id
+      AND a.collection_fact_id=f.fact_id AND a.amount_minor=f.amount_minor
     JOIN external_payment_sources s ON s.id=b.source_id AND s.enabled AND b.occurred_at>=s.matching_since
     WHERE o.property_id=${propertyId} AND o.id=${orderId} AND b.state='SUCCESS' AND NOT b.needs_review
       AND f.fact_type='COLLECTION' AND f.method='WECOM' AND f.currency='CNY'
@@ -44,6 +46,49 @@ async function readImpact(trx: Kysely<Database>, propertyId: string, {orderId, b
   return { reference: bill.reference, allocationId, originalFactId: part.factId,
     reversalFactId: facts.rows[0]!.reversal, amountMinor: part.amountMinor,
     currentRemainingMinor: bill.remainingMinor, projectedRemainingMinor: bill.remainingMinor + part.amountMinor };
+}
+
+type Impact = Awaited<ReturnType<typeof readImpact>>;
+
+async function readSourceReceipts(db: Kysely<Database>, propertyId: string, target: Target, impact: Impact) {
+  const {rows} = await sql<{originalReceiptId: string; reversalReceiptId: string}>`
+    SELECT original_receipt.id AS "originalReceiptId", reversal_receipt.id AS "reversalReceiptId"
+    FROM orders o
+    JOIN external_payment_bills b ON b.id=${target.billId} AND b.property_id=o.property_id
+    JOIN external_payment_allocations a ON a.id=${target.allocationId} AND a.bill_id=b.id
+    JOIN collection_facts f ON f.fact_id=a.collection_fact_id AND f.order_id=o.id
+    JOIN collection_facts r ON r.reverses_fact_id=f.fact_id AND r.order_id=o.id
+    JOIN command_executions original ON original.id=f.command_id AND original.property_id=o.property_id
+      AND original.state='APPLIED'
+    JOIN command_receipts original_receipt ON original_receipt.command_id=original.id
+      AND original_receipt.business_committed AND original_receipt.execution_status='EXECUTED'
+      AND original_receipt.committed_at IS NOT NULL
+      AND original_receipt.fact_refs ? f.fact_id AND original_receipt.resource_refs ? o.id
+    JOIN command_executions reversal ON reversal.id=r.command_id AND reversal.property_id=o.property_id
+      AND reversal.command_type='REVERSE_FACT' AND reversal.state='APPLIED'
+    JOIN command_receipts reversal_receipt ON reversal_receipt.command_id=reversal.id
+      AND reversal_receipt.business_committed AND reversal_receipt.execution_status='EXECUTED'
+      AND reversal_receipt.committed_at IS NOT NULL
+      AND reversal_receipt.fact_refs ? r.fact_id AND reversal_receipt.resource_refs ? o.id
+    WHERE o.property_id=${propertyId} AND o.id=${target.orderId}
+      AND f.fact_id=${impact.originalFactId} AND r.fact_id=${impact.reversalFactId}
+      AND a.amount_minor=${impact.amountMinor}
+      AND EXISTS (
+        SELECT FROM audit_entries e JOIN command_previews p ON p.id=e.metadata->>'previewId'
+          AND p.effect_hash=e.metadata->>'effectHash' AND p.status='USED' AND p.used_at IS NOT NULL
+          AND p.property_id=o.property_id AND p.subject_id=reversal.subject_id AND p.command_type=reversal.command_type
+        WHERE e.command_id=reversal.id AND e.subject_id=reversal.subject_id AND e.credential_id=reversal.credential_id
+          AND e.action=reversal.command_type AND e.decision='ALLOWED'
+          AND p.normalized_input @> jsonb_build_object('orderId',o.id,'reversesFactId',f.fact_id)
+          AND p.effect @> jsonb_build_object('orderId',o.id,'reversesFactId',f.fact_id,'amountMinor',r.amount_minor)
+          AND coalesce(p.normalized_input->'releaseExternalPaymentAllocation','false'::jsonb)='false'::jsonb
+          AND coalesce(p.effect->'releaseExternalPaymentAllocation','false'::jsonb)='false'::jsonb
+          AND NOT (p.effect ? 'releaseAllocationId')
+      )`.execute(db);
+  if (rows.length !== 1) {
+    throw new DomainError("AGGREGATE_VERSION_CONFLICT", "无法从原登记回执、冲销回执和已确认的冲销预览核实本笔占用", 409);
+  }
+  return rows[0]!;
 }
 
 const path = "/api/v2/orders/:orderId/unreleased-reversals/:billId/allocations/:allocationId";
@@ -82,7 +127,7 @@ export function registerAllocationReleaseImpact(app: FastifyInstance, db: Kysely
   }, async (request, reply) => {
     const principal = await requirePrincipal(db, request);
     const target = request.params as Target;
-    const {propertyId, impact} = request.body as {propertyId: string; impact: Awaited<ReturnType<typeof readImpact>>};
+    const {propertyId, impact} = request.body as {propertyId: string; impact: Impact};
     reply.header("Cache-Control", "no-store");
     return db.transaction().execute(async trx => {
       const actor = await staffSessionContext(trx, principal, propertyId, true);
@@ -110,11 +155,12 @@ export function registerAllocationReleaseImpact(app: FastifyInstance, db: Kysely
       if (stableHash(current) !== stableHash(impact)) {
         throw new DomainError("AGGREGATE_VERSION_CONFLICT", "分配依据已变化，请重新查看释放影响", 409);
       }
+      const sourceReceipts = await readSourceReceipts(trx, propertyId, target, current);
       const written = await sql`INSERT INTO audit_entries
         (id, action, decision, subject_id, credential_id, correlation_id, reason, target_refs, metadata)
         SELECT ${requestId},'REQUEST_STANDALONE_ALLOCATION_RELEASE','ALLOWED',u.id,w.id,${requestId},
           ${JSON.stringify({code: "RELEASE_REQUEST", note: "申请释放原流水的本笔占用"})}::jsonb,
-          ${JSON.stringify(scope)}::jsonb, ${JSON.stringify({impact: current, username: actor.username})}::jsonb
+          ${JSON.stringify(scope)}::jsonb, ${JSON.stringify({impact: current, username: actor.username, sourceReceipts})}::jsonb
         FROM subjects u JOIN web_sessions w ON w.subject_id=u.id
         JOIN subject_property_grants g ON g.subject_id=u.id AND g.property_id=${propertyId} AND g.access_level='WRITE'
         JOIN staff_profile_assignments a ON a.subject_id=u.id AND a.property_id=g.property_id AND a.profile='ADMIN'

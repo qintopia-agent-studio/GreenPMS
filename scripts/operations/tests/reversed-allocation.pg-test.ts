@@ -753,8 +753,10 @@ test("historical administrator corrections, independent PMS review and sealed CL
         assert.deepEqual(first.json(), retry.json());
         assert.equal(first.json().status, "REQUEST_RECORDED");
         assert.equal(first.json().receipt, undefined);
-        const entry = await sql<{username: string; refs: string[]; subject: string; session: string}>`
-          SELECT e.metadata->>'username' AS username,e.target_refs AS refs,e.subject_id AS subject,w.id AS session
+        const entry = await sql<{username: string; refs: string[]; subject: string; session: string;
+          sourceReceipts: {originalReceiptId: string; reversalReceiptId: string}}>`
+          SELECT e.metadata->>'username' AS username,e.target_refs AS refs,e.subject_id AS subject,
+            w.id AS session,e.metadata->'sourceReceipts' AS "sourceReceipts"
           FROM audit_entries e JOIN web_sessions w ON w.id=e.credential_id AND w.subject_id=e.subject_id
           WHERE e.id=${first.json().requestId} AND e.action='REQUEST_STANDALONE_ALLOCATION_RELEASE'
           AND e.command_id IS NULL`.execute(control);
@@ -762,6 +764,15 @@ test("historical administrator corrections, independent PMS review and sealed CL
         assert.equal(entry.rows[0]!.subject, demo.administratorSubjectId);
         assert.equal(entry.rows[0]!.username, first.json().actor);
         assert.deepEqual(entry.rows[0]!.refs, [property, part.order, splitBill, part.allocation]);
+        const committed = await sql<{fact: string; receipt: string}>`
+          SELECT f.fact_id AS fact, c.id AS receipt FROM collection_facts f
+          JOIN command_receipts c ON c.command_id=f.command_id AND c.business_committed
+          WHERE f.order_id=${part.order} AND f.fact_id IN (${part.fact},${part.reversal})`.execute(control);
+        const receipts = new Map(committed.rows.map(row => [row.fact, row.receipt]));
+        assert.equal(receipts.size, 2);
+        assert.deepEqual(entry.rows[0]!.sourceReceipts, {
+          originalReceiptId: receipts.get(part.fact), reversalReceiptId: receipts.get(part.reversal),
+        });
         const wrongOrder = splitParts.find(other => other.order !== part.order)!.order;
         assert.equal((await webApp.inject({method: "GET", url: impactUrl.replace(part.order, wrongOrder) + "?propertyId=" + property, cookies})).statusCode, 404);
         await assertStillHeld();
