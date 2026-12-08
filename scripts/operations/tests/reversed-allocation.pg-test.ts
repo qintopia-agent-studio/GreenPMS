@@ -263,9 +263,9 @@ test("historical administrator corrections, independent PMS review and sealed CL
   const splitBill = "fixture-impact-split";
   await sql`INSERT INTO external_payment_bills
     (id,source_id,merchant_id,property_id,kind,reference,original_trade_no,transaction_id,amount_minor,occurred_at,state)
-    VALUES (${splitBill},'s','m',${property},'COLLECTION',${splitBill},${splitBill},${splitBill},9600,'2026-10-01','SUCCESS')`.execute(db);
+    VALUES (${splitBill},'s','m',${property},'COLLECTION',${splitBill},${splitBill},${splitBill},8800,'2026-10-01','SUCCESS')`.execute(db);
   const splitParts: Array<{order: string; allocation: string; amount: number; fact: string; reversal: string}> = [];
-  for (const [index, amount] of [5400, 4200].entries()) {
+  for (const [index, amount] of [5800, 3000].entries()) {
     const splitOrder = await createLodgingOrder(`2028-12-${10 + index}`, `2028-12-${11 + index}`);
     const registered = await apply({ commandType: "RECORD_COLLECTION", input: {
       propertyId: property, orderId: splitOrder, method: "WECOM", amountMinor: amount,
@@ -443,44 +443,6 @@ test("historical administrator corrections, independent PMS review and sealed CL
       return { qintopia_session: r.cookies.find((c) => c.name === "qintopia_session")!.value };
     };
     const clerk = await login();
-    for (const part of splitParts) {
-      const impactUrl = `/api/v2/orders/${part.order}/unreleased-reversals/${splitBill}/allocations/${part.allocation}/impact`;
-      const impact = await webApp.inject({method: "GET", url: impactUrl + "?propertyId=" + property, cookies});
-      assert.equal(impact.statusCode, 200, impact.body);
-      assert.deepEqual(impact.json(), {
-        reference: splitBill, allocationId: part.allocation, originalFactId: part.fact, reversalFactId: part.reversal,
-        amountMinor: part.amount, currentRemainingMinor: 0, projectedRemainingMinor: part.amount,
-      });
-      assert.equal((await webApp.inject({method: "GET", url: impactUrl + "?propertyId=" + property, cookies: clerk})).statusCode, 403);
-      assert.equal((await webApp.inject({method: "GET", url: impactUrl + "?propertyId=other-property", cookies})).statusCode, 403);
-      const submit = (session: typeof cookies, snapshot = impact.json()) => webApp.inject({
-        method: "POST", cookies: session, url: impactUrl.replace(/impact$/, "release-requests"),
-        payload: {propertyId: property, confirmed: true, impact: snapshot},
-      });
-      assert.equal((await submit(clerk)).statusCode, 403);
-      assert.equal((await submit(cookies, {...impact.json(), currentRemainingMinor: 1})).statusCode, 409);
-      const [first, retry] = await Promise.all([submit(cookies), submit(cookies)]);
-      assert.equal(first.statusCode, 200, first.body);
-      assert.equal(retry.statusCode, 200, retry.body);
-      assert.deepEqual(first.json(), retry.json());
-      assert.equal(first.json().status, "REQUEST_RECORDED");
-      const entry = await sql<{username: string; refs: string[]; subject: string; session: string}>`
-        SELECT e.metadata->>'username' AS username,e.target_refs AS refs,e.subject_id AS subject,w.id AS session
-        FROM audit_entries e JOIN web_sessions w ON w.id=e.credential_id AND w.subject_id=e.subject_id
-        WHERE e.id=${first.json().requestId} AND e.action='REQUEST_STANDALONE_ALLOCATION_RELEASE'
-        AND e.command_id IS NULL`.execute(control);
-      assert.equal(entry.rows.length, 1);
-      assert.equal(entry.rows[0]!.subject, demo.administratorSubjectId);
-      assert.equal(entry.rows[0]!.username, first.json().actor);
-      assert.deepEqual(entry.rows[0]!.refs, [property, part.order, splitBill, part.allocation]);
-      const wrongOrder = splitParts.find(other => other.order !== part.order)!.order;
-      assert.equal((await webApp.inject({method: "GET", url: impactUrl.replace(part.order, wrongOrder) + "?propertyId=" + property, cookies})).statusCode, 404);
-    }
-    const splitReadback = await webApp.inject({method: "GET", cookies,
-      url: `/api/v2/external-payments?propertyId=${property}&kind=COLLECTION&status=ALL&billId=${splitBill}`});
-    assert.equal(splitReadback.json().items[0].remainingMinor, 0);
-    assert.ok(splitReadback.json().items[0].allocations.every((a: {released: boolean}) => !a.released));
-
     const example = splitParts[0]!;
     const exampleUrl = `/api/v2/orders/${example.order}/unreleased-reversals/${splitBill}/allocations/${example.allocation}/impact?propertyId=${property}`;
     await sql`UPDATE external_payment_bills SET needs_review=true WHERE id=${splitBill}`.execute(control);
@@ -748,6 +710,63 @@ test("historical administrator corrections, independent PMS review and sealed CL
       directParts.push({orderId: sourceOrder, amount, fact, allocation: allocation.id});
     }
     await apply({commandType: "CANCEL_ORDER", input: {propertyId: property, orderId: directParts[0]!.orderId}}, control);
+    await t.test("post-reversal requests on a split bill preserve each hold until release is authorised", async () => {
+      async function assertStillHeld() {
+        const read = await webApp.inject({method: "GET", cookies,
+          url: `/api/v2/external-payments?propertyId=${property}&kind=COLLECTION&status=ALL&billId=${splitBill}`});
+        assert.equal(read.statusCode, 200, read.body);
+        const item = read.json().items[0];
+        assert.equal(item.amountMinor, 8800);
+        assert.equal(item.allocatedMinor, 8800);
+        assert.equal(item.remainingMinor, 0);
+        assert.equal(item.allocations.length, 2);
+        assert.ok(item.allocations.every((allocation: {released: boolean}) => !allocation.released));
+        const events = await sql<{count: number}>`
+          SELECT count(*)::integer AS count FROM payment_allocation_events
+          WHERE property_id=${property} AND bill_id=${splitBill} AND event_type='ALLOCATION_RELEASED'
+        `.execute(control);
+        assert.equal(events.rows[0]!.count, 0);
+      }
+      const cancelled = await control.selectFrom("orders").select("status")
+        .where("id", "=", splitParts[0]!.order).executeTakeFirstOrThrow();
+      assert.equal(cancelled.status, "CANCELLED");
+      await assertStillHeld();
+      for (const part of splitParts) {
+        const impactUrl = `/api/v2/orders/${part.order}/unreleased-reversals/${splitBill}/allocations/${part.allocation}/impact`;
+        const impact = await webApp.inject({method: "GET", url: impactUrl + "?propertyId=" + property, cookies});
+        assert.equal(impact.statusCode, 200, impact.body);
+        assert.deepEqual(impact.json(), {
+          reference: splitBill, allocationId: part.allocation, originalFactId: part.fact, reversalFactId: part.reversal,
+          amountMinor: part.amount, currentRemainingMinor: 0, projectedRemainingMinor: part.amount,
+        });
+        assert.equal((await webApp.inject({method: "GET", url: impactUrl + "?propertyId=" + property, cookies: clerk})).statusCode, 403);
+        assert.equal((await webApp.inject({method: "GET", url: impactUrl + "?propertyId=other-property", cookies})).statusCode, 403);
+        const submit = (session: typeof cookies, snapshot = impact.json()) => webApp.inject({
+          method: "POST", cookies: session, url: impactUrl.replace(/impact$/, "release-requests"),
+          payload: {propertyId: property, confirmed: true, impact: snapshot},
+        });
+        assert.equal((await submit(clerk)).statusCode, 403);
+        assert.equal((await submit(cookies, {...impact.json(), currentRemainingMinor: 1})).statusCode, 409);
+        const [first, retry] = await Promise.all([submit(cookies), submit(cookies)]);
+        assert.equal(first.statusCode, 200, first.body);
+        assert.equal(retry.statusCode, 200, retry.body);
+        assert.deepEqual(first.json(), retry.json());
+        assert.equal(first.json().status, "REQUEST_RECORDED");
+        assert.equal(first.json().receipt, undefined);
+        const entry = await sql<{username: string; refs: string[]; subject: string; session: string}>`
+          SELECT e.metadata->>'username' AS username,e.target_refs AS refs,e.subject_id AS subject,w.id AS session
+          FROM audit_entries e JOIN web_sessions w ON w.id=e.credential_id AND w.subject_id=e.subject_id
+          WHERE e.id=${first.json().requestId} AND e.action='REQUEST_STANDALONE_ALLOCATION_RELEASE'
+          AND e.command_id IS NULL`.execute(control);
+        assert.equal(entry.rows.length, 1);
+        assert.equal(entry.rows[0]!.subject, demo.administratorSubjectId);
+        assert.equal(entry.rows[0]!.username, first.json().actor);
+        assert.deepEqual(entry.rows[0]!.refs, [property, part.order, splitBill, part.allocation]);
+        const wrongOrder = splitParts.find(other => other.order !== part.order)!.order;
+        assert.equal((await webApp.inject({method: "GET", url: impactUrl.replace(part.order, wrongOrder) + "?propertyId=" + property, cookies})).statusCode, 404);
+        await assertStillHeld();
+      }
+    });
     const balance = async () => {
       const read = await webApp.inject({method: "GET", cookies,
         url: `/api/v2/external-payments?propertyId=${property}&kind=COLLECTION&status=ALL&billId=${directBill}`});
@@ -833,7 +852,7 @@ test("historical administrator corrections, independent PMS review and sealed CL
       await adminPage.goto(origin + "/orders/" + sample.order);
       await adminPage.getByText("核对已冲销的企微收款占用", {exact: true}).click();
       await adminPage.getByRole("button", {name: "查看释放影响"}).click();
-      await adminPage.getByRole("status").filter({hasText: /当前可分配.*0.00.*预计可分配.*54.00/}).waitFor();
+      await adminPage.getByRole("status").filter({hasText: /当前可分配.*0.00.*预计可分配.*58.00/}).waitFor();
       await adminPage.goto(origin + "/orders/" + order);
       await adminPage.getByText("核对已冲销的企微收款占用", { exact: true }).click({ timeout: 15000 });
       await adminPage.getByLabel("指定复核人").selectOption(plan.subject);
