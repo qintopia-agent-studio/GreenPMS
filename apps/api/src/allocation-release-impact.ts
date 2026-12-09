@@ -2,6 +2,7 @@ import { DomainError } from "@qintopia/contracts";
 import { stableHash } from "@qintopia/domain";
 import type { Database } from "@qintopia/db";
 import { Type } from "@sinclair/typebox";
+import { Value } from "@sinclair/typebox/value";
 import type { FastifyInstance } from "fastify";
 import { sql, type Kysely } from "kysely";
 import { listPaymentAllocations } from "../../../packages/db/src/payment-allocation.ts";
@@ -97,6 +98,10 @@ const impactSchema = Type.Object({
   reference: Type.String(), allocationId: Id, originalFactId: Id, reversalFactId: Id,
   amountMinor: money, currentRemainingMinor: money, projectedRemainingMinor: money,
 }, { additionalProperties: false });
+const releaseRequestBody = Type.Object({
+  propertyId: Id, confirmed: Type.Literal(true), impact: impactSchema,
+}, { additionalProperties: false });
+const noQuery = Type.Object({}, { additionalProperties: false });
 const failures = {401: ErrorResponse, 403: ErrorResponse, 404: ErrorResponse, 409: ErrorResponse};
 
 export function registerAllocationReleaseImpact(app: FastifyInstance, db: Kysely<Database>) {
@@ -118,12 +123,18 @@ export function registerAllocationReleaseImpact(app: FastifyInstance, db: Kysely
   });
 
   app.post(path + "/release-requests", {
-    schema: {tags: ["payments"], params,
-      body: Type.Object({propertyId: Id, confirmed: Type.Literal(true), impact: impactSchema}, {additionalProperties: false}),
+    // Fastify's default validator can strip extra fields or coerce confirmation.
+    // Check the submitted intent before any normalization or audit write.
+    preValidation: async (request) => {
+      if (!Value.Check(noQuery, request.query) || !Value.Check(releaseRequestBody, request.body)) {
+        throw new DomainError("VALIDATION_ERROR", "请确认原流水的这一份占用。释放申请只接受物业、确认标记和原始预览。", 400);
+      }
+    },
+    schema: {tags: ["payments"], params, querystring: noQuery, body: releaseRequestBody,
       response: {200: Type.Union([
         Type.Object({requestId: Id, actor: Type.String(), status: Type.Literal("REQUEST_RECORDED")}),
         Type.Object({status: Type.Literal("RELEASED_AT_REVERSAL"), receipt: originalReleaseReceiptSchema}),
-      ]), ...failures}},
+      ]), 400: ErrorResponse, ...failures}},
   }, async (request, reply) => {
     const principal = await requirePrincipal(db, request);
     const target = request.params as Target;
@@ -156,11 +167,12 @@ export function registerAllocationReleaseImpact(app: FastifyInstance, db: Kysely
         throw new DomainError("AGGREGATE_VERSION_CONFLICT", "分配依据已变化，请重新查看释放影响", 409);
       }
       const sourceReceipts = await readSourceReceipts(trx, propertyId, target, current);
+      const requestedDestination = {kind: "ORIGINAL_BILL_AVAILABLE_BALANCE", propertyId, billId: target.billId};
       const written = await sql`INSERT INTO audit_entries
         (id, action, decision, subject_id, credential_id, correlation_id, reason, target_refs, metadata)
         SELECT ${requestId},'REQUEST_STANDALONE_ALLOCATION_RELEASE','ALLOWED',u.id,w.id,${requestId},
           ${JSON.stringify({code: "RELEASE_REQUEST", note: "申请释放原流水的本笔占用"})}::jsonb,
-          ${JSON.stringify(scope)}::jsonb, ${JSON.stringify({impact: current, username: actor.username, sourceReceipts})}::jsonb
+          ${JSON.stringify(scope)}::jsonb, ${JSON.stringify({impact: current, username: actor.username, sourceReceipts, requestedDestination})}::jsonb
         FROM subjects u JOIN web_sessions w ON w.subject_id=u.id
         JOIN subject_property_grants g ON g.subject_id=u.id AND g.property_id=${propertyId} AND g.access_level='WRITE'
         JOIN staff_profile_assignments a ON a.subject_id=u.id AND a.property_id=g.property_id AND a.profile='ADMIN'

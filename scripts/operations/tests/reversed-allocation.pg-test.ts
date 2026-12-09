@@ -741,8 +741,23 @@ test("historical administrator corrections, independent PMS review and sealed CL
         });
         assert.equal((await webApp.inject({method: "GET", url: impactUrl + "?propertyId=" + property, cookies: clerk})).statusCode, 403);
         assert.equal((await webApp.inject({method: "GET", url: impactUrl + "?propertyId=other-property", cookies})).statusCode, 403);
+        const requestUrl = impactUrl.replace(/impact$/, "release-requests");
+        const payload = {propertyId: property, confirmed: true, impact: impact.json()};
+        for (const invalid of [
+          {url: requestUrl, payload: {...payload, targetOrderId: "other-order"}},
+          {url: requestUrl, payload: {...payload, impact: {...payload.impact, fundingPurpose: "OTHER"}}},
+          {url: requestUrl, payload: {...payload, confirmed: "true"}},
+          {url: requestUrl + "?autoMatch=true", payload},
+        ]) {
+          const rejected = await webApp.inject({method: "POST", cookies, ...invalid});
+          assert.equal(rejected.statusCode, 400, rejected.body);
+        }
+        const rejectedAudit = await sql`SELECT id FROM audit_entries
+          WHERE action='REQUEST_STANDALONE_ALLOCATION_RELEASE'
+            AND target_refs=${JSON.stringify([property, part.order, splitBill, part.allocation])}::jsonb`.execute(control);
+        assert.equal(rejectedAudit.rows.length, 0);
         const submit = (session: typeof cookies, snapshot = impact.json()) => webApp.inject({
-          method: "POST", cookies: session, url: impactUrl.replace(/impact$/, "release-requests"),
+          method: "POST", cookies: session, url: requestUrl,
           payload: {propertyId: property, confirmed: true, impact: snapshot},
         });
         assert.equal((await submit(clerk)).statusCode, 403);
@@ -753,10 +768,10 @@ test("historical administrator corrections, independent PMS review and sealed CL
         assert.deepEqual(first.json(), retry.json());
         assert.equal(first.json().status, "REQUEST_RECORDED");
         assert.equal(first.json().receipt, undefined);
-        const entry = await sql<{username: string; refs: string[]; subject: string; session: string;
+        const entry = await sql<{username: string; refs: string[]; subject: string; session: string; destination: unknown;
           sourceReceipts: {originalReceiptId: string; reversalReceiptId: string}}>`
           SELECT e.metadata->>'username' AS username,e.target_refs AS refs,e.subject_id AS subject,
-            w.id AS session,e.metadata->'sourceReceipts' AS "sourceReceipts"
+            w.id AS session,e.metadata->'sourceReceipts' AS "sourceReceipts",e.metadata->'requestedDestination' AS destination
           FROM audit_entries e JOIN web_sessions w ON w.id=e.credential_id AND w.subject_id=e.subject_id
           WHERE e.id=${first.json().requestId} AND e.action='REQUEST_STANDALONE_ALLOCATION_RELEASE'
           AND e.command_id IS NULL`.execute(control);
@@ -764,6 +779,7 @@ test("historical administrator corrections, independent PMS review and sealed CL
         assert.equal(entry.rows[0]!.subject, demo.administratorSubjectId);
         assert.equal(entry.rows[0]!.username, first.json().actor);
         assert.deepEqual(entry.rows[0]!.refs, [property, part.order, splitBill, part.allocation]);
+        assert.deepEqual(entry.rows[0]!.destination, {kind: "ORIGINAL_BILL_AVAILABLE_BALANCE", propertyId: property, billId: splitBill});
         const committed = await sql<{fact: string; receipt: string}>`
           SELECT f.fact_id AS fact, c.id AS receipt FROM collection_facts f
           JOIN command_receipts c ON c.command_id=f.command_id AND c.business_committed
