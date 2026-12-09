@@ -8,8 +8,8 @@ import { mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { sql } from "kysely";
 import pg from "pg";
-import { sha256, stableHash } from "@qintopia/domain";
-import { createCommandPreview, confirmCommandPreview, createDatabase } from "@qintopia/db";
+import { sha256, stableHash, stableJson } from "@qintopia/domain";
+import { createCommandPreview, confirmCommandPreview, createDatabase, databaseReady } from "@qintopia/db";
 import type { CommandEnvelope } from "@qintopia/contracts";
 import { buildServer } from "../../../apps/api/src/server.ts";
 import { demo } from "../../../packages/db/src/seed.ts";
@@ -18,6 +18,7 @@ import { createQuoteForTesting } from "../../../packages/db/src/pricing-service.
 import { authScope } from "../../../tests/helpers/auth-principals.ts";
 import { reconcileReversedAllocations } from "../../../packages/db/src/maintenance/reconcile-reversed-allocations.ts";
 import type { ReconciliationPlan } from "../../../packages/db/src/maintenance/reversed-allocation-plan.ts";
+import { paymentAllocationReady, paymentAllocationSchemaFingerprint } from "../../../packages/db/src/payment-allocation-readiness.ts";
 
 test("historical administrator corrections, independent PMS review and sealed CLI preserve the original ledger", { timeout: 120000 }, async (t) => {
   const temp = realpathSync(mkdtempSync("/tmp/greenpms-recon-"));
@@ -56,6 +57,8 @@ test("historical administrator corrections, independent PMS review and sealed CL
   }
   const db = await resetDatabase(url("fixture_root"));
   closeDatabase = () => db.destroy();
+  assert.equal(await paymentAllocationReady(db), true, await paymentAllocationSchemaFingerprint(db));
+  assert.equal(await databaseReady(db, {identity: "maintenance-owner", staffProfileManifestName: "demo"}), true, "migrated PMS readiness");
   await sql.raw("ALTER DATABASE allocation_fixture OWNER TO operator").execute(db);
   await sql.raw("GRANT ALL ON ALL TABLES IN SCHEMA public TO operator").execute(db);
   // Migrations are owned by the fixture bootstrap role in this private cluster.
@@ -92,10 +95,10 @@ test("historical administrator corrections, independent PMS review and sealed CL
     idempotencyKey: "fixture-" + ++n,
     correlationId: "fixture-" + n,
   });
-  async function apply(command: CommandEnvelope) {
-    const pre = await createCommandPreview(db, actor, command, meta());
+  async function apply(command: CommandEnvelope, targetDb = db) {
+    const pre = await createCommandPreview(targetDb, actor, command, meta());
     const receipt = await confirmCommandPreview(
-      db,
+      targetDb,
       actor,
       pre.preview.previewId,
       {
@@ -263,9 +266,9 @@ test("historical administrator corrections, independent PMS review and sealed CL
   const splitBill = "fixture-impact-split";
   await sql`INSERT INTO external_payment_bills
     (id,source_id,merchant_id,property_id,kind,reference,original_trade_no,transaction_id,amount_minor,occurred_at,state)
-    VALUES (${splitBill},'s','m',${property},'COLLECTION',${splitBill},${splitBill},${splitBill},9600,'2026-10-01','SUCCESS')`.execute(db);
+    VALUES (${splitBill},'s','m',${property},'COLLECTION',${splitBill},${splitBill},${splitBill},8800,'2026-10-01','SUCCESS')`.execute(db);
   const splitParts: Array<{order: string; allocation: string; amount: number; fact: string; reversal: string}> = [];
-  for (const [index, amount] of [5400, 4200].entries()) {
+  for (const [index, amount] of [5800, 3000].entries()) {
     const splitOrder = await createLodgingOrder(`2028-12-${10 + index}`, `2028-12-${11 + index}`);
     const registered = await apply({ commandType: "RECORD_COLLECTION", input: {
       propertyId: property, orderId: splitOrder, method: "WECOM", amountMinor: amount,
@@ -443,24 +446,6 @@ test("historical administrator corrections, independent PMS review and sealed CL
       return { qintopia_session: r.cookies.find((c) => c.name === "qintopia_session")!.value };
     };
     const clerk = await login();
-    for (const part of splitParts) {
-      const impactUrl = `/api/v2/orders/${part.order}/unreleased-reversals/${splitBill}/allocations/${part.allocation}/impact`;
-      const impact = await webApp.inject({method: "GET", url: impactUrl + "?propertyId=" + property, cookies});
-      assert.equal(impact.statusCode, 200, impact.body);
-      assert.deepEqual(impact.json(), {
-        reference: splitBill, allocationId: part.allocation, originalFactId: part.fact, reversalFactId: part.reversal,
-        amountMinor: part.amount, currentRemainingMinor: 0, projectedRemainingMinor: part.amount,
-      });
-      assert.equal((await webApp.inject({method: "GET", url: impactUrl + "?propertyId=" + property, cookies: clerk})).statusCode, 403);
-      assert.equal((await webApp.inject({method: "GET", url: impactUrl + "?propertyId=other-property", cookies})).statusCode, 403);
-      const wrongOrder = splitParts.find(other => other.order !== part.order)!.order;
-      assert.equal((await webApp.inject({method: "GET", url: impactUrl.replace(part.order, wrongOrder) + "?propertyId=" + property, cookies})).statusCode, 404);
-    }
-    const splitReadback = await webApp.inject({method: "GET", cookies,
-      url: `/api/v2/external-payments?propertyId=${property}&kind=COLLECTION&status=ALL&billId=${splitBill}`});
-    assert.equal(splitReadback.json().items[0].remainingMinor, 0);
-    assert.ok(splitReadback.json().items[0].allocations.every((a: {released: boolean}) => !a.released));
-
     const example = splitParts[0]!;
     const exampleUrl = `/api/v2/orders/${example.order}/unreleased-reversals/${splitBill}/allocations/${example.allocation}/impact?propertyId=${property}`;
     await sql`UPDATE external_payment_bills SET needs_review=true WHERE id=${splitBill}`.execute(control);
@@ -490,6 +475,8 @@ test("historical administrator corrections, independent PMS review and sealed CL
         "UPDATE collection_facts SET net_effect_minor=0 WHERE false",
         "DELETE FROM audit_entries WHERE false",
         "UPDATE subject_command_grants SET command_type=command_type WHERE false",
+        "SELECT * FROM pms_release_permissions.confirmations LIMIT 0",
+        "SELECT public.qintopia_authorize_lodging_allocation_release('x','x','x','x','x','x','x','{}')",
         "SELECT * FROM allocation_reconciliation_previews LIMIT 0",
         "SELECT qintopia_reconciliation_basis('x','x','x','x')",
         "SET ROLE qintopia_runtime",
@@ -641,6 +628,7 @@ test("historical administrator corrections, independent PMS review and sealed CL
       method: "GET", url: `/api/v2/orders/${historical.order}/unreleased-reversals?propertyId=${property}`, cookies,
     });
     assert.deepEqual(historyList.json().items, []);
+    assert.deepEqual(historyList.json().originalReleaseReceipts, []);
     assert.deepEqual(historyList.json().receipts, [{
       operation: posted.json().operation, fact: posted.json().fact, reference: historical.reference,
       amountMinor: historical.billMinor, username: "admin", singleAdmin: true,
@@ -707,6 +695,276 @@ test("historical administrator corrections, independent PMS review and sealed CL
     const amounts = soloAudit.metadata as { before: unknown; after: unknown };
     assert.deepEqual(amounts.before, { netMinor: 4000, dueMinor: 15000 });
     assert.deepEqual(amounts.after, { netMinor: 19000, dueMinor: 0 });
+
+    // This second split bill has affirmative instructions in its original confirmations.
+    // Exercise real command, event and receipt creation inside the isolated database.
+    const directBill = "fixture-original-release";
+    await sql`INSERT INTO external_payment_bills
+      (id,source_id,merchant_id,property_id,kind,reference,original_trade_no,transaction_id,amount_minor,occurred_at,state)
+      VALUES (${directBill},'s','m',${property},'COLLECTION',${directBill},${directBill},${directBill},8800,'2026-10-01','SUCCESS')`.execute(control);
+    const directParts = [];
+    for (const [index, amount] of [5800,3000].entries()) {
+      const sourceOrder = splitParts[index]!.order;
+      const collected = await apply({commandType: "RECORD_COLLECTION", input: {
+        propertyId: property, orderId: sourceOrder, method: "WECOM", amountMinor: amount,
+        externalPaymentBillId: directBill, transactionReference: directBill, note: "Original release fixture",
+      }}, control);
+      const fact = collected.factRefs[0]!;
+      const allocation = await control.selectFrom("external_payment_allocations").select("id")
+        .where("collection_fact_id", "=", fact).executeTakeFirstOrThrow();
+      directParts.push({orderId: sourceOrder, amount, fact, allocation: allocation.id});
+    }
+    await apply({commandType: "CANCEL_ORDER", input: {propertyId: property, orderId: directParts[0]!.orderId}}, control);
+    await t.test("post-reversal requests on a split bill preserve each hold until release is authorised", async () => {
+      async function assertStillHeld() {
+        const read = await webApp.inject({method: "GET", cookies,
+          url: `/api/v2/external-payments?propertyId=${property}&kind=COLLECTION&status=ALL&billId=${splitBill}`});
+        assert.equal(read.statusCode, 200, read.body);
+        const item = read.json().items[0];
+        assert.equal(item.amountMinor, 8800);
+        assert.equal(item.allocatedMinor, 8800);
+        assert.equal(item.remainingMinor, 0);
+        assert.equal(item.allocations.length, 2);
+        assert.ok(item.allocations.every((allocation: {released: boolean}) => !allocation.released));
+        const events = await sql<{count: number}>`
+          SELECT count(*)::integer AS count FROM payment_allocation_events
+          WHERE property_id=${property} AND bill_id=${splitBill} AND event_type='ALLOCATION_RELEASED'
+        `.execute(control);
+        assert.equal(events.rows[0]!.count, 0);
+      }
+      const cancelled = await control.selectFrom("orders").select("status")
+        .where("id", "=", splitParts[0]!.order).executeTakeFirstOrThrow();
+      assert.equal(cancelled.status, "CANCELLED");
+      await assertStillHeld();
+      for (const part of splitParts) {
+        const impactUrl = `/api/v2/orders/${part.order}/unreleased-reversals/${splitBill}/allocations/${part.allocation}/impact`;
+        const impact = await webApp.inject({method: "GET", url: impactUrl + "?propertyId=" + property, cookies});
+        assert.equal(impact.statusCode, 200, impact.body);
+        assert.deepEqual(impact.json(), {
+          reference: splitBill, allocationId: part.allocation, originalFactId: part.fact, reversalFactId: part.reversal,
+          amountMinor: part.amount, currentRemainingMinor: 0, projectedRemainingMinor: part.amount,
+        });
+        assert.equal((await webApp.inject({method: "GET", url: impactUrl + "?propertyId=" + property, cookies: clerk})).statusCode, 403);
+        assert.equal((await webApp.inject({method: "GET", url: impactUrl + "?propertyId=other-property", cookies})).statusCode, 403);
+        const requestUrl = impactUrl.replace(/impact$/, "release-requests");
+        const payload = {propertyId: property, confirmed: true, impact: impact.json()};
+        for (const invalid of [
+          {url: requestUrl, payload: {...payload, targetOrderId: "other-order"}},
+          {url: requestUrl, payload: {...payload, impact: {...payload.impact, fundingPurpose: "OTHER"}}},
+          {url: requestUrl, payload: {...payload, confirmed: "true"}},
+          {url: requestUrl + "?autoMatch=true", payload},
+        ]) {
+          const rejected = await webApp.inject({method: "POST", cookies, ...invalid});
+          assert.equal(rejected.statusCode, 400, rejected.body);
+        }
+        const rejectedAudit = await sql`SELECT id FROM audit_entries
+          WHERE action='REQUEST_STANDALONE_ALLOCATION_RELEASE'
+            AND target_refs=${JSON.stringify([property, part.order, splitBill, part.allocation])}::jsonb`.execute(control);
+        assert.equal(rejectedAudit.rows.length, 0);
+        const submit = (session: typeof cookies, snapshot = impact.json()) => webApp.inject({
+          method: "POST", cookies: session, url: requestUrl,
+          payload: {propertyId: property, confirmed: true, impact: snapshot},
+        });
+        assert.equal((await submit(clerk)).statusCode, 403);
+        assert.equal((await submit(cookies, {...impact.json(), currentRemainingMinor: 1})).statusCode, 409);
+        const [first, retry] = await Promise.all([submit(cookies), submit(cookies)]);
+        assert.equal(first.statusCode, 200, first.body);
+        assert.equal(retry.statusCode, 200, retry.body);
+        assert.deepEqual(first.json(), retry.json());
+        assert.equal(first.json().status, "REQUEST_RECORDED");
+        assert.equal(first.json().receipt, undefined);
+        const entry = await sql<{username: string; refs: string[]; subject: string; session: string; destination: unknown;
+          sourceReceipts: {originalReceiptId: string; reversalReceiptId: string}}>`
+          SELECT e.metadata->>'username' AS username,e.target_refs AS refs,e.subject_id AS subject,
+            w.id AS session,e.metadata->'sourceReceipts' AS "sourceReceipts",e.metadata->'requestedDestination' AS destination
+          FROM audit_entries e JOIN web_sessions w ON w.id=e.credential_id AND w.subject_id=e.subject_id
+          WHERE e.id=${first.json().requestId} AND e.action='REQUEST_STANDALONE_ALLOCATION_RELEASE'
+          AND e.command_id IS NULL`.execute(control);
+        assert.equal(entry.rows.length, 1);
+        assert.equal(entry.rows[0]!.subject, demo.administratorSubjectId);
+        assert.equal(entry.rows[0]!.username, first.json().actor);
+        assert.deepEqual(entry.rows[0]!.refs, [property, part.order, splitBill, part.allocation]);
+        assert.deepEqual(entry.rows[0]!.destination, {kind: "ORIGINAL_BILL_AVAILABLE_BALANCE", propertyId: property, billId: splitBill});
+        const committed = await sql<{fact: string; receipt: string}>`
+          SELECT f.fact_id AS fact, c.id AS receipt FROM collection_facts f
+          JOIN command_receipts c ON c.command_id=f.command_id AND c.business_committed
+          WHERE f.order_id=${part.order} AND f.fact_id IN (${part.fact},${part.reversal})`.execute(control);
+        const receipts = new Map(committed.rows.map(row => [row.fact, row.receipt]));
+        assert.equal(receipts.size, 2);
+        assert.deepEqual(entry.rows[0]!.sourceReceipts, {
+          originalReceiptId: receipts.get(part.fact), reversalReceiptId: receipts.get(part.reversal),
+        });
+        const wrongOrder = splitParts.find(other => other.order !== part.order)!.order;
+        assert.equal((await webApp.inject({method: "GET", url: impactUrl.replace(part.order, wrongOrder) + "?propertyId=" + property, cookies})).statusCode, 404);
+        await assertStillHeld();
+      }
+    });
+    await t.test("independently authorised lodging shares post once, with their own receipts and 0 → 58 → 88 available", async () => {
+      const authorizations = () => sql<{count: number}>`SELECT count(*)::integer AS count
+        FROM pms_release_permissions.confirmations`.execute(control);
+      assert.deepEqual((await authorizations()).rows, [{count: 0}]);
+      assert.deepEqual((await sql`SELECT count(*)::int n FROM pms_release_permissions.grants`.execute(control)).rows, [{n: 0}]);
+      const acl = await sql<{rolname: string; accessible: boolean}>`SELECT rolname,
+        has_schema_privilege(oid,'pms_release_permissions','CREATE,USAGE') AS accessible
+        FROM pg_roles WHERE rolname IN ('qintopia_runtime','qintopia_reconciliation_service')`.execute(control);
+      assert.equal(acl.rows.length, 2);
+      assert.ok(acl.rows.every(r => !r.accessible));
+      const funds = () => webApp.inject({method: "GET", cookies,
+        url: `/api/v2/external-payments?propertyId=${property}&kind=COLLECTION&status=ALL&billId=${splitBill}`});
+      const ledger = () => sql`SELECT f.fact_id,f.order_id,f.net_effect_minor FROM collection_facts f
+        WHERE f.order_id IN (${splitParts[0]!.order},${splitParts[1]!.order}) ORDER BY f.fact_id`.execute(control);
+      const originalFacts = (await ledger()).rows;
+      const readFunds = async () => {
+        const read = await funds();
+        assert.equal(read.statusCode, 200, read.body);
+        return read.json().items[0].remainingMinor as number;
+      };
+      const balances = [await readFunds()];
+      const committed = new Set<string>();
+      for (const part of splitParts) {
+        const orderBase = `/api/v2/orders/${part.order}/unreleased-reversals`;
+        const shareBase = `${orderBase}/${splitBill}/allocations/${part.allocation}`;
+        const read = await webApp.inject({method: "GET", url: shareBase + "/impact?propertyId=" + property, cookies});
+        assert.equal(read.statusCode, 200, read.body);
+        const impact = read.json();
+        const payload = {propertyId: property, confirmed: true, impact};
+        const post = (body: Record<string, unknown> = payload, session = cookies) =>
+          webApp.inject({method: "POST", url: shareBase + "/releases", cookies: session, payload: body});
+        assert.equal((await post({...payload, matchOrderId: part.order})).statusCode, 400);
+        assert.equal((await webApp.inject({method:"POST",url:shareBase + "/releases?autoMatch=true",cookies,payload})).statusCode, 400);
+        assert.equal((await post({...payload, confirmed: "true"})).statusCode, 400);
+        assert.equal((await post({...payload, propertyId: "other-property"})).statusCode, 403);
+        assert.equal((await post(payload, clerk)).statusCode, 403);
+        const enabled = process.env.PMS_PAYMENT_ALLOCATION_ENABLED;
+        try {
+          process.env.PMS_PAYMENT_ALLOCATION_ENABLED = "false";
+          assert.equal((await post()).statusCode, 400);
+        } finally {
+          process.env.PMS_PAYMENT_ALLOCATION_ENABLED = enabled;
+        }
+        const source = (await sql<{registration: string; reversal: string; status: string}>`
+          SELECT c.id AS registration,rc.id AS reversal,o.status FROM collection_facts f
+          JOIN orders o ON o.id=f.order_id JOIN command_receipts c ON c.command_id=f.command_id
+          JOIN collection_facts r ON r.reverses_fact_id=f.fact_id JOIN command_receipts rc ON rc.command_id=r.command_id
+          WHERE f.fact_id=${part.fact} AND r.fact_id=${part.reversal}`.execute(control)).rows[0]!;
+        // A real login, application or receipt cannot substitute for a confirmed
+        // share. The service rejects an unissued ID even with valid session proof.
+        const login = await control.selectFrom("web_sessions").select("id").where("secret_hash","=",sha256(cookies.qintopia_session)).executeTakeFirstOrThrow();
+        async function postFromService(decisionId: string, allocation = part.allocation) {
+          const serviceDb = createDatabase(url("qintopia_reconciliation_service", "web_fixture"));
+          const proof = sha256(stableJson(["RELEASE_REVERSED_LODGING_ALLOCATION", property, part.order, splitBill,
+            allocation, actor.subjectId, login.id, impact, decisionId]) + sha256(cookies.qintopia_session));
+          try {
+            return await sql`SELECT public.qintopia_release_reversed_lodging_allocation(
+              ${property},${part.order},${splitBill},${allocation},${actor.subjectId},${login.id},${proof},
+              ${JSON.stringify(impact)}::jsonb,'isolated clone restore',${decisionId})`.execute(serviceDb);
+          } finally {
+            await serviceDb.destroy();
+          }
+        }
+        await assert.rejects(postFromService("unissued"), {code:"42501"});
+        assert.equal((await post({...payload, impact: {...impact, amountMinor: part.amount + 1}})).statusCode, 409);
+        if (balances.at(-1)! > 0) assert.equal((await post({...payload,
+          impact: {...impact, currentRemainingMinor: 0, projectedRemainingMinor: part.amount}})).statusCode, 409);
+        assert.equal(await readFunds(), balances.at(-1));
+        // Throw after the allocation and event have been inserted; an unsuccessful
+        // transaction must leave no posting, audit or partial balance movement.
+        if (!committed.size) {
+          await sql`CREATE FUNCTION fixture_interrupt_receipt() RETURNS trigger LANGUAGE plpgsql AS $$
+            BEGIN RAISE EXCEPTION 'isolated receipt rollback'; END $$`.execute(control);
+          await sql`CREATE TRIGGER fixture_interrupt_receipt BEFORE INSERT ON standalone_allocation_release_postings
+            FOR EACH ROW EXECUTE FUNCTION fixture_interrupt_receipt()`.execute(control);
+          assert.equal((await post()).statusCode, 409);
+          assert.equal(await readFunds(), 0);
+          await sql`DROP TRIGGER fixture_interrupt_receipt ON standalone_allocation_release_postings`.execute(control);
+          const confirmation = (await sql<{id: string}>`SELECT id FROM pms_release_permissions.confirmations
+            WHERE allocation_id=${part.allocation} AND session_id=${login.id}`.execute(control)).rows[0]!;
+          await assert.rejects(postFromService(confirmation.id, splitParts[1]!.allocation), {code: "42501"});
+          await sql`UPDATE staff_profile_assignments SET profile='STAFF'
+            WHERE subject_id=${actor.subjectId} AND property_id=${property}`.execute(control);
+          try {
+            await assert.rejects(postFromService(confirmation.id), {code:"42501"});
+          } finally {
+            await sql`UPDATE staff_profile_assignments SET profile='ADMIN'
+              WHERE subject_id=${actor.subjectId} AND property_id=${property}`.execute(control);
+          }
+          assert.equal(await readFunds(), 0);
+        }
+        const replies = await Promise.all([post(), post()]);
+        for (const reply of replies) assert.equal(reply.statusCode, 200, reply.body);
+        assert.deepEqual(replies[0]!.json(), replies[1]!.json());
+        const {status, receipt} = replies[0]!.json();
+        assert.equal(status, "RELEASED");
+        assert.equal(receipt.actorId, actor.subjectId);
+        assert.equal(receipt.actor, "admin");
+        assert.match(receipt.authorizationId, /^release_authorization_/);
+        assert.equal(receipt.amountMinor, part.amount);
+        assert.equal(receipt.allocationId, part.allocation);
+        assert.equal(receipt.beforeRemainingMinor, balances.at(-1));
+        balances.push(await readFunds());
+        assert.equal(receipt.remainingMinor, balances.at(-1));
+        assert.ok(![source.registration,source.reversal].includes(receipt.receiptId));
+        committed.add(receipt.receiptId);
+        const list = await webApp.inject({method: "GET", url: orderBase + "?propertyId=" + property, cookies});
+        assert.equal(list.statusCode, 200, list.body);
+        assert.deepEqual(list.json().standaloneReleaseReceipts, [receipt]);
+        const trace = await sql`SELECT p.receipt_id AS receipt, e.subject_id AS actor, ev.event_id AS event
+          FROM standalone_allocation_release_postings p JOIN audit_entries e ON e.command_id=p.command_id
+          JOIN command_receipts r ON r.id=p.receipt_id AND r.command_id=p.command_id AND r.business_committed
+          JOIN payment_allocation_events ev ON ev.event_id=p.event_id AND ev.bill_id=p.bill_id AND ev.event_type='ALLOCATION_RELEASED'
+          JOIN pms_release_permissions.confirmations c ON c.id=e.metadata->>'confirmationId'
+            AND c.document=e.metadata->'authorization' AND c.allocation_id=p.allocation_id
+            AND c.subject_id=e.subject_id AND c.session_id=e.credential_id
+          WHERE p.allocation_id=${part.allocation} AND c.document->>'destination'='ORIGINAL_BILL_AVAILABLE_BALANCE'
+            AND e.credential_id=e.metadata->>'sessionId'`.execute(control);
+        assert.deepEqual(trace.rows, [{receipt: receipt.receiptId, actor: actor.subjectId, event: receipt.eventId}]);
+        assert.deepEqual((await post()).json().receipt, receipt);
+        t.diagnostic(`Isolated receipt ${receipt.receiptId}: ${receipt.amountMinor} minor units, actor ${receipt.actor}, available ${receipt.remainingMinor}`);
+      }
+      assert.deepEqual(balances, [0, 5800, 8800]);
+      assert.equal(committed.size, 2);
+      assert.deepEqual((await authorizations()).rows, [{count: 2}]);
+      assert.deepEqual((await ledger()).rows, originalFacts);
+      const events = await sql`SELECT count(*)::integer AS n FROM payment_allocation_events
+        WHERE bill_id=${splitBill} AND event_type='ALLOCATION_RELEASED'`.execute(control);
+      assert.deepEqual(events.rows, [{n: 2}]);
+    });
+    const balance = async () => {
+      const read = await webApp.inject({method: "GET", cookies,
+        url: `/api/v2/external-payments?propertyId=${property}&kind=COLLECTION&status=ALL&billId=${directBill}`});
+      assert.equal(read.statusCode, 200, read.body);
+      return read.json().items[0].remainingMinor as number;
+    };
+    let beforeMinor = 0;
+    assert.equal(await balance(), beforeMinor);
+    for (const part of directParts) {
+      const original = await apply({commandType: "REVERSE_FACT", input: {propertyId: property, orderId: part.orderId,
+        reversesFactId: part.fact, releaseExternalPaymentAllocation: true, note: "Release at original reversal"}}, control);
+      const base = `/api/v2/orders/${part.orderId}/unreleased-reversals`;
+      const list = await webApp.inject({method: "GET", cookies, url: base + "?propertyId=" + property});
+      assert.equal(list.statusCode, 200, list.body);
+      assert.equal(list.json().originalReleaseReceipts.length, 1);
+      const [receipt] = list.json().originalReleaseReceipts;
+      assert.equal(receipt.receiptId, original.receiptId);
+      assert.equal(receipt.actorId, actor.subjectId);
+      assert.equal(receipt.actor, "admin");
+      assert.equal(receipt.allocationId, part.allocation);
+      assert.equal(receipt.amountMinor, part.amount);
+      const impact = {reference: directBill, allocationId: part.allocation, originalFactId: part.fact,
+        reversalFactId: original.factRefs[0], amountMinor: part.amount, currentRemainingMinor: beforeMinor,
+        projectedRemainingMinor: beforeMinor + part.amount};
+      const recover = (scope = property, value = impact) => webApp.inject({method: "POST", cookies,
+        url: `${base}/${directBill}/allocations/${part.allocation}/release-requests`,
+        payload: {propertyId: scope, confirmed: true, impact: value}});
+      for (const response of await Promise.all([recover(), recover()])) {
+        assert.equal(response.statusCode, 200, response.body);
+        assert.deepEqual(response.json(), {status: "RELEASED_AT_REVERSAL", receipt});
+      }
+      assert.equal((await recover("other-property")).statusCode, 403);
+      assert.equal((await recover(property, {...impact, originalFactId: "unrelated-fact"})).statusCode, 409);
+      beforeMinor += part.amount;
+      assert.equal(await balance(), beforeMinor);
+    }
   } finally {
     await webApp.close();
     await control.destroy();
@@ -750,13 +1008,62 @@ test("historical administrator corrections, independent PMS review and sealed CL
         ]);
         return context;
       };
-      const initiator = await browserLogin("admin");
+      const initiator = await browser.newContext();
       const adminPage = await initiator.newPage();
-      const sample = splitParts[0]!;
-      await adminPage.goto(origin + "/orders/" + sample.order);
-      await adminPage.getByText("核对已冲销的企微收款占用", {exact: true}).click();
-      await adminPage.getByRole("button", {name: "查看释放影响"}).click();
-      await adminPage.getByRole("status").filter({hasText: /当前可分配.*0.00.*预计可分配.*54.00/}).waitFor();
+      const browserDb = createDatabase(url("fixture_root","web_ui_fixture"));
+      try {
+        await apply({commandType: "CANCEL_ORDER", input: {propertyId: property, orderId: splitParts[0]!.order}}, browserDb);
+        assert.deepEqual((await sql`SELECT (SELECT count(*)::int FROM pms_release_permissions.confirmations) AS confirmations,
+          (SELECT count(*)::int FROM pms_release_permissions.grants) AS grants`.execute(browserDb)).rows, [{confirmations: 0, grants: 0}]);
+        await adminPage.goto(origin + "/");
+        await adminPage.getByLabel("账号", {exact: true}).fill("admin");
+        await adminPage.getByLabel("密码", {exact: true}).fill("demo-pass-2026");
+        const loggedIn = adminPage.waitForResponse(r => r.url().endsWith("/api/v1/auth/login"));
+        await adminPage.getByRole("button", {name: "进入工作台", exact: true}).click();
+        assert.equal((await loggedIn).status(), 200);
+        const readBill = async () => {
+          const res = await initiator.request.get(origin + `/api/v2/external-payments?propertyId=${property}&kind=COLLECTION&status=ALL&billId=${splitBill}`);
+          assert.equal(res.status(), 200);
+          return (await res.json()).items[0];
+        };
+        const balances = [(await readBill()).remainingMinor];
+        const receiptIds = new Set<string>();
+        for (const part of splitParts) {
+          await adminPage.goto(origin + "/orders/" + part.order);
+          const section = adminPage.getByText("核对已冲销的企微收款占用", {exact: true});
+          await section.click();
+          const row = adminPage.getByRole("row").filter({hasText: splitBill});
+          await row.getByRole("button", {name: "查看释放影响"}).click();
+          const release = adminPage.waitForResponse(r => r.url().endsWith("/allocations/" + part.allocation + "/releases"));
+          await row.getByRole("button", {name: "确认只释放本笔"}).click();
+          const ack = await release;
+          assert.equal(ack.status(), 200, await ack.text());
+          const {receipt} = await ack.json();
+          assert.equal(receipt.amountMinor, part.amount);
+          assert.equal(receipt.actor, "admin");
+          assert.equal(receipt.beforeRemainingMinor, balances.at(-1));
+          await adminPage.getByRole("status").filter({hasText: receipt.receiptId}).waitFor();
+          await adminPage.reload();
+          await section.click();
+          await adminPage.getByRole("status").filter({hasText: receipt.receiptId}).waitFor();
+          const bill = await readBill();
+          balances.push(bill.remainingMinor);
+          assert.equal(receipt.remainingMinor, bill.remainingMinor);
+          const repeated = await initiator.request.post(ack.url(), {data: ack.request().postDataJSON()});
+          assert.equal(repeated.status(), 200);
+          assert.deepEqual((await repeated.json()).receipt, receipt);
+          receiptIds.add(receipt.receiptId);
+          t.diagnostic(`PMS browser: ${receipt.actor} released ${receipt.amountMinor}, balance ${receipt.beforeRemainingMinor} → ${bill.remainingMinor}; replay ${receipt.receiptId}`);
+        }
+        assert.deepEqual(balances, [0,5800,8800]);
+        assert.equal(receiptIds.size, 2);
+        assert.deepEqual((await sql`SELECT (SELECT count(*)::int FROM pms_release_permissions.confirmations) AS confirmations,
+          (SELECT count(*)::int FROM pms_release_permissions.grants) AS grants,
+          (SELECT count(*)::int FROM payment_allocation_events WHERE bill_id=${splitBill} AND event_type='ALLOCATION_RELEASED') AS releases
+        `.execute(browserDb)).rows, [{confirmations: 2, grants: 0, releases: 2}]);
+      } finally {
+        await browserDb.destroy();
+      }
       await adminPage.goto(origin + "/orders/" + order);
       await adminPage.getByText("核对已冲销的企微收款占用", { exact: true }).click({ timeout: 15000 });
       await adminPage.getByLabel("指定复核人").selectOption(plan.subject);

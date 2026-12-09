@@ -9,7 +9,8 @@ import { listRetainedFunds, type RetainedFundsQuery } from '../../../packages/db
 import { requirePrincipal, requirePropertyAccess } from './auth.ts';
 import { ErrorResponse, Id } from './schemas.ts';
 import { paymentRefundContextSchemas } from './payment-reconciliation.ts';
-import { registerAllocationReleaseImpact } from "./allocation-release-impact.ts";
+import { originalReleaseReceiptSchema, originalReleaseReceipts } from "./original-allocation-release-receipt.ts";
+import { postedReleaseSchema, registerAllocationReleaseImpact } from "./allocation-release-impact.ts";
 import { registerAllocationReviewRequests } from "./allocation-review-request.ts";
 import { registerReconciliationAction } from "./reversed-allocation-action.ts";
 import { registerReversedAllocationCase } from './reversed-allocation-case.ts';
@@ -25,7 +26,7 @@ const allocationItem=Type.Object({id:Id,kind:Type.Union([Type.Literal('COLLECTIO
 const retainedItem=Type.Object({id:Id,propertyId:Id,sourceOrderId:Id,sourceFactId:Id,billId:Id,ownerName:Type.String(),ownerContact:Type.String(),confirmationNote:Type.String(),
   amountMinor:int,usedMinor:int,refundedMinor:int,releasedMinor:int,remainingMinor:int,createdAt:Type.String()});
 export function registerPaymentAllocation(app:FastifyInstance,db:Kysely<Database>,socketPath?:string){
-  registerAllocationReleaseImpact(app,db);
+  registerAllocationReleaseImpact(app,db,socketPath);
   registerAllocationReviewRequests(app,db);
   registerReversedAllocationCase(app, db);
   registerReconciliationAction(app, db, socketPath);
@@ -38,7 +39,8 @@ export function registerPaymentAllocation(app:FastifyInstance,db:Kysely<Database
         200: Type.Object({ items: Type.Array(Type.Object({
           billId: Id, reference: Type.String(), amountMinor: int, allocationId: Id,
           originalFactId: Id, reversalFactId: Id
-        })), receipts: Type.Array(Type.Object({operation:Id, fact:Id, reference:Type.String(), amountMinor:int, singleAdmin:Type.Boolean(), username:Type.String()})) }),
+        })), originalReleaseReceipts: Type.Array(originalReleaseReceiptSchema), standaloneReleaseReceipts: Type.Array(postedReleaseSchema),
+          receipts: Type.Array(Type.Object({operation:Id, fact:Id, reference:Type.String(), amountMinor:int, singleAdmin:Type.Boolean(), username:Type.String()})) }),
         401: ErrorResponse, 403: ErrorResponse, 404: ErrorResponse
       }
     }
@@ -87,7 +89,12 @@ export function registerPaymentAllocation(app:FastifyInstance,db:Kysely<Database
         WHERE (${admin} OR b.id=ANY(${assigned}::text[])) AND f.order_id=${orderId} AND EXISTS(SELECT FROM audit_entries e WHERE e.command_id=c.id
           AND e.action='SINGLE_BILL_REPAIR' AND e.decision='ALLOWED' AND e.subject_id=c.subject_id)
         ORDER BY r.committed_at DESC`.execute(trx);
-      return { items: result.rows, receipts: receipts.rows };
+      const canReadReleases = admin && principal.propertyCommandGrants.get(propertyId)?.has("RECORD_COLLECTION");
+      const originalReleases = canReadReleases ? await originalReleaseReceipts(trx, propertyId, orderId) : [];
+      const postings = canReadReleases ? (await sql<{receipt: unknown}>`SELECT receipt FROM standalone_allocation_release_postings
+        WHERE property_id=${propertyId} AND order_id=${orderId} ORDER BY receipt->>'committedAt' DESC,receipt_id`.execute(trx)).rows : [];
+      return { items: result.rows, receipts: receipts.rows, originalReleaseReceipts: originalReleases,
+        standaloneReleaseReceipts: postings.map(p => p.receipt) };
     });
   });
   app.get('/api/v2/external-payments',{schema:{tags:['queries'],querystring:Type.Object({propertyId:Id,kind:Type.Union([Type.Literal('COLLECTION'),Type.Literal('REFUND')]),

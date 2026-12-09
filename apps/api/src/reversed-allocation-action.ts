@@ -25,7 +25,7 @@ const resultSchema = Type.Object({
   fact: Type.Optional(Id),
   ticket: Type.Optional(ticket),
 });
-async function forward(path: string, payload: unknown): Promise<{ code: number; result: Record<string, unknown> }> {
+export async function forwardReconciliation(path: string, endpoint: "/action" | "/release-allocation", payload: unknown): Promise<Record<string, unknown>> {
   // Verify the local endpoint before forwarding a live session cookie.
   try {
     const [directory, socket] = await Promise.all([lstat(dirname(path)), lstat(path)]);
@@ -46,7 +46,7 @@ async function forward(path: string, payload: unknown): Promise<{ code: number; 
     const unavailable = () =>
       reject(new DomainError("INTERNAL_ERROR", "维护执行服务未就绪或回执未返回，请重新读取原单", 503));
     const request = localRequest(
-      { socketPath: path, method: "POST", path: "/action", headers: { "content-type": "application/json" } },
+      { socketPath: path, method: "POST", path: endpoint, headers: { "content-type": "application/json" } },
       (response) => {
         let body = "";
         response.setEncoding("utf8");
@@ -57,7 +57,14 @@ async function forward(path: string, payload: unknown): Promise<{ code: number; 
         });
         response.on("end", () => {
           try {
-            resolve({ code: response.statusCode ?? 503, result: JSON.parse(body) });
+            const result = JSON.parse(body);
+            const code = response.statusCode ?? 503;
+            if (code === 200) resolve(result);
+            else reject(new DomainError(
+              code === 403 ? "INSUFFICIENT_ACCESS" : code === 409 ? "AGGREGATE_VERSION_CONFLICT" : "INTERNAL_ERROR",
+              typeof result.message === "string" ? result.message : "维护服务暂不可用",
+              [403, 409, 503].includes(code) ? code : 503,
+            ));
           } catch {
             unavailable();
           }
@@ -134,20 +141,13 @@ export function registerReconciliationAction(
       if (!eligibility.authorised || (!singleAdmin && eligibility.prior))
         throw new DomainError("INSUFFICIENT_ACCESS", "当前账号缺少本物业收款权限或不符合本笔复核条件", 403);
       reply.header("Cache-Control", "no-store");
-      const { code, result } = await forward(socketPath, {
+      return forwardReconciliation(socketPath, "/action", {
         target: { order: orderId, bill: billId, property: propertyId, subject: principal.subjectId },
         mode,
         ticket,
         sessionId: principal.credentialId,
         secret: request.cookies[sessionCookieName],
       });
-      if (code !== 200)
-        throw new DomainError(
-          code === 403 ? "INSUFFICIENT_ACCESS" : code === 409 ? "AGGREGATE_VERSION_CONFLICT" : "INTERNAL_ERROR",
-          typeof result.message === "string" ? result.message : "维护服务暂不可用",
-          [403, 409, 503].includes(code) ? code : 503,
-        );
-      return result;
     },
   );
 }
