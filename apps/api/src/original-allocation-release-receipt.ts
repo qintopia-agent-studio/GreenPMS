@@ -1,13 +1,7 @@
-import { Type, type Static } from "@sinclair/typebox";
+import type { Static } from "@sinclair/typebox";
 import type { Database } from "@qintopia/db";
 import { sql, type Kysely } from "kysely";
-import { Id } from "./schemas.ts";
-
-export const originalReleaseReceiptSchema = Type.Object({
-  receiptId: Id, eventId: Id, allocationId: Id, originalFactId: Id, reversalFactId: Id,
-  reference: Type.String(), amountMinor: Type.Integer({minimum: 1}),
-  actorId: Id, actor: Type.String(), committedAt: Type.String({format: "date-time"}),
-});
+import { originalReleaseReceiptSchema } from "./schemas.ts";
 
 type OriginalReleaseReceipt = Static<typeof originalReleaseReceiptSchema>;
 

@@ -2,6 +2,7 @@ import { MembershipCatalogInputSchema, MembershipCatalogEffectSchema, Membership
 import { Type, type TObject, type TProperties } from "@sinclair/typebox";
 import {
   backfillCollectionMethods,
+  allocationReleaseCapability,
   bookingChannelCodes,
   commandCapabilities,
   commandTypes,
@@ -108,6 +109,7 @@ export const HistoricalRecoverableCommandTypeSchema = Type.Union(
   historicalRecoverableCommandTypes.map((commandType) => Type.Literal(commandType))
 );
 const ReceiptCommandTypeSchema = Type.Union([
+  Type.Literal(allocationReleaseCapability),
   ...historicalRecoverableCommandTypes.map((commandType) => Type.Literal(commandType)),
   ...historicalRecoverableCommandTypes.filter((commandType) => commandType !== "CREATE_QUOTE")
     .map((commandType) => Type.Literal(`PREVIEW:${commandType}`))
@@ -2241,7 +2243,18 @@ const MembershipVoidReconvertedResultSchema = strictObject({
   effectHash: Type.String({ minLength: 64, maxLength: 64, pattern: "^[a-f0-9]{64}$" })
 });
 
+export const originalReleaseReceiptSchema = Type.Object({
+  receiptId: Id, eventId: Id, allocationId: Id, originalFactId: Id, reversalFactId: Id,
+  reference: Type.String(), amountMinor: Type.Integer({minimum: 1}),
+  actorId: Id, actor: Type.String(), committedAt: Type.String({format: "date-time"}),
+});
+
+export const postedReleaseSchema = Type.Object({...originalReleaseReceiptSchema.properties,
+  authorizationId: Id, beforeRemainingMinor: NonNegativeAmount, remainingMinor: NonNegativeAmount,
+  credentialType: Type.Optional(Type.Literal("TOKEN")), tokenId: Type.Optional(Id)}, {additionalProperties: false});
+
 export const ExecutedCommandResultSchema = Type.Union([
+  postedReleaseSchema,
   strictObject({ ...WecomRefundReconciliationEffectSchema.properties, sourceFactId: Id,
     refundFactIds: Type.Array(Id, { minItems: 1, maxItems: 50 }), effectHash: Type.String({ pattern: "^[a-f0-9]{64}$" }) }),
   RoomCatalogResultSchema,

@@ -25,7 +25,7 @@ const resultSchema = Type.Object({
   fact: Type.Optional(Id),
   ticket: Type.Optional(ticket),
 });
-export async function forwardReconciliation(path: string, endpoint: "/action" | "/release-allocation", payload: unknown): Promise<Record<string, unknown>> {
+export async function forwardReconciliation(path: string, endpoint: "/action" | "/release-allocation" | "/release-token-allocation", payload: unknown): Promise<Record<string, unknown>> {
   // Verify the local endpoint before forwarding a live session cookie.
   try {
     const [directory, socket] = await Promise.all([lstat(dirname(path)), lstat(path)]);

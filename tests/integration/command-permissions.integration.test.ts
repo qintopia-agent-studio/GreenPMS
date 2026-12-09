@@ -333,7 +333,7 @@ describe("exact command permissions on PostgreSQL", () => {
 
   it("covers every catalog command in the operator/admin authorization stage matrix", async () => {
     expect(commandTypes).toHaveLength(47);
-    expect(commandCatalogTypes).toHaveLength(51);
+    expect(commandCatalogTypes).toHaveLength(52);
     expect(ordinaryCommands).toContain("MANAGE_ORDER_OCCUPANTS");
     expect(administratorCommands).toContain("MANAGE_ORDER_OCCUPANTS");
     await grant(demo.operatorSubjectId, historicalReadCommands);

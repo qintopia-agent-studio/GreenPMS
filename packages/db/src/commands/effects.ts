@@ -3071,6 +3071,24 @@ async function buildRawCommandEffect(db: DbExecutor, commandType: CommandType, r
     assertOperatorFundsAllowedForOrder(context);
     await assertLodgingFundsOpenForOrder(db, orderId);
     const amountMinor = requireInteger(input, "amountMinor", { min: 1 });
+    // Rebuild this dedicated match's bounds during locked confirmation as well
+    // as preview. Ordinary collection commands keep their existing semantics.
+    if (input.lodgingPaymentMatchId !== undefined) {
+      const matchId = requireString(input, "lodgingPaymentMatchId");
+      const plan = (await sql`SELECT FROM lodging_payment_match_requests req
+        JOIN external_payment_bills bill ON bill.id=req.bill_id AND bill.property_id=req.property_id
+        WHERE req.id=${matchId}::uuid AND req.property_id=${propertyId} AND req.target_order_id=${orderId}
+          AND req.amount_minor=${amountMinor} AND bill.id=${requireString(input,"externalPaymentBillId")}
+          AND bill.reference=${requireString(input,"transactionReference")}
+          AND (SELECT sum(a.amount_minor) FROM lodging_payment_match_shares s
+              JOIN external_payment_allocations a ON a.id=s.allocation_id AND a.bill_id=req.bill_id
+              JOIN standalone_allocation_release_postings p ON p.allocation_id=a.id AND p.property_id=req.property_id
+              WHERE s.request_id=req.id)=req.amount_minor`.execute(db)).rows[0];
+      const outstanding = (await orderAmountSummary(db,context)).collectionDifference.minorUnits;
+      if (!plan || outstanding<amountMinor) throw new DomainError("AGGREGATE_VERSION_CONFLICT","目标欠款或已释放份额已变化",409);
+      baseBasis.lodgingPaymentMatchId = matchId;
+      baseBasis.outstandingMinor = outstanding;
+    }
     const method = requireCollectionMethod(input);
     const { transactionReference, note } = fundsTransactionAndNote(input, method, false);
     if (!["RESERVED", "CHECKED_IN", "CHECKED_OUT"].includes(context.order.status)) throw new DomainError("INVALID_ORDER_STATE", "Cannot record a collection for this order", 409);

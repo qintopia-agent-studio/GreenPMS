@@ -10,14 +10,15 @@ import { staffSessionContext } from "./account-management.ts";
 import { requirePrincipal, sessionCookieName } from "./auth.ts";
 import { reconciliationSocket } from "../../../packages/db/src/maintenance/reconciliation-web.ts";
 import { forwardReconciliation } from "./reversed-allocation-action.ts";
-import { ErrorResponse, Id } from "./schemas.ts";
-import { originalReleaseReceiptSchema, originalReleaseReceipts } from "./original-allocation-release-receipt.ts";
+import { ErrorResponse, Id, originalReleaseReceiptSchema, postedReleaseSchema } from "./schemas.ts";
+import { originalReleaseReceipts } from "./original-allocation-release-receipt.ts";
+import { releaseTokenContext, postTokenRelease } from "./lodging-release-token.ts";
 
 const money = Type.Integer({ minimum: 0, maximum: 2147483647 });
 
 interface Target { orderId: string; billId: string; allocationId: string }
 
-async function readImpact(trx: Kysely<Database>, propertyId: string, {orderId, billId, allocationId}: Target) {
+export async function readImpact(trx: Kysely<Database>, propertyId: string, {orderId, billId, allocationId}: Target) {
   const bills = await listPaymentAllocations(trx, propertyId, { kind: "COLLECTION", status: "ALL", billId });
   const bill = bills.items[0];
   const part = bill?.allocations.find(a => a.id === allocationId && a.orderId === orderId);
@@ -105,9 +106,6 @@ const releaseRequestBody = Type.Object({
 }, { additionalProperties: false });
 const noQuery = Type.Object({}, { additionalProperties: false });
 const failures = {401: ErrorResponse, 403: ErrorResponse, 404: ErrorResponse, 409: ErrorResponse};
-export const postedReleaseSchema = Type.Object({...originalReleaseReceiptSchema.properties,
-  authorizationId: Id, beforeRemainingMinor: money, remainingMinor: money}, {additionalProperties: false});
-
 // Check the pristine intent before Fastify coerces booleans or removes fields.
 async function validateConfirmation(request: FastifyRequest) {
   if (!Value.Check(noQuery, request.query) || !Value.Check(releaseRequestBody, request.body)) {
@@ -123,6 +121,10 @@ export function registerAllocationReleaseImpact(app: FastifyInstance, db: Kysely
     const principal = await requirePrincipal(db, request);
     const {propertyId} = request.query as {propertyId: string};
     reply.header("Cache-Control", "no-store");
+    if (principal.credentialType === "TOKEN") {
+      await releaseTokenContext(db,request,principal,propertyId);
+      return db.transaction().setIsolationLevel("repeatable read").execute(trx => readImpact(trx,propertyId,request.params as Target));
+    }
     return db.transaction().setIsolationLevel("repeatable read").execute(async trx => {
       await sql`SET TRANSACTION READ ONLY`.execute(trx);
       const actor = await staffSessionContext(trx, principal, propertyId);
@@ -199,6 +201,11 @@ export function registerAllocationReleaseImpact(app: FastifyInstance, db: Kysely
     const {propertyId, impact} = request.body as {propertyId: string; impact: Impact};
     const {orderId, billId, allocationId} = request.params as Target;
     reply.header("Cache-Control", "no-store");
+    if (principal.credentialType === "TOKEN") {
+      const ctx = await releaseTokenContext(db,request,principal,propertyId);
+      const receipt = await postTokenRelease(socketPath,ctx,{orderId,billId,allocationId},impact);
+      return {status:"RELEASED", receipt};
+    }
     const actor = await staffSessionContext(db, principal, propertyId);
     const commands = principal.propertyCommandGrants.get(propertyId);
     if (actor.profile !== "ADMIN" || !commands?.has("RECORD_COLLECTION") || !commands.has("REVERSE_FACT"))
