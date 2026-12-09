@@ -122,10 +122,10 @@ export const assistantKnowledgeTopics: readonly AssistantKnowledgeTopic[] = [
   {
     id: "payment-allocation", title: "一笔钱覆盖两个或多个预订", commands: ["RECORD_COLLECTION"],
     sources: ["docs/implementation/spec-reversed-allocation-reconciliation.md", "docs/implementation/spec-historical-payment-reconciliation.md", "docs/implementation/spec-payment-allocation-retained-funds.md", "apps/web/src/components/OrderFundsFormDialog.tsx", "apps/web/src/components/ExternalPaymentPicker.tsx"],
-    content: `同店企微直订可分笔，会员订单收款仍整笔独占。来源、分配启用后核对到账份额及余额，逐单预览确认。否则整笔匹配。
-本物业可写管理员在原单“核对已冲销的企微收款占用”查看释放影响。有本店收款权限，历史单也可单人纠错，包括自己经手的登记或冲销。核对全部旧登记及等额冲销。申请去向限原流水余额。申请编号关联原登记、冲销回执，资金尚未释放。原冲销时已释放可查原回执。确认核销回原单后查回执及欠款，勿重复收款。
+    content: `同店企微直订开启来源及分配后逐单预览确认。会员订单收款仍整笔独占。
+本物业可写管理员须有收款权限。历史单含本人登记、冲销，均可单人纠错。原单“核对已冲销的企微收款占用”查看释放影响。申请编号关联原登记、冲销回执，资金尚未释放。有本笔处置授权，点“确认只释放本笔”退回原流水余额。查经办账号及新回执，重试返回原回执。原冲销时已释放可查原回执。核对全部旧登记及等额冲销，确认核销回原单后查回执及欠款，勿重复收款。
 保留各单真实合同金额，按真实份额分配。款记在另一单不能调0或改免费/权益绕过。历史归属及已退房零价错误交管理员核对，助手不承诺已修复。
-A订单分400元，B订单选择同一流水分600元，三个或更多订单同理。现金、银行款凭据登记。同名同额须核对归属。`
+A订单分400元，B订单选择同一流水分600元，三个或更多订单同理。现金、银行凭据登记，同名须核实。`
   },
   {
     id: "refund-reconciliation", title: "收退款补记", commands: [],
@@ -163,7 +163,7 @@ C以后取消，不会自动恢复B已用的400元；应在C按符合条件的�
   {
     id: "reverse-facts", title: "资金更正与撤销分配", commands: ["REVERSE_FACT"],
     sources: ["docs/implementation/spec-payment-allocation-retained-funds.md", "apps/web/src/pages/OrderDetailPage.tsx"],
-    content: `误记资金（含撤销入住单）通过订单资金记录的正式冲销/更正入口，选择原事实并说明原因，保留原记录和更正历史。普通冲销不会自动释放企微流水占用；若确需重新分配，核对“同时撤销流水归属以便重新分配”及服务端预览。
+    content: `误记资金（含撤销入住单）在订单资金记录选冲销/更正，选原事实、写原因，保留历史。普通冲销不会自动释放企微流水占用；若确需重新分配，核对“同时撤销流水归属以便重新分配”及服务端预览。
 已有退款、留存、转会员或待核对退款占用等依赖时，收款分配不能直接撤销。撤销归属不改变实际收退款；撤销退款归属也不会恢复原收款可用额度。不要建议先删除历史再重录。`
   },
   {

@@ -112,7 +112,8 @@ export const currentMigrationNames = [
   "085_wechat_member_sms_binding.sql",
   "086_wechat_member_bookings.sql",
   "087_reconciliation_service.sql",
-  "088_historical_admin_reconciliation.sql"
+  "088_historical_admin_reconciliation.sql",
+  "089_standalone_allocation_release.sql"
 ] as const;
 
 export function databaseUrl(): string {

@@ -3,16 +3,21 @@ import type { Database } from "./schema.ts";
 
 // Fingerprints are frozen only after exercising the migrations in an isolated
 // PostgreSQL fixture. The pre-reconciliation schema remains separately known.
-const expectedFingerprints = [
+const earlierFingerprints = [
   "d4d635134e75e362781d89d24f8f38bce28adc64dc6fcc52bd447ce313da75cc",
   // 081, isolated PostgreSQL 18, complete group proof and retained freeze.
-  "4ea8ad3ef22718c032a46a52d35d54f7d66c61332b7b2290a6ddcaf3f34a0943"
+  "4ea8ad3ef22718c032a46a52d35d54f7d66c61332b7b2290a6ddcaf3f34a0943",
+];
+const postingFingerprints = [
+  // 089 on PostgreSQL 16 and 18. Both include the protected posting table.
+  "7536d3cef7a65b377441413790fb4f3b6e266a09e0d55deae3ccb4d0e245e2b6",
+  "84b0559ca17a199641b08facb6d703a6467d5306b5de698703c81025d48a84e0"
 ];
 export async function paymentAllocationSchemaFingerprint(db: Kysely<Database>): Promise<string> {
   const row = (await sql<{ hash: string }>`WITH tables AS (
     SELECT c.oid,c.relname,c.relowner,c.relrowsecurity,c.relforcerowsecurity FROM pg_class c
     JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='public'
-      AND c.relname IN ('external_payment_allocations','external_payment_allocation_releases','retained_funds','retained_fund_entries','wecom_refund_reconciliations') AND c.relkind='r'
+      AND c.relname IN ('external_payment_allocations','external_payment_allocation_releases','retained_funds','retained_fund_entries','wecom_refund_reconciliations','standalone_allocation_release_postings') AND c.relkind='r'
   ), items AS (
     SELECT 'table:'||relname AS key,jsonb_build_array(relrowsecurity,relforcerowsecurity,relowner=(SELECT datdba FROM pg_database WHERE datname=current_database()))::text AS value FROM tables
     UNION ALL SELECT 'column:'||t.relname||':'||a.attname,jsonb_build_array(format_type(a.atttypid,a.atttypmod),a.attnotnull,pg_get_expr(d.adbin,d.adrelid))::text
@@ -35,7 +40,10 @@ export async function paymentAllocationSchemaFingerprint(db: Kysely<Database>): 
   return row?.hash ?? "";
 }
 export async function paymentAllocationReady(db: Kysely<Database>): Promise<boolean> {
-  if (!expectedFingerprints.includes(await paymentAllocationSchemaFingerprint(db))) return false;
+  const installed = await db.selectFrom("schema_migrations").select("name")
+    .where("name","=","089_standalone_allocation_release.sql").executeTakeFirst();
+  const expected = installed ? postingFingerprints : earlierFingerprints;
+  if (!expected.includes(await paymentAllocationSchemaFingerprint(db))) return false;
   const row = (await sql<{ ready: boolean }>`SELECT
     NOT EXISTS(SELECT 1 FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
       CROSS JOIN (VALUES ('SELECT'),('INSERT'),('UPDATE'),('DELETE'),('TRUNCATE'),('TRIGGER'),('REFERENCES')) privilege(name)
@@ -44,6 +52,11 @@ export async function paymentAllocationReady(db: Kysely<Database>): Promise<bool
         IS DISTINCT FROM (privilege.name IN ('SELECT','INSERT'))
         OR has_table_privilege('public',c.oid,privilege.name)
         OR has_table_privilege('qintopia_payment_worker',c.oid,privilege.name)))
+    AND NOT EXISTS(SELECT FROM pg_class c WHERE c.oid=to_regclass('public.standalone_allocation_release_postings')
+      AND (NOT has_table_privilege('qintopia_runtime',c.oid,'SELECT')
+        OR has_any_column_privilege('qintopia_runtime',c.oid,'INSERT,UPDATE,REFERENCES')
+        OR has_table_privilege('qintopia_runtime',c.oid,'DELETE,TRUNCATE,TRIGGER')
+        OR has_table_privilege('public',c.oid,'SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER')))
     AND NOT EXISTS(SELECT 1 FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace WHERE n.nspname='public'
       AND p.proname IN ('qintopia_allocation_immutable','qintopia_allocation_lock','qintopia_allocation_fact_guard','qintopia_assert_allocation_graph',
         'qintopia_mirror_external_payment_allocation','qintopia_retained_source_guard','qintopia_allocation_unassigned_refund_guard','qintopia_allocation_membership_guard',

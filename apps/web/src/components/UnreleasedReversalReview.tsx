@@ -10,13 +10,40 @@ function OriginalRelease({receipt}: {receipt: Result["originalReleaseReceipts"][
     经办账号 {receipt.actor}，原回执 {receipt.receiptId}。</p>;
 }
 
-function ReleaseImpact({propertyId, orderId, item}: {
+function PostedRelease({receipt}: {receipt: Result["standaloneReleaseReceipts"][number]}) {
+  return <p role="status">已释放 {formatMinor(receipt.amountMinor, "CNY")} 至流水 {receipt.reference}，
+    可分配余额由 {formatMinor(receipt.beforeRemainingMinor, "CNY")} 变为 {formatMinor(receipt.remainingMinor, "CNY")}。
+    经办账号 {receipt.actor}，释放回执 {receipt.receiptId}。</p>;
+}
+
+function ReleaseImpact({propertyId, orderId, item, blocked, refresh}: {
   propertyId: string; orderId: string; item: Result["items"][number];
+  blocked: boolean; refresh: () => void;
 }) {
   const [impact, setImpact] = useState<Awaited<ReturnType<typeof api.allocationReleaseImpact>>>();
   const [error, setError] = useState<unknown>();
   const [loading, setLoading] = useState(false);
   const [record, setRecord] = useState<Awaited<ReturnType<typeof api.requestAllocationRelease>>>();
+  const [receipt, setReceipt] = useState<Result["standaloneReleaseReceipts"][number]>();
+  const posting = useRef(false);
+  async function release() {
+    if (!impact || loading || blocked || posting.current) return;
+    posting.current = true;
+    setLoading(true);
+    setError(undefined);
+    try {
+      const result = await api.releaseAllocation(propertyId, orderId, item.billId, impact);
+      setReceipt(result.receipt);
+      refresh();
+    } catch (e) {
+      setError(e);
+      // A lost reply can follow a successful commit. Read the durable receipt.
+      if (!(e instanceof ApiError) || e.status >= 500) refresh();
+    } finally {
+      setLoading(false);
+      posting.current = false;
+    }
+  }
   async function confirmRequest() {
     if (!impact || loading) return;
     setLoading(true);
@@ -46,13 +73,17 @@ function ReleaseImpact({propertyId, orderId, item}: {
     <button type="button" className="button button-secondary" disabled={loading} onClick={() => void readImpact()}>
       查看释放影响
     </button>
-    {error ? <InlineError title="未能核对分配" error={error} /> : null}
+    {error ? <InlineError title={error instanceof ApiError && error.status === 403
+      ? "本笔分配的办理权限未通过核验" : "未能完成本笔分配操作"} error={error} /> : null}
     {impact && <p role="status">当前可分配 {formatMinor(impact.currentRemainingMinor, "CNY")}，
       若仅释放本笔，预计可分配 {formatMinor(impact.projectedRemainingMinor, "CNY")}。</p>}
-    {impact && !record && <button type="button" className="button button-secondary" disabled={loading}
+    {impact && !receipt && !record && <button type="button" className="button button-secondary" disabled={loading || blocked}
       onClick={() => void confirmRequest()}>确认提交本笔释放申请</button>}
     {record?.status === "RELEASED_AT_REVERSAL" && <OriginalRelease receipt={record.receipt} />}
     {record?.status === "REQUEST_RECORDED" && <p role="status">本次申请已记录，申请未变更余额。经办账号 {record.actor}，申请编号 {record.requestId}。</p>}
+    {impact && !receipt && record?.status !== "RELEASED_AT_REVERSAL" && <button type="button"
+      className="button button-primary" disabled={loading || blocked} onClick={() => void release()}>确认只释放本笔</button>}
+    {receipt && <PostedRelease receipt={receipt} />}
   </>;
 }
 
@@ -244,6 +275,7 @@ export function UnreleasedReversalReview({
       ) : (
         <>
           {result.originalReleaseReceipts?.map(receipt => <OriginalRelease key={receipt.eventId} receipt={receipt} />)}
+          {result.standaloneReleaseReceipts?.map(receipt => <PostedRelease key={receipt.eventId} receipt={receipt} />)}
           {result.receipts.map((r) => (
             <p role="status" key={r.operation}>
               已核销 {formatMinor(r.amountMinor, "CNY")} 至原单，流水 {r.reference}，回执 {r.operation}。{r.singleAdmin && `管理员单人办理（${r.username}）。`}
@@ -272,7 +304,8 @@ export function UnreleasedReversalReview({
                         <td>{formatMinor(i.amountMinor, "CNY")}</td>
                         <td>{i.originalFactId}</td>
                         <td>{i.reversalFactId}</td>
-                        {admin && <td><ReleaseImpact propertyId={propertyId} orderId={orderId} item={i} /></td>}
+                        {admin && <td><ReleaseImpact propertyId={propertyId} orderId={orderId} item={i} blocked={busy || blocked}
+                          refresh={() => { setRevision(n => n + 1); setPreview(undefined); onCommitted(); }} /></td>}
                       </tr>
                     ))}
                   </tbody>

@@ -78,6 +78,7 @@ export async function resetDatabaseInPlace(databaseUrl: string): Promise<Kysely<
   const client = new pg.Client({ connectionString: databaseUrl });
   await client.connect();
   try {
+    await client.query("DROP SCHEMA IF EXISTS pms_release_permissions CASCADE");
     await client.query("DROP SCHEMA public CASCADE");
     await client.query("CREATE SCHEMA public");
   } finally {

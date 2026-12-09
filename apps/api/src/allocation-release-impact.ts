@@ -3,11 +3,13 @@ import { stableHash } from "@qintopia/domain";
 import type { Database } from "@qintopia/db";
 import { Type } from "@sinclair/typebox";
 import { Value } from "@sinclair/typebox/value";
-import type { FastifyInstance } from "fastify";
+import type { FastifyInstance, FastifyRequest } from "fastify";
 import { sql, type Kysely } from "kysely";
-import { listPaymentAllocations } from "../../../packages/db/src/payment-allocation.ts";
+import { listPaymentAllocations, requirePaymentAllocationEnabled } from "../../../packages/db/src/payment-allocation.ts";
 import { staffSessionContext } from "./account-management.ts";
-import { requirePrincipal } from "./auth.ts";
+import { requirePrincipal, sessionCookieName } from "./auth.ts";
+import { reconciliationSocket } from "../../../packages/db/src/maintenance/reconciliation-web.ts";
+import { forwardReconciliation } from "./reversed-allocation-action.ts";
 import { ErrorResponse, Id } from "./schemas.ts";
 import { originalReleaseReceiptSchema, originalReleaseReceipts } from "./original-allocation-release-receipt.ts";
 
@@ -103,8 +105,17 @@ const releaseRequestBody = Type.Object({
 }, { additionalProperties: false });
 const noQuery = Type.Object({}, { additionalProperties: false });
 const failures = {401: ErrorResponse, 403: ErrorResponse, 404: ErrorResponse, 409: ErrorResponse};
+export const postedReleaseSchema = Type.Object({...originalReleaseReceiptSchema.properties,
+  beforeRemainingMinor: money, remainingMinor: money}, {additionalProperties: false});
 
-export function registerAllocationReleaseImpact(app: FastifyInstance, db: Kysely<Database>) {
+// Check the pristine intent before Fastify coerces booleans or removes fields.
+async function validateConfirmation(request: FastifyRequest) {
+  if (!Value.Check(noQuery, request.query) || !Value.Check(releaseRequestBody, request.body)) {
+    throw new DomainError("VALIDATION_ERROR", "请确认原流水的这一份占用。仅接受物业、确认标记和原始预览。", 400);
+  }
+}
+
+export function registerAllocationReleaseImpact(app: FastifyInstance, db: Kysely<Database>, socketPath = reconciliationSocket) {
   app.get(path + "/impact", {
     schema: {tags: ["queries"], params, querystring: Type.Object({propertyId: Id}, {additionalProperties: false}),
       response: {200: impactSchema, ...failures}},
@@ -123,13 +134,7 @@ export function registerAllocationReleaseImpact(app: FastifyInstance, db: Kysely
   });
 
   app.post(path + "/release-requests", {
-    // Fastify's default validator can strip extra fields or coerce confirmation.
-    // Check the submitted intent before any normalization or audit write.
-    preValidation: async (request) => {
-      if (!Value.Check(noQuery, request.query) || !Value.Check(releaseRequestBody, request.body)) {
-        throw new DomainError("VALIDATION_ERROR", "请确认原流水的这一份占用。释放申请只接受物业、确认标记和原始预览。", 400);
-      }
-    },
+    preValidation: validateConfirmation,
     schema: {tags: ["payments"], params, querystring: noQuery, body: releaseRequestBody,
       response: {200: Type.Union([
         Type.Object({requestId: Id, actor: Type.String(), status: Type.Literal("REQUEST_RECORDED")}),
@@ -182,5 +187,26 @@ export function registerAllocationReleaseImpact(app: FastifyInstance, db: Kysely
       if (!written.rows.length) throw new DomainError("INSUFFICIENT_ACCESS", "当前会话或物业权限已变化", 403);
       return result;
     });
+  });
+
+  app.post(path + "/releases", {
+    preValidation: validateConfirmation,
+    schema: {tags: ["payments"], params, querystring: noQuery, body: releaseRequestBody,
+      response: {200: Type.Object({status: Type.Literal("RELEASED"), receipt: postedReleaseSchema}),
+        400: ErrorResponse, ...failures, 503: ErrorResponse}},
+  }, async (request, reply) => {
+    const principal = await requirePrincipal(db, request);
+    const {propertyId, impact} = request.body as {propertyId: string; impact: Impact};
+    const {orderId, billId, allocationId} = request.params as Target;
+    reply.header("Cache-Control", "no-store");
+    const actor = await staffSessionContext(db, principal, propertyId);
+    if (actor.profile !== "ADMIN" || !principal.propertyCommandGrants.get(propertyId)?.has("RECORD_COLLECTION"))
+      throw new DomainError("INSUFFICIENT_ACCESS", "仅本物业有收款权限的管理员可确认释放", 403);
+    requirePaymentAllocationEnabled();
+    const receipt = await forwardReconciliation(socketPath, "/release-allocation", {
+      target: {property: propertyId, order: orderId, bill: billId, allocation: allocationId, subject: actor.id},
+      sessionId: principal.credentialId, secret: request.cookies[sessionCookieName], impact,
+    });
+    return {status: "RELEASED", receipt};
   });
 }
