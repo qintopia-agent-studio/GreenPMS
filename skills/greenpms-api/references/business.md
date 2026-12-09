@@ -46,6 +46,7 @@
 | 纠正权益余额 | `CORRECT_MEMBER_ENTITLEMENT_BALANCE`；核对当前余额、授权的目标余额及追加台账；旧 expectedAvailableBalance 失效须重新核实 |
 | 住宿款转会员 | `CONVERT_STAY_COLLECTIONS_TO_MEMBERSHIP`；先核住宿订单、会员、收款来源、会员产品与补款；回读住宿资金、会员资金、已消费和剩余权益，不重复算钱 |
 | 住宿收款/退款登记 | `RECORD_COLLECTION` / `RECORD_REFUND`；核对金额、成功外部流水和对应订单份额；回读资金事实及剩余可分配/可退金额。成组补齐按当前 schema，不另补重复收款 |
+| 已冲销房费仍被占用，匹配到指定住宿订单 | 使用 `match-lodging 流水号 元金额 目标订单号`。管理员写 Token 明确获准释放、收款及冲销后，可预览、按原份额逐笔释放、匹配并取回两类回执和两个余额。 |
 | 冲正 | `REVERSE_FACT`；确认具体错误事实，核对追加冲正及保留原记录，不将冲正解释为外部退款 |
 | 留存/使用/释放/退留存款 | `RETAIN_ORDER_FUNDS`、`APPLY_RETAINED_FUNDS`、`RELEASE_RETAINED_FUNDS`、`REFUND_RETAINED_FUNDS`；确认款项归属和用途授权，核对留存、使用、释放、退款及剩余额度；内部划转不新增现金 |
 

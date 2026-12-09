@@ -21,7 +21,7 @@ import urllib.parse
 import urllib.request
 import uuid
 
-VERSION = "1.0.1"
+VERSION = "1.1.0"
 MAX_RESPONSE = 16 * 1024 * 1024
 SECRET_KEYS = {"authorization", "token", "tokensecret", "apitoken", "apikey", "password",
                "currentpassword", "newpassword", "privatekey", "clientsecret", "accesstoken"}
@@ -606,11 +606,66 @@ def compact_schema(document, command):
     return output
 
 
+def match_lodging(client, args):
+    if not re.fullmatch(r"[0-9]{1,8}(\.[0-9]{1,2})?", args.amount):
+        fail("INVALID_AMOUNT", "Enter a positive CNY amount in yuan with at most two decimal places.")
+    whole, _, fraction = args.amount.partition(".")
+    minor = int(whole) * 100 + int(fraction.ljust(2, "0"))
+    if not 0 < minor <= 2147483647:
+        fail("INVALID_AMOUNT", "Amount is outside the supported range.")
+    inputs = {"reference": args.reference, "amountMinor": minor, "targetOrderId": args.order}
+    route = "/api/v2/lodging-payment-matches/"
+    preview = client.request("POST", route + ("status" if args.status else "preview"), payload=inputs)
+    if not preview.get("ok"):
+        return preview
+    plan = preview["data"]
+    if (plan.get("propertyId") != client.property_id or any(plan.get(k) != v for k, v in inputs.items())
+            or not re.fullmatch("[0-9a-f]{64}", str(plan.get("planHash", "")))):
+        fail("PREVIEW_MISMATCH", "The property, target or bill in the response differs from the request.")
+    if args.preview_only:
+        return preview
+    posted = None
+    if not args.status and plan["status"] in ("READY", "IN_PROGRESS"):
+        posted = client.request("POST", route + "confirm",
+                                payload={**inputs, "confirmed": True, "expectedPlanHash": plan["planHash"]})
+    read = preview if args.status else client.request("POST", route + "status", payload=inputs)
+    if not read.get("ok"):
+        return {"ok": False, "confirmation": posted, "readback": read}
+    result = read["data"]
+    shares = result.get("shares") or []
+    formal = result.get("collectionReceipt") or {}
+    receipts = [s.get("receipt") or {} for s in shares]
+    verified = (result.get("status") == "COMPLETED" and result.get("propertyId") == client.property_id
+                and all(result.get(k) == v for k, v in inputs.items()) and result.get("planHash") == plan["planHash"]
+                and bool(shares) and all(type(s.get("amountMinor")) is int and s["amountMinor"] > 0 for s in shares)
+                and sum(s["amountMinor"] for s in shares) == minor
+                and all(r.get("receiptId") and r.get("actor") and r.get("reference") == args.reference
+                        and r.get("allocationId") == s["allocationId"] and r.get("amountMinor") == s["amountMinor"]
+                        and type(r.get("remainingMinor")) is int and type(r.get("beforeRemainingMinor")) is int
+                        and r["remainingMinor"] - r["beforeRemainingMinor"] == s["amountMinor"] for s, r in zip(shares, receipts))
+                and len({r["receiptId"] for r in receipts}) == len(shares)
+                and all(formal.get(k) for k in ("receiptId", "commandId", "factId"))
+                and formal.get("commandType") == "RECORD_COLLECTION" and formal.get("executionStatus") == "EXECUTED"
+                and formal.get("businessCommitted") is True and type(result.get("orderDueMinor")) is int
+                and type(result.get("availableMinor")) is int)
+    output = {"ok": verified, "businessVerified": verified, "data": result}
+    if posted and not posted.get("ok") and not verified:
+        output["confirmation"] = posted
+    return output
+
+
 def parser():
     root = argparse.ArgumentParser(description=__doc__)
     root.add_argument("--version", action="version", version=VERSION)
     commands = root.add_subparsers(dest="action", required=True)
     commands.add_parser("me", help="Read current API identity and permissions.")
+    match = commands.add_parser("match-lodging", help="Release reversed lodging allocations, match the bill and verify both balances.")
+    match.add_argument("reference", help="Complete collection reference.")
+    match.add_argument("amount", help="CNY yuan, for example 88.00.")
+    match.add_argument("order", help="Exact destination order ID.")
+    mode = match.add_mutually_exclusive_group()
+    mode.add_argument("--preview-only", action="store_true")
+    mode.add_argument("--status", action="store_true", help="Only read the existing receipts and balances.")
     query = commands.add_parser("get", help="Read a relative API path; optional fields prune response data.")
     query.add_argument("path")
     query.add_argument("--query", default="{}")
@@ -636,6 +691,8 @@ def parser():
 
 
 def run(args, client):
+    if args.action == "match-lodging":
+        return match_lodging(client, args)
     if args.action == "me":
         return client.request("GET", "/api/v1/me")
     if args.action == "get":

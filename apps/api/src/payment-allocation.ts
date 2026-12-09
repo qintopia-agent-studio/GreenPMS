@@ -7,14 +7,15 @@ import type { Database } from '@qintopia/db';
 import { listPaymentAllocations, type PaymentAllocationQuery } from '../../../packages/db/src/payment-allocation.ts';
 import { listRetainedFunds, type RetainedFundsQuery } from '../../../packages/db/src/retained-funds.ts';
 import { requirePrincipal, requirePropertyAccess } from './auth.ts';
-import { ErrorResponse, Id } from './schemas.ts';
+import { ErrorResponse, Id, originalReleaseReceiptSchema, postedReleaseSchema } from './schemas.ts';
 import { paymentRefundContextSchemas } from './payment-reconciliation.ts';
-import { originalReleaseReceiptSchema, originalReleaseReceipts } from "./original-allocation-release-receipt.ts";
-import { postedReleaseSchema, registerAllocationReleaseImpact } from "./allocation-release-impact.ts";
+import { originalReleaseReceipts } from "./original-allocation-release-receipt.ts";
+import { registerAllocationReleaseImpact } from "./allocation-release-impact.ts";
 import { registerAllocationReviewRequests } from "./allocation-review-request.ts";
 import { registerReconciliationAction } from "./reversed-allocation-action.ts";
 import { registerReversedAllocationCase } from './reversed-allocation-case.ts';
 import { staffSessionContext } from './account-management.ts';
+import { registerLodgingPaymentMatch } from "./lodging-payment-match.ts";
 const opt=(schema:ReturnType<typeof Type.String>)=>Type.Optional(schema);
 const nullableId=Type.Union([Id,Type.Null()]);
 const int=Type.Integer({minimum:0,maximum:2147483647});
@@ -26,6 +27,7 @@ const allocationItem=Type.Object({id:Id,kind:Type.Union([Type.Literal('COLLECTIO
 const retainedItem=Type.Object({id:Id,propertyId:Id,sourceOrderId:Id,sourceFactId:Id,billId:Id,ownerName:Type.String(),ownerContact:Type.String(),confirmationNote:Type.String(),
   amountMinor:int,usedMinor:int,refundedMinor:int,releasedMinor:int,remainingMinor:int,createdAt:Type.String()});
 export function registerPaymentAllocation(app:FastifyInstance,db:Kysely<Database>,socketPath?:string){
+  registerLodgingPaymentMatch(app,db,socketPath);
   registerAllocationReleaseImpact(app,db,socketPath);
   registerAllocationReviewRequests(app,db);
   registerReversedAllocationCase(app, db);

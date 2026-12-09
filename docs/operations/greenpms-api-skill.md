@@ -2,6 +2,8 @@
 
 源码位于 `skills/greenpms-api/`，任何运行时均通过同一组 API 和现有 API Key 权限办理业务。Skill 不扩大命令、物业或角色权限，不改变 PMS 服务端业务规则；门店已有职责、展示口径和业务授权要求仍有效。
 
+1.1.0 新增 `match-lodging`，可用具备相应物业权限的管理员 Token 逐笔释放已冲销房费并匹配。输入和回执见[操作说明](lodging-payment-release-and-match.md)。
+
 ## 包与执行方式
 
 部署包只有 `SKILL.md`、`scripts/greenpms.py` 和两份业务/恢复参考。执行器使用 Python 3 标准库，依赖 POSIX 文件锁与信号；不需要安装 requests。连接沿用 `GREENPMS_BASE_URL`、`GREENPMS_API_TOKEN`、`GREENPMS_PROPERTY_ID`，要求 HTTPS。每次 HTTP 请求默认有 30 秒完整响应期限，可通过 `GREENPMS_HTTP_TIMEOUT_SECONDS` 在 1–120 秒内调整。

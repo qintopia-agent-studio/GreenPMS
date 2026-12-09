@@ -2,7 +2,7 @@
 name: greenpms-api
 description: 通过 Green PMS API 办理住宿、会员、收退款登记和维修等日常业务。用于员工对话办理、查询办理结果或恢复超时操作；使用固定脚本完成预览、正式提交与业务回读。
 metadata:
-  version: "1.0.1"
+  version: "1.1.0"
   hermes:
     required_environment_variables:
       - GREENPMS_BASE_URL
@@ -15,6 +15,8 @@ metadata:
 员工说清业务需求后，连续完成 API 办理；只在对象不明、缺少业务事实或出现新的风险决定时追问。任何模型和运行时都使用同一套 API，权限由 Key 对应的身份、门店、命令上限及当前服务端规则决定。既有门店职责和业务授权要求继续适用。
 
 ## 使用固定执行器
+
+已冲销的企微房费仍占流水，需要匹配指定订单时，用获授权的本物业管理员 Token 运行 `python3 "$SKILL_DIR/scripts/greenpms.py" match-lodging '完整流水号' '金额（元）' '目标订单号'`。逐笔释放、匹配和结果回读由此命令完成。按实际回读报告订单欠款、流水可分配余额、每份释放回执及最终收款回执。相同输入接续原办理，可加 `--status` 只查进度。权限不足时说明缺少的授权。
 
 使用本 Skill 的 `scripts/greenpms.py`，不要每次重写 `python -c`、requests 或 curl 流程。先从 Skill 加载结果取得绝对 `skill_dir`，以下记为 `$SKILL_DIR`；不要假定 terminal 当前目录就是 Skill 或 Profile 目录。
 

@@ -102,7 +102,9 @@ export type ObsoleteCommandType = "BACKFILL_COMPLETED_STAY";
 export type CommandType = (typeof commandTypes)[number];
 export const futureAdministratorCommandTypes = [] as const;
 export type FutureAdministratorCommandType = (typeof futureAdministratorCommandTypes)[number];
-export const commandCapabilities = [...commandTypes, ...futureAdministratorCommandTypes] as const;
+// This capability uses the dedicated maintenance API and its per-allocation receipt.
+export const allocationReleaseCapability = "RELEASE_REVERSED_LODGING_ALLOCATION";
+export const commandCapabilities = [...commandTypes, allocationReleaseCapability, ...futureAdministratorCommandTypes] as const;
 export type CommandCapability = (typeof commandCapabilities)[number];
 export type HistoricalCommandType = CommandType | DeferredCommandType | ObsoleteCommandType;
 
@@ -120,6 +122,7 @@ export type HistoricalRecoverableCommandType = (typeof historicalRecoverableComm
 export const commandCatalogTypes = [
   ...directCommandTypes,
   ...commandTypes,
+  allocationReleaseCapability,
   ...futureAdministratorCommandTypes,
   "PLACE_INTERNAL_USE",
   "RELEASE_INTERNAL_USE",
@@ -718,7 +721,7 @@ export interface ReceiptDto {
   committedAt?: string;
 }
 
-export type ReceiptCommandType = HistoricalRecoverableCommandType | `PREVIEW:${HistoricalCommandType}`;
+export type ReceiptCommandType = HistoricalRecoverableCommandType | typeof allocationReleaseCapability | `PREVIEW:${HistoricalCommandType}`;
 
 export interface CreateQuoteCommandResponseDto {
   quote: QuoteReadDto;

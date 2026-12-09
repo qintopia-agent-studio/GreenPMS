@@ -1,3 +1,4 @@
+import { randomBytes } from "node:crypto";
 import { createReconciliationService } from "../../../packages/db/src/maintenance/reconciliation-web.ts";
 // Run with: node --import tsx --test scripts/operations/tests/reversed-allocation.pg-test.ts
 // initdb/pg_ctl must be on PATH. All connections use a fresh private Unix socket.
@@ -123,7 +124,7 @@ test("historical administrator corrections, independent PMS review and sealed CL
     db,
   );
   await sql`INSERT INTO external_payment_accounts VALUES('s','m',${property})`.execute(db);
-  async function createLodgingOrder(arrivalDate: string, departureDate: string) {
+  async function createLodgingOrder(arrivalDate: string, departureDate: string, amountMinor = 19000) {
     const quote = await createQuoteForTesting(db, {
       propertyId: property,
       inventoryUnitId: demo.roomId,
@@ -140,7 +141,7 @@ test("historical administrator corrections, independent PMS review and sealed CL
           quoteId: quote.quoteId,
           primaryGuest: { fullName: "Synthetic", nickname: "Fixture" },
           bookingChannelCode: "WECOM",
-          targetCurrentContractAmountMinor: 19000,
+          targetCurrentContractAmountMinor: amountMinor,
           manualPriceAdjustmentReason: "Synthetic agreement",
         },
       })
@@ -282,6 +283,7 @@ test("historical administrator corrections, independent PMS review and sealed CL
       .where("collection_fact_id","=",fact).executeTakeFirstOrThrow();
     splitParts.push({order: splitOrder, allocation: allocation.id, amount, fact, reversal: reversed.factRefs[0]!});
   }
+  const matchTarget = await createLodgingOrder("2028-12-20","2028-12-21",8800);
   const { order, version, shares } = plan;
   const run = (mode: "preview" | "execute" | "verify", p = plan) =>
     reconcileReversedAllocations(p, stableHash(p), mode);
@@ -379,6 +381,7 @@ test("historical administrator corrections, independent PMS review and sealed CL
     "refund_fixture",
     "lost_receipt_fixture",
     "web_fixture",
+    "web_token_fixture",
     ...(process.env.PMS_TEST_BROWSER_EXECUTABLE ? ["web_ui_fixture"] : []),
   ]) {
     await sql.raw("CREATE DATABASE " + database + " OWNER operator").execute(db);
@@ -970,6 +973,107 @@ test("historical administrator corrections, independent PMS review and sealed CL
     await control.destroy();
     await new Promise<void>((resolve) => service.close(() => resolve()));
   }
+  await t.test("scoped administrator Token releases 58 and 30, resumes after interruption, matches once and verifies both balances", async () => {
+    const name = "web_token_fixture";
+    const control = createDatabase(url("fixture_root",name));
+    const socket = join(temp,"token.sock");
+    const server = createReconciliationService(async database => {
+      assert.equal(database,name);
+      return "isolated restored Token fixture";
+    });
+    process.env.SINGLE_BILL_MAINTENANCE_URL=url("qintopia_reconciliation_service",name);
+    await new Promise<void>(resolve=>server.listen(socket,resolve));
+    const api=await buildServer(createDatabase(url("qintopia_runtime",name)),{reconciliationSocketPath:socket});
+    const input={reference:splitBill,amountMinor:8800,targetOrderId:matchTarget};
+    const post=(action:string, key:string, payload:Record<string,unknown>=input)=>api.inject({
+      method:"POST",url:"/api/v2/lodging-payment-matches/"+action,headers:{authorization:"Bearer "+key},payload});
+    const issue=async (key:string,ceiling:string[])=>apply({commandType:"ISSUE_TOKEN",input:{
+      propertyId:property,subjectId:demo.administratorSubjectId,label:"Isolated lodging release",
+      accessCeiling:"WRITE",commandCeiling:ceiling,expiresAt:new Date(Date.now()+86400000).toISOString(),tokenSecret:key}},control);
+    try {
+      await apply({commandType:"CANCEL_ORDER",input:{propertyId:property,orderId:splitParts[0]!.order}},control);
+      const narrow="qtp_"+randomBytes(32).toString("base64url");
+      let key="qtp_"+randomBytes(32).toString("base64url");
+      await issue(narrow,["RECORD_COLLECTION","REVERSE_FACT"]);
+      await issue(key,["RECORD_COLLECTION","REVERSE_FACT","RELEASE_REVERSED_LODGING_ALLOCATION"]);
+      const tokenFor=(secret:string)=>control.selectFrom("api_tokens").select("id").where("secret_hash","=",sha256(secret)).executeTakeFirstOrThrow();
+      const firstToken=await tokenFor(key);
+      assert.equal((await post("preview",narrow)).statusCode,403);
+      assert.equal((await post("preview",demo.readToken)).statusCode,403);
+      assert.equal((await post("preview",key,{...input,propertyId:"other-property"})).statusCode,400);
+      // The same person is a real administrator in two properties. Only the
+      // credential's own property may be used to resolve a bank reference.
+      const other = "prop_other_lodging_test";
+      const otherSecret = "qtp_"+randomBytes(32).toString("base64url");
+      await control.transaction().execute(async trx => {
+        await trx.insertInto("properties").values({id:other,code:other,name:"Other fixture",timezone:"Asia/Shanghai",currency:"CNY"}).execute();
+        await trx.insertInto("subject_property_grants").values({subject_id:actor.subjectId,property_id:other,access_level:"WRITE"}).execute();
+        await trx.insertInto("staff_profile_assignments").values({subject_id:actor.subjectId,property_id:other,profile:"ADMIN"}).execute();
+        await sql`INSERT INTO subject_command_grants(subject_id,property_id,command_type)
+          SELECT ${actor.subjectId},${other},command_type FROM staff_command_profile_catalog WHERE profile='ADMIN'`.execute(trx);
+        await sql`INSERT INTO api_tokens(id,subject_id,label,secret_hash,property_scope,access_ceiling,expires_at)
+          VALUES ('token_other_fixture',${actor.subjectId},'Other property fixture',${sha256(otherSecret)},${other},'WRITE',now()+interval '1 day')`.execute(trx);
+        await sql`INSERT INTO token_command_ceilings(token_id,subject_id,property_id,command_type)
+          SELECT 'token_other_fixture',${actor.subjectId},${other},command_type FROM staff_command_profile_catalog
+          WHERE profile='ADMIN' AND command_type IN ('RELEASE_REVERSED_LODGING_ALLOCATION','RECORD_COLLECTION','REVERSE_FACT')`.execute(trx);
+      });
+      assert.equal((await post("preview",otherSecret)).statusCode,404);
+      const get=async()=>{const res=await post("status",key);assert.equal(res.statusCode,200,res.body);return res.json()};
+      const initial=await get();
+      assert.equal(initial.availableMinor,0); assert.equal(initial.orderDueMinor,8800);
+      assert.deepEqual(initial.shares.map((s:{receipt:unknown})=>s.receipt),[null,null]);
+      let confirmation={...input,expectedPlanHash:initial.planHash,confirmed:true};
+      assert.equal((await post("confirm",key,{...confirmation,expectedPlanHash:"a".repeat(64)})).statusCode,409);
+      await apply({commandType:"REVOKE_TOKEN",input:{propertyId:property,tokenId:firstToken.id}},control);
+      assert.equal((await post("confirm",key,confirmation)).statusCode,401);
+      key="qtp_"+randomBytes(32).toString("base64url");
+      await issue(key,["RECORD_COLLECTION","REVERSE_FACT","RELEASE_REVERSED_LODGING_ALLOCATION"]);
+      const token=await tokenFor(key);
+      assert.equal((await post("confirm",key,confirmation)).statusCode,409);
+      confirmation={...confirmation,expectedPlanHash:(await get()).planHash};
+      await sql`CREATE FUNCTION fixture_interrupt_second_token_release() RETURNS trigger LANGUAGE plpgsql AS $$
+        BEGIN IF NEW.receipt->>'amountMinor'='3000' THEN RAISE EXCEPTION 'isolated interruption'; END IF; RETURN NEW; END $$`.execute(control);
+      await sql`CREATE TRIGGER fixture_interrupt_token_release BEFORE INSERT ON standalone_allocation_release_postings
+        FOR EACH ROW EXECUTE FUNCTION fixture_interrupt_second_token_release()`.execute(control);
+      assert.equal((await post("confirm",key,confirmation)).statusCode,409);
+      const partial=await get();
+      assert.equal(partial.status,"IN_PROGRESS"); assert.equal(partial.availableMinor,5800);
+      assert.equal(partial.orderDueMinor,8800); assert.equal(partial.collectionReceipt,null);
+      assert.equal(partial.shares[0].receipt.tokenId,token.id); assert.equal(partial.shares[1].receipt,null);
+      await sql`DROP TRIGGER fixture_interrupt_token_release ON standalone_allocation_release_postings`.execute(control);
+      const attempts=await Promise.all([post("confirm",key,confirmation),post("confirm",key,confirmation)]);
+      assert.ok(attempts.some(reply=>reply.statusCode===200 && reply.json().status==="COMPLETED"),
+        attempts.map(reply=>reply.body).join("\n"));
+      const result=await get();
+      assert.equal(result.status,"COMPLETED");
+      assert.equal(result.orderDueMinor,0); assert.equal(result.availableMinor,0);
+      assert.equal(result.shares[0].receipt.receiptId,partial.shares[0].receipt.receiptId);
+      assert.deepEqual(result.shares.map((s:{receipt:{beforeRemainingMinor:number;remainingMinor:number}})=>[
+        s.receipt.beforeRemainingMinor,s.receipt.remainingMinor]),[[0,5800],[5800,8800]]);
+      assert.equal(result.collectionReceipt.commandType,"RECORD_COLLECTION");
+      assert.equal(result.collectionReceipt.businessCommitted,true);
+      assert.equal(new Set([...result.shares.map((s:{receipt:{receiptId:string}})=>s.receipt.receiptId),result.collectionReceipt.receiptId]).size,3);
+      for(const repeat of await Promise.all([post("confirm",key,confirmation),post("confirm",key,confirmation),post("status",key)])){
+        assert.equal(repeat.statusCode,200,repeat.body); assert.deepEqual(repeat.json(),result);
+      }
+      const official=await api.inject({method:"GET",url:"/api/v1/receipts/"+result.collectionReceipt.receiptId,headers:{authorization:"Bearer "+key}});
+      assert.equal(official.statusCode,200,official.body);
+      assert.deepEqual(official.json().factRefs,[result.collectionReceipt.factId]);
+      for (const share of result.shares) {
+        const recovered = await api.inject({method:"GET",url:"/api/v1/receipts/"+share.receipt.receiptId,
+          headers:{authorization:"Bearer "+key}});
+        assert.equal(recovered.statusCode,200,recovered.body);
+        assert.equal(recovered.json().commandType,"RELEASE_REVERSED_LODGING_ALLOCATION");
+      }
+      assert.equal((await sql`SELECT p.command_id FROM standalone_allocation_release_postings p
+        JOIN audit_entries a ON a.command_id=p.command_id WHERE p.bill_id=${splitBill}
+          AND a.subject_id=${demo.administratorSubjectId} AND a.credential_id=${token.id}
+          AND a.metadata->>'credentialType'='TOKEN' AND NOT a.metadata ? 'sessionId'`.execute(control)).rows.length,2);
+      t.diagnostic("Token: available 0 -> 5800 -> 8800 -> 0 minor units; target due 8800 -> 0; two release receipts and one collection receipt.");
+    } finally {
+      await api.close(); await control.destroy(); await new Promise<void>(resolve=>server.close(()=>resolve()));
+    }
+  });
   if (process.env.PMS_TEST_BROWSER_EXECUTABLE) {
     const { chromium } = await import("@playwright/test");
     const uiSocket = join(temp, "browser.sock");

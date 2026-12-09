@@ -78,6 +78,51 @@ class ProtocolTests(unittest.TestCase):
     def invoke(self, opener, *args, environment=None):
         return cli.run(cli.parser().parse_args(args), cli.Client(environment or ENV, opener))
 
+    @staticmethod
+    def lodging_result():
+        shares = [
+            {"allocationId": key, "amountMinor": value, "receipt": {
+                "receiptId": "receipt_" + key, "reference": "bank_reference",
+                "allocationId": key, "amountMinor": value, "beforeRemainingMinor": before,
+                "remainingMinor": before + value, "actor": "admin"}}
+            for key, value, before in (("first", 5800, 0), ("second", 3000, 5800))
+        ]
+        return {"reference": "bank_reference", "amountMinor": 8800, "targetOrderId": "target",
+                "propertyId": ENV["GREENPMS_PROPERTY_ID"], "planHash": "a" * 64, "status": "COMPLETED",
+                "shares": shares, "orderDueMinor": 0, "availableMinor": 0,
+                "collectionReceipt": {**receipt("RECORD_COLLECTION"), "factId": "fact_lodging"}}
+
+    def test_lodging_match_reads_receipts_after_dropped_confirmation(self):
+        complete = self.lodging_result()
+        opener = Opener(Response({**complete, "status": "READY"}),
+                        urllib.error.URLError("response lost"), Response(complete))
+        result = self.invoke(opener, "match-lodging", "bank_reference", "88.00", "target")
+        self.assertTrue(result["businessVerified"])
+        self.assertEqual([req.full_url.rsplit("/", 1)[-1] for req, _ in opener.requests],
+                         ["preview", "confirm", "status"])
+        self.assertEqual(json.loads(opener.requests[1][0].data), {"reference": "bank_reference",
+                         "targetOrderId": "target", "amountMinor": 8800, "confirmed": True,
+                         "expectedPlanHash": complete["planHash"]})
+
+    def test_lodging_status_requires_all_receipts_and_both_balances(self):
+        for field in ("availableMinor", "orderDueMinor", "collectionReceipt", "secondRelease"):
+            complete = self.lodging_result()
+            if field == "secondRelease":
+                complete["shares"][1]["receipt"] = None
+            else:
+                del complete[field]
+            opener = Opener(Response(complete))
+            self.assertFalse(self.invoke(opener, "match-lodging", "bank_reference", "88", "target", "--status")["businessVerified"])
+            self.assertTrue(opener.requests[0][0].full_url.endswith("/status"))
+
+    def test_lodging_rejects_different_preview_property_and_invalid_precision(self):
+        opener = Opener(Response({**self.lodging_result(), "propertyId": "other"}))
+        with self.assertRaises(cli.ClientError):
+            self.invoke(opener, "match-lodging", "bank_reference", "88", "target")
+        self.assertEqual(len(opener.requests), 1)
+        with self.assertRaises(cli.ClientError):
+            self.invoke(Opener(), "match-lodging", "bank_reference", "88.001", "target")
+
     def prepare(self, opener=None, readback=True):
         args = ["prepare", "CHECK_OUT", "--input", '{"orderId":"order_test"}', "--state", self.state]
         if readback:
@@ -175,7 +220,7 @@ class ProtocolTests(unittest.TestCase):
                 self.assertEqual(payload["reason"], canonical)
                 self.assertEqual(payload["expectedEffectHash"], original["preview"]["effectHash"])
                 self.assertEqual(opener.requests[0][0].get_header("Idempotency-key"), original["confirmKey"])
-                self.assertEqual(self.load()["clientVersion"], "1.0.1")
+                self.assertEqual(self.load()["clientVersion"], cli.VERSION)
 
     def test_locked_reason_cannot_supply_missing_business_confirmation(self):
         self.prepare_locked("COMPLETE_STAY", {"orderId": "order_test", "reasonNote": "真实住宿已结束"},
