@@ -2,6 +2,14 @@
 
 每个部署版本使用独立 Git 标签和 GitHub Release，优化说明与升级说明随代码保存。版本规则及发布步骤见 [发布约定](docs/releases/README.md)。
 
+## [1.29.0](https://github.com/qintopia-agent-studio/GreenPMS/compare/v1.28.0...v1.29.0) (2026-12-09)
+
+
+### Features
+
+* **payments:** 管理员逐笔释放已冲销的房费分配并查回回执 ([#172](https://github.com/qintopia-agent-studio/GreenPMS/issues/172)) ([b7c9e19](https://github.com/qintopia-agent-studio/GreenPMS/commit/b7c9e1952fcdd2ff910f2d754528f369ed5cfaef))
+* **payments:** 逐笔核对已冲销分配的释放影响 ([#170](https://github.com/qintopia-agent-studio/GreenPMS/issues/170)) ([22e94b7](https://github.com/qintopia-agent-studio/GreenPMS/commit/22e94b76d2941e34c873b722a8e8601690b6b61d))
+
 ## [1.28.0](https://github.com/qintopia-agent-studio/GreenPMS/compare/v1.27.0...v1.28.0) (2026-12-07)
 
 
