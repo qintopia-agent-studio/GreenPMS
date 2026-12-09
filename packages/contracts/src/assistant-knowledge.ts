@@ -123,7 +123,7 @@ export const assistantKnowledgeTopics: readonly AssistantKnowledgeTopic[] = [
     id: "payment-allocation", title: "一笔钱覆盖两个或多个预订", commands: ["RECORD_COLLECTION"],
     sources: ["docs/implementation/spec-reversed-allocation-reconciliation.md", "docs/implementation/spec-historical-payment-reconciliation.md", "docs/implementation/spec-payment-allocation-retained-funds.md", "apps/web/src/components/OrderFundsFormDialog.tsx", "apps/web/src/components/ExternalPaymentPicker.tsx"],
     content: `同店企微直订开启来源及分配后逐单预览确认。会员订单收款仍整笔独占。
-本物业可写管理员须有收款权限。历史单含本人登记、冲销，均可单人纠错。原单“核对已冲销的企微收款占用”查看释放影响。申请编号关联原登记、冲销回执，资金尚未释放。有本笔处置授权，点“确认只释放本笔”退回原流水余额。查经办账号及新回执，重试返回原回执。原冲销时已释放可查原回执。核对全部旧登记及等额冲销，确认核销回原单后查回执及欠款，勿重复收款。
+本物业可写管理员须有收款和冲销权限。历史单含本人登记、冲销，均可单人纠错。原单“核对已冲销的企微收款占用”查看释放影响。申请编号关联原登记、冲销回执，资金尚未释放。点“确认只释放本笔”即逐笔授权，核验后退回原流水余额。查经办账号及新回执，重试返回原回执。原冲销时已释放可查原回执。核对全部旧登记及等额冲销，确认核销回原单后查回执及欠款，勿重复收款。
 保留各单真实合同金额，按真实份额分配。款记在另一单不能调0或改免费/权益绕过。历史归属及已退房零价错误交管理员核对，助手不承诺已修复。
 A订单分400元，B订单选择同一流水分600元，三个或更多订单同理。现金、银行凭据登记，同名须核实。`
   },

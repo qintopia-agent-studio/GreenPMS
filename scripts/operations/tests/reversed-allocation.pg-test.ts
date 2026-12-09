@@ -4,7 +4,6 @@ import { createReconciliationService } from "../../../packages/db/src/maintenanc
 import test from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { createHmac, randomBytes } from "node:crypto";
 import { mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { sql } from "kysely";
@@ -476,6 +475,8 @@ test("historical administrator corrections, independent PMS review and sealed CL
         "UPDATE collection_facts SET net_effect_minor=0 WHERE false",
         "DELETE FROM audit_entries WHERE false",
         "UPDATE subject_command_grants SET command_type=command_type WHERE false",
+        "SELECT * FROM pms_release_permissions.confirmations LIMIT 0",
+        "SELECT public.qintopia_authorize_lodging_allocation_release('x','x','x','x','x','x','x','{}')",
         "SELECT * FROM allocation_reconciliation_previews LIMIT 0",
         "SELECT qintopia_reconciliation_basis('x','x','x','x')",
         "SET ROLE qintopia_runtime",
@@ -747,8 +748,6 @@ test("historical administrator corrections, independent PMS review and sealed CL
         assert.equal((await webApp.inject({method: "GET", url: impactUrl + "?propertyId=other-property", cookies})).statusCode, 403);
         const requestUrl = impactUrl.replace(/impact$/, "release-requests");
         const payload = {propertyId: property, confirmed: true, impact: impact.json()};
-        const denied = await webApp.inject({method: "POST", url: impactUrl.replace(/impact$/, "releases"), cookies, payload});
-        assert.equal(denied.statusCode, 403, denied.body);
         for (const invalid of [
           {url: requestUrl, payload: {...payload, targetOrderId: "other-order"}},
           {url: requestUrl, payload: {...payload, impact: {...payload.impact, fundingPurpose: "OTHER"}}},
@@ -801,19 +800,15 @@ test("historical administrator corrections, independent PMS review and sealed CL
       }
     });
     await t.test("independently authorised lodging shares post once, with their own receipts and 0 → 58 → 88 available", async () => {
-      // The issuer and assets belong exclusively to this disposable database. The
-      // web and maintenance identities have no access to the issuing namespace.
-      const identity = await sql<{db: string; privateSocket: boolean}>`SELECT current_database() AS db,
-        inet_server_addr() IS NULL AS "privateSocket"`.execute(control);
-      assert.deepEqual(identity.rows, [{db: "web_fixture", privateSocket: true}]);
-      const acl = await sql<{role: string; accessible: boolean}>`SELECT rolname AS role,
+      const authorizations = () => sql<{count: number}>`SELECT count(*)::integer AS count
+        FROM pms_release_permissions.confirmations`.execute(control);
+      assert.deepEqual((await authorizations()).rows, [{count: 0}]);
+      assert.deepEqual((await sql`SELECT count(*)::int n FROM pms_release_permissions.grants`.execute(control)).rows, [{n: 0}]);
+      const acl = await sql<{rolname: string; accessible: boolean}>`SELECT rolname,
         has_schema_privilege(oid,'pms_release_permissions','CREATE,USAGE') AS accessible
-        FROM pg_roles WHERE rolname IN ('qintopia_runtime','qintopia_reconciliation_service') ORDER BY rolname`.execute(control);
+        FROM pg_roles WHERE rolname IN ('qintopia_runtime','qintopia_reconciliation_service')`.execute(control);
       assert.equal(acl.rows.length, 2);
       assert.ok(acl.rows.every(r => !r.accessible));
-      const key = randomBytes(32);
-      await sql`INSERT INTO pms_release_permissions.issuers(property_id,issuer_id,verification_key,enabled)
-        VALUES(${property},'fixture-finance',${key},true)`.execute(control);
       const funds = () => webApp.inject({method: "GET", cookies,
         url: `/api/v2/external-payments?propertyId=${property}&kind=COLLECTION&status=ALL&billId=${splitBill}`});
       const ledger = () => sql`SELECT f.fact_id,f.order_id,f.net_effect_minor FROM collection_facts f
@@ -840,7 +835,6 @@ test("historical administrator corrections, independent PMS review and sealed CL
         assert.equal((await post({...payload, confirmed: "true"})).statusCode, 400);
         assert.equal((await post({...payload, propertyId: "other-property"})).statusCode, 403);
         assert.equal((await post(payload, clerk)).statusCode, 403);
-        assert.equal((await post()).statusCode, 403);
         const enabled = process.env.PMS_PAYMENT_ALLOCATION_ENABLED;
         try {
           process.env.PMS_PAYMENT_ALLOCATION_ENABLED = "false";
@@ -853,39 +847,22 @@ test("historical administrator corrections, independent PMS review and sealed CL
           JOIN orders o ON o.id=f.order_id JOIN command_receipts c ON c.command_id=f.command_id
           JOIN collection_facts r ON r.reverses_fact_id=f.fact_id JOIN command_receipts rc ON rc.command_id=r.command_id
           WHERE f.fact_id=${part.fact} AND r.fact_id=${part.reversal}`.execute(control)).rows[0]!;
-        const decision = {operation: "RELEASE_REVERSED_LODGING_ALLOCATION", database: "web_fixture", propertyId: property,
-          orderId: part.order, billId: splitBill, allocationId: part.allocation, granteeRole: "ADMIN",
-          fundingPurpose: "LODGING", destination: "ORIGINAL_BILL_AVAILABLE_BALANCE", currency: "CNY",
-          reference: splitBill, amountMinor: part.amount, originalFactId: part.fact, reversalFactId: part.reversal,
-          originalReceiptId: source.registration, reversalReceiptId: source.reversal, orderStatus: source.status,
-          splitAcrossOrders: true, issuerId: "fixture-finance", decisionId: "fixture-disposition-" + part.fact,
-          evidenceRef: "fixture-lodging-" + part.fact, validFromMs: Date.now() - 30000, validUntilMs: Date.now() + 60000};
-        const signature = createHmac("sha256", key).update(stableJson(decision)).digest();
-        await sql`INSERT INTO pms_release_permissions.grants(property_id,allocation_id,issuer_id,decision_id,evidence_ref,
-          valid_from_ms,valid_until_ms,document,signature) VALUES (${property},${part.allocation},${decision.issuerId},
-          ${decision.decisionId},${decision.evidenceRef},${decision.validFromMs},${decision.validUntilMs},
-          ${JSON.stringify(decision)}::jsonb,${Buffer.alloc(32)})`.execute(control);
-        assert.equal((await post()).statusCode, 403);
-        const otherPart = splitParts.find(other => other.allocation !== part.allocation)!;
-        for (const incorrect of [{orderId: otherPart.order, allocationId: otherPart.allocation},
-          {destination: "OTHER_ORDER"}, {fundingPurpose: "OTHER"}, {splitAcrossOrders: false}]) {
-          const otherDecision = {...decision, ...incorrect};
-          const otherSignature = createHmac("sha256", key).update(stableJson(otherDecision)).digest();
-          await sql`UPDATE pms_release_permissions.grants SET document=${JSON.stringify(otherDecision)}::jsonb,
-            signature=${otherSignature} WHERE allocation_id=${part.allocation}`.execute(control);
-          assert.equal((await post()).statusCode, 403);
+        // A real login, application or receipt cannot substitute for a confirmed
+        // share. The service rejects an unissued ID even with valid session proof.
+        const login = await control.selectFrom("web_sessions").select("id").where("secret_hash","=",sha256(cookies.qintopia_session)).executeTakeFirstOrThrow();
+        async function postFromService(decisionId: string, allocation = part.allocation) {
+          const serviceDb = createDatabase(url("qintopia_reconciliation_service", "web_fixture"));
+          const proof = sha256(stableJson(["RELEASE_REVERSED_LODGING_ALLOCATION", property, part.order, splitBill,
+            allocation, actor.subjectId, login.id, impact, decisionId]) + sha256(cookies.qintopia_session));
+          try {
+            return await sql`SELECT public.qintopia_release_reversed_lodging_allocation(
+              ${property},${part.order},${splitBill},${allocation},${actor.subjectId},${login.id},${proof},
+              ${JSON.stringify(impact)}::jsonb,'isolated clone restore',${decisionId})`.execute(serviceDb);
+          } finally {
+            await serviceDb.destroy();
+          }
         }
-        const expired = {...decision, validFromMs: Date.now() - 60000, validUntilMs: Date.now() - 1000};
-        const expiredSignature = createHmac("sha256", key).update(stableJson(expired)).digest();
-        await sql`UPDATE pms_release_permissions.grants SET document=${JSON.stringify(expired)}::jsonb,
-          signature=${expiredSignature},valid_from_ms=${expired.validFromMs},valid_until_ms=${expired.validUntilMs}
-          WHERE allocation_id=${part.allocation}`.execute(control);
-        assert.equal((await post()).statusCode, 403);
-        await sql`UPDATE pms_release_permissions.grants SET signature=${signature},revoked_at=now(),
-          valid_from_ms=${decision.validFromMs},valid_until_ms=${decision.validUntilMs},
-          document=${JSON.stringify(decision)}::jsonb WHERE allocation_id=${part.allocation}`.execute(control);
-        assert.equal((await post()).statusCode, 403);
-        await sql`UPDATE pms_release_permissions.grants SET revoked_at=NULL WHERE allocation_id=${part.allocation}`.execute(control);
+        await assert.rejects(postFromService("unissued"), {code:"42501"});
         assert.equal((await post({...payload, impact: {...impact, amountMinor: part.amount + 1}})).statusCode, 409);
         if (balances.at(-1)! > 0) assert.equal((await post({...payload,
           impact: {...impact, currentRemainingMinor: 0, projectedRemainingMinor: part.amount}})).statusCode, 409);
@@ -900,39 +877,18 @@ test("historical administrator corrections, independent PMS review and sealed CL
           assert.equal((await post()).statusCode, 409);
           assert.equal(await readFunds(), 0);
           await sql`DROP TRIGGER fixture_interrupt_receipt ON standalone_allocation_release_postings`.execute(control);
-        }
-        if (!committed.size && process.env.PMS_TEST_BROWSER_EXECUTABLE) {
-          const {chromium} = await import("@playwright/test");
-          const origin = "http://127.0.0.1:49284";
-          const oldOrigin = process.env.WEB_ORIGIN;
-          process.env.WEB_ORIGIN = origin;
-          const ui = await buildServer(createDatabase(url("qintopia_runtime","web_fixture")), {reconciliationSocketPath: socketPath});
-          const browser = await chromium.launch({executablePath: process.env.PMS_TEST_BROWSER_EXECUTABLE, headless: true});
+          const confirmation = (await sql<{id: string}>`SELECT id FROM pms_release_permissions.confirmations
+            WHERE allocation_id=${part.allocation} AND session_id=${login.id}`.execute(control)).rows[0]!;
+          await assert.rejects(postFromService(confirmation.id, splitParts[1]!.allocation), {code: "42501"});
+          await sql`UPDATE staff_profile_assignments SET profile='STAFF'
+            WHERE subject_id=${actor.subjectId} AND property_id=${property}`.execute(control);
           try {
-            await ui.listen({host: "127.0.0.1", port: 49284});
-            const context = await browser.newContext();
-            await context.addCookies([{name: "qintopia_session", value: cookies.qintopia_session, url: origin}]);
-            const page = await context.newPage();
-            await page.goto(origin + "/orders/" + part.order);
-            const disclosure = page.getByText("核对已冲销的企微收款占用", {exact: true});
-            await disclosure.click();
-            const row = page.getByRole("row").filter({hasText: splitBill});
-            await row.getByRole("button", {name: "查看释放影响"}).click();
-            const response = page.waitForResponse(r => r.url().endsWith(shareBase + "/releases"));
-            await row.getByRole("button", {name: "确认只释放本笔"}).click();
-            const ack = await response;
-            assert.equal(ack.status(), 200, await ack.text());
-            const id = (await ack.json()).receipt.receiptId;
-            await page.getByRole("status").filter({hasText: id}).waitFor();
-            await page.reload();
-            await disclosure.click();
-            await page.getByRole("status").filter({hasText: id}).waitFor();
+            await assert.rejects(postFromService(confirmation.id), {code:"42501"});
           } finally {
-            await browser.close();
-            await ui.close();
-            if (oldOrigin === undefined) delete process.env.WEB_ORIGIN;
-            else process.env.WEB_ORIGIN = oldOrigin;
+            await sql`UPDATE staff_profile_assignments SET profile='ADMIN'
+              WHERE subject_id=${actor.subjectId} AND property_id=${property}`.execute(control);
           }
+          assert.equal(await readFunds(), 0);
         }
         const replies = await Promise.all([post(), post()]);
         for (const reply of replies) assert.equal(reply.statusCode, 200, reply.body);
@@ -941,6 +897,7 @@ test("historical administrator corrections, independent PMS review and sealed CL
         assert.equal(status, "RELEASED");
         assert.equal(receipt.actorId, actor.subjectId);
         assert.equal(receipt.actor, "admin");
+        assert.match(receipt.authorizationId, /^release_authorization_/);
         assert.equal(receipt.amountMinor, part.amount);
         assert.equal(receipt.allocationId, part.allocation);
         assert.equal(receipt.beforeRemainingMinor, balances.at(-1));
@@ -955,7 +912,10 @@ test("historical administrator corrections, independent PMS review and sealed CL
           FROM standalone_allocation_release_postings p JOIN audit_entries e ON e.command_id=p.command_id
           JOIN command_receipts r ON r.id=p.receipt_id AND r.command_id=p.command_id AND r.business_committed
           JOIN payment_allocation_events ev ON ev.event_id=p.event_id AND ev.bill_id=p.bill_id AND ev.event_type='ALLOCATION_RELEASED'
-          WHERE p.allocation_id=${part.allocation} AND e.metadata->'authorization'->>'decisionId'=${decision.decisionId}
+          JOIN pms_release_permissions.confirmations c ON c.id=e.metadata->>'confirmationId'
+            AND c.document=e.metadata->'authorization' AND c.allocation_id=p.allocation_id
+            AND c.subject_id=e.subject_id AND c.session_id=e.credential_id
+          WHERE p.allocation_id=${part.allocation} AND c.document->>'destination'='ORIGINAL_BILL_AVAILABLE_BALANCE'
             AND e.credential_id=e.metadata->>'sessionId'`.execute(control);
         assert.deepEqual(trace.rows, [{receipt: receipt.receiptId, actor: actor.subjectId, event: receipt.eventId}]);
         assert.deepEqual((await post()).json().receipt, receipt);
@@ -963,6 +923,7 @@ test("historical administrator corrections, independent PMS review and sealed CL
       }
       assert.deepEqual(balances, [0, 5800, 8800]);
       assert.equal(committed.size, 2);
+      assert.deepEqual((await authorizations()).rows, [{count: 2}]);
       assert.deepEqual((await ledger()).rows, originalFacts);
       const events = await sql`SELECT count(*)::integer AS n FROM payment_allocation_events
         WHERE bill_id=${splitBill} AND event_type='ALLOCATION_RELEASED'`.execute(control);
@@ -1047,17 +1008,62 @@ test("historical administrator corrections, independent PMS review and sealed CL
         ]);
         return context;
       };
-      const initiator = await browserLogin("admin");
+      const initiator = await browser.newContext();
       const adminPage = await initiator.newPage();
-      const sample = splitParts[0]!;
-      await adminPage.goto(origin + "/orders/" + sample.order);
-      await adminPage.getByText("核对已冲销的企微收款占用", {exact: true}).click();
-      await adminPage.getByRole("button", {name: "查看释放影响"}).click();
-      await adminPage.getByRole("status").filter({hasText: /当前可分配.*0.00.*预计可分配.*58.00/}).waitFor();
-      const deniedRelease = adminPage.waitForResponse(r => r.url().endsWith("/allocations/" + sample.allocation + "/releases"));
-      await adminPage.getByRole("button", {name: "确认只释放本笔"}).click();
-      assert.equal((await deniedRelease).status(), 403);
-      await adminPage.getByRole("alert").filter({hasText: "本笔分配的办理权限未通过核验"}).waitFor();
+      const browserDb = createDatabase(url("fixture_root","web_ui_fixture"));
+      try {
+        await apply({commandType: "CANCEL_ORDER", input: {propertyId: property, orderId: splitParts[0]!.order}}, browserDb);
+        assert.deepEqual((await sql`SELECT (SELECT count(*)::int FROM pms_release_permissions.confirmations) AS confirmations,
+          (SELECT count(*)::int FROM pms_release_permissions.grants) AS grants`.execute(browserDb)).rows, [{confirmations: 0, grants: 0}]);
+        await adminPage.goto(origin + "/");
+        await adminPage.getByLabel("账号", {exact: true}).fill("admin");
+        await adminPage.getByLabel("密码", {exact: true}).fill("demo-pass-2026");
+        const loggedIn = adminPage.waitForResponse(r => r.url().endsWith("/api/v1/auth/login"));
+        await adminPage.getByRole("button", {name: "进入工作台", exact: true}).click();
+        assert.equal((await loggedIn).status(), 200);
+        const readBill = async () => {
+          const res = await initiator.request.get(origin + `/api/v2/external-payments?propertyId=${property}&kind=COLLECTION&status=ALL&billId=${splitBill}`);
+          assert.equal(res.status(), 200);
+          return (await res.json()).items[0];
+        };
+        const balances = [(await readBill()).remainingMinor];
+        const receiptIds = new Set<string>();
+        for (const part of splitParts) {
+          await adminPage.goto(origin + "/orders/" + part.order);
+          const section = adminPage.getByText("核对已冲销的企微收款占用", {exact: true});
+          await section.click();
+          const row = adminPage.getByRole("row").filter({hasText: splitBill});
+          await row.getByRole("button", {name: "查看释放影响"}).click();
+          const release = adminPage.waitForResponse(r => r.url().endsWith("/allocations/" + part.allocation + "/releases"));
+          await row.getByRole("button", {name: "确认只释放本笔"}).click();
+          const ack = await release;
+          assert.equal(ack.status(), 200, await ack.text());
+          const {receipt} = await ack.json();
+          assert.equal(receipt.amountMinor, part.amount);
+          assert.equal(receipt.actor, "admin");
+          assert.equal(receipt.beforeRemainingMinor, balances.at(-1));
+          await adminPage.getByRole("status").filter({hasText: receipt.receiptId}).waitFor();
+          await adminPage.reload();
+          await section.click();
+          await adminPage.getByRole("status").filter({hasText: receipt.receiptId}).waitFor();
+          const bill = await readBill();
+          balances.push(bill.remainingMinor);
+          assert.equal(receipt.remainingMinor, bill.remainingMinor);
+          const repeated = await initiator.request.post(ack.url(), {data: ack.request().postDataJSON()});
+          assert.equal(repeated.status(), 200);
+          assert.deepEqual((await repeated.json()).receipt, receipt);
+          receiptIds.add(receipt.receiptId);
+          t.diagnostic(`PMS browser: ${receipt.actor} released ${receipt.amountMinor}, balance ${receipt.beforeRemainingMinor} → ${bill.remainingMinor}; replay ${receipt.receiptId}`);
+        }
+        assert.deepEqual(balances, [0,5800,8800]);
+        assert.equal(receiptIds.size, 2);
+        assert.deepEqual((await sql`SELECT (SELECT count(*)::int FROM pms_release_permissions.confirmations) AS confirmations,
+          (SELECT count(*)::int FROM pms_release_permissions.grants) AS grants,
+          (SELECT count(*)::int FROM payment_allocation_events WHERE bill_id=${splitBill} AND event_type='ALLOCATION_RELEASED') AS releases
+        `.execute(browserDb)).rows, [{confirmations: 2, grants: 0, releases: 2}]);
+      } finally {
+        await browserDb.destroy();
+      }
       await adminPage.goto(origin + "/orders/" + order);
       await adminPage.getByText("核对已冲销的企微收款占用", { exact: true }).click({ timeout: 15000 });
       await adminPage.getByLabel("指定复核人").selectOption(plan.subject);

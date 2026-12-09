@@ -1,5 +1,5 @@
 import { DomainError } from "@qintopia/contracts";
-import { stableHash } from "@qintopia/domain";
+import { sha256, stableHash, stableJson } from "@qintopia/domain";
 import type { Database } from "@qintopia/db";
 import { Type } from "@sinclair/typebox";
 import { Value } from "@sinclair/typebox/value";
@@ -106,7 +106,7 @@ const releaseRequestBody = Type.Object({
 const noQuery = Type.Object({}, { additionalProperties: false });
 const failures = {401: ErrorResponse, 403: ErrorResponse, 404: ErrorResponse, 409: ErrorResponse};
 export const postedReleaseSchema = Type.Object({...originalReleaseReceiptSchema.properties,
-  beforeRemainingMinor: money, remainingMinor: money}, {additionalProperties: false});
+  authorizationId: Id, beforeRemainingMinor: money, remainingMinor: money}, {additionalProperties: false});
 
 // Check the pristine intent before Fastify coerces booleans or removes fields.
 async function validateConfirmation(request: FastifyRequest) {
@@ -200,12 +200,30 @@ export function registerAllocationReleaseImpact(app: FastifyInstance, db: Kysely
     const {orderId, billId, allocationId} = request.params as Target;
     reply.header("Cache-Control", "no-store");
     const actor = await staffSessionContext(db, principal, propertyId);
-    if (actor.profile !== "ADMIN" || !principal.propertyCommandGrants.get(propertyId)?.has("RECORD_COLLECTION"))
-      throw new DomainError("INSUFFICIENT_ACCESS", "仅本物业有收款权限的管理员可确认释放", 403);
+    const commands = principal.propertyCommandGrants.get(propertyId);
+    if (actor.profile !== "ADMIN" || !commands?.has("RECORD_COLLECTION") || !commands.has("REVERSE_FACT"))
+      throw new DomainError("INSUFFICIENT_ACCESS", "仅本物业有收款和冲销权限的管理员可授权释放", 403);
     requirePaymentAllocationEnabled();
+    const sessionId = principal.credentialId;
+    const secret = request.cookies[sessionCookieName]!;
+    const proof = sha256(stableJson(["AUTHORIZE_LODGING_ALLOCATION_RELEASE", propertyId, orderId, billId,
+      allocationId, actor.id, sessionId, impact]) + sha256(secret));
+    let confirmationId: string;
+    try {
+      const {rows} = await sql<{id: string}>`SELECT public.qintopia_authorize_lodging_allocation_release(
+        ${propertyId},${orderId},${billId},${allocationId},${actor.id},${sessionId},${proof},${JSON.stringify(impact)}::jsonb
+      ) AS id`.execute(db);
+      confirmationId = rows[0]!.id;
+    } catch (error) {
+      const code = (error as {code?: string}).code;
+      if (code === "42501") throw new DomainError("INSUFFICIENT_ACCESS", "无法核实本次办理权限或原物业房费分配依据", 403);
+      if (["P0001","P0002","P0003","23514","55P03","40001","40P01"].includes(code ?? ""))
+        throw new DomainError("AGGREGATE_VERSION_CONFLICT", "流水依据或余额已变化，请刷新原单核对", 409);
+      throw error;
+    }
     const receipt = await forwardReconciliation(socketPath, "/release-allocation", {
       target: {property: propertyId, order: orderId, bill: billId, allocation: allocationId, subject: actor.id},
-      sessionId: principal.credentialId, secret: request.cookies[sessionCookieName], impact,
+      sessionId, secret, impact, confirmationId,
     });
     return {status: "RELEASED", receipt};
   });

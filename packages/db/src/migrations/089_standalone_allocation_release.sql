@@ -1,5 +1,5 @@
--- The funds authority is provisioned independently of PMS web sessions and
--- the posting service. Installing this migration issues no financial grants.
+-- PMS records one authenticated disposition at a time. Existing issuer
+-- restrictions, where present, remain binding. Migration grants no share.
 CREATE SCHEMA pms_release_permissions;
 REVOKE ALL ON SCHEMA pms_release_permissions FROM PUBLIC, qintopia_runtime, qintopia_reconciliation_service;
 CREATE EXTENSION IF NOT EXISTS pgcrypto WITH SCHEMA pms_release_permissions;
@@ -170,12 +170,117 @@ BEGIN
 END $$;
 REVOKE ALL ON FUNCTION pms_release_permissions.allocation_basis(text,text,text,text) FROM PUBLIC;
 
+-- An immutable, receipt-linked decision. Neither application login has table
+-- access. Only the web authorizer can record a decision, only the maintenance
+-- login can consume one, and both reconstruct the property and payment scope.
+CREATE TABLE pms_release_permissions.confirmations (
+  id text PRIMARY KEY,
+  allocation_id text NOT NULL REFERENCES public.external_payment_allocations(id),
+  subject_id text NOT NULL REFERENCES public.subjects(id),
+  session_id text NOT NULL REFERENCES public.web_sessions(id),
+  document jsonb NOT NULL,
+  confirmed_at timestamptz NOT NULL,
+  expires_at timestamptz NOT NULL CHECK (expires_at > confirmed_at)
+);
+CREATE INDEX release_confirmation_session ON pms_release_permissions.confirmations(allocation_id,subject_id,session_id,expires_at);
+CREATE TRIGGER release_confirmation_immutable BEFORE UPDATE OR DELETE ON pms_release_permissions.confirmations
+  FOR EACH ROW EXECUTE FUNCTION public.qintopia_allocation_immutable();
+REVOKE ALL ON pms_release_permissions.confirmations FROM PUBLIC,qintopia_runtime,qintopia_reconciliation_service;
+
+CREATE FUNCTION pms_release_permissions.admin_session(prop text, actor text, sid text, intent jsonb, proof text)
+RETURNS text LANGUAGE plpgsql SET search_path=pg_catalog,public,pg_temp AS $$
+DECLARE login text;
+BEGIN
+  SELECT u.username INTO login FROM subjects u
+    JOIN subject_property_grants g ON g.subject_id=u.id AND g.property_id=prop AND g.access_level='WRITE'
+    JOIN staff_profile_assignments a ON a.subject_id=u.id AND a.property_id=prop AND a.profile='ADMIN'
+    JOIN subject_command_grants c ON c.subject_id=u.id AND c.property_id=prop AND c.command_type='RECORD_COLLECTION'
+    JOIN subject_command_grants v ON v.subject_id=u.id AND v.property_id=prop AND v.command_type='REVERSE_FACT'
+    JOIN web_sessions w ON w.subject_id=u.id AND w.id=sid AND w.revoked_at IS NULL AND w.expires_at>clock_timestamp()
+    WHERE u.id=actor AND u.status='ACTIVE'
+      AND proof=encode(sha256(convert_to(public.qintopia_reconciliation_json(intent)||w.secret_hash,'UTF8')),'hex')
+    FOR SHARE OF u,g,a,c,v,w;
+  IF NOT FOUND THEN RAISE EXCEPTION 'invalid session or property funds permissions' USING ERRCODE='42501'; END IF;
+  RETURN login;
+END $$;
+REVOKE ALL ON FUNCTION pms_release_permissions.admin_session(text,text,text,jsonb,text) FROM PUBLIC;
+
+-- The merchant-to-property mapping is configured by the funds operator. The
+-- original confirmed lodging instruction must name this very bill and share.
+-- Free-text notes and a general administrator role cannot supply this evidence.
+CREATE FUNCTION pms_release_permissions.confirmation_document(prop text, ord text, bill text, part text,
+  actor text, sid text, basis jsonb)
+RETURNS jsonb LANGUAGE plpgsql STABLE SET search_path=pg_catalog,public,pg_temp AS $$
+DECLARE custody jsonb;
+BEGIN
+  SELECT jsonb_build_object('sourceId',b.source_id,'merchantId',merchant.merchant_id,
+    'collectionPreviewId',p.id,'allocationEventId',ev.event_id) INTO STRICT custody
+    FROM external_payment_allocations a
+    JOIN external_payment_bills b ON b.id=a.bill_id AND b.property_id=prop
+    JOIN external_payment_accounts merchant ON merchant.property_id=prop
+      AND merchant.source_id=b.source_id AND merchant.merchant_id=b.merchant_id
+    JOIN collection_facts f ON f.fact_id=a.collection_fact_id AND f.order_id=ord AND f.external_payment_bill_id=b.id
+    JOIN command_executions c ON c.id=f.command_id AND c.id=a.command_id AND c.command_type='RECORD_COLLECTION'
+      AND c.property_id=prop AND c.state='APPLIED'
+    JOIN audit_entries e ON e.command_id=c.id AND e.action=c.command_type AND e.decision='ALLOWED'
+      AND e.subject_id=c.subject_id AND e.credential_id=c.credential_id
+    JOIN command_previews p ON p.id=e.metadata->>'previewId' AND p.property_id=prop AND p.subject_id=c.subject_id
+      AND p.command_type=c.command_type AND p.status='USED' AND p.used_at IS NOT NULL AND p.effect_hash=e.metadata->>'effectHash'
+      AND p.effect @> jsonb_build_object('orderId',ord,'method','WECOM','currency','CNY','externalPaymentBillId',bill,
+        'transactionReference',b.reference,'amountMinor',a.amount_minor)
+    JOIN payment_allocation_events ev ON ev.property_id=prop AND ev.bill_id=b.id AND ev.event_type='ALLOCATED'
+      AND ev.source_key='external_payment_allocations:'||a.id||':ALLOCATED'
+    WHERE a.id=part AND a.bill_id=bill AND a.origin='CONFIRMED';
+  RETURN jsonb_build_object('policy','PMS_PROPERTY_ADMIN_LODGING_RELEASE_V1','database',current_database(),
+    'propertyId',prop,'orderId',ord,'billId',bill,'allocationId',part,'actorId',actor,'sessionId',sid,
+    'fundingPurpose','LODGING','destination','ORIGINAL_BILL_AVAILABLE_BALANCE','currency','CNY',
+    'custody',custody,'basis',basis);
+EXCEPTION WHEN NO_DATA_FOUND OR TOO_MANY_ROWS THEN
+  RAISE EXCEPTION 'no unique confirmed lodging instruction for this merchant and share' USING ERRCODE='42501';
+END $$;
+REVOKE ALL ON FUNCTION pms_release_permissions.confirmation_document(text,text,text,text,text,text,jsonb) FROM PUBLIC;
+
+CREATE FUNCTION public.qintopia_authorize_lodging_allocation_release(
+  prop text, ord text, bill text, part text, actor text, sid text, proof text, confirmed_impact jsonb
+) RETURNS text LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,public,pg_temp AS $$
+DECLARE basis jsonb; doc jsonb; decision text; at_time timestamptz; saved standalone_allocation_release_postings%ROWTYPE;
+BEGIN
+  IF session_user<>'qintopia_runtime' THEN RAISE EXCEPTION 'invalid authorizer identity' USING ERRCODE='42501'; END IF;
+  PERFORM pg_advisory_xact_lock_shared(hashtextextended('qintopia:migrate',0));
+  PERFORM pms_release_permissions.admin_session(prop,actor,sid,jsonb_build_array(
+    'AUTHORIZE_LODGING_ALLOCATION_RELEASE',prop,ord,bill,part,actor,sid,confirmed_impact),proof);
+  PERFORM pg_advisory_xact_lock(hashtextextended('payment-allocation:'||prop,0));
+  SELECT * INTO saved FROM standalone_allocation_release_postings WHERE allocation_id=part;
+  IF FOUND THEN
+    IF (saved.property_id,saved.order_id,saved.bill_id,saved.confirmed_impact)
+       IS DISTINCT FROM (prop,ord,bill,confirmed_impact) THEN RAISE EXCEPTION 'different completed release'; END IF;
+    RETURN saved.receipt->>'authorizationId';
+  END IF;
+  basis:=pms_release_permissions.allocation_basis(prop,ord,bill,part);
+  IF basis->'impact' IS DISTINCT FROM confirmed_impact THEN RAISE EXCEPTION 'release preview changed'; END IF;
+  doc:=pms_release_permissions.confirmation_document(prop,ord,bill,part,actor,sid,basis);
+  at_time:=clock_timestamp();
+  SELECT id INTO decision FROM pms_release_permissions.confirmations
+    WHERE allocation_id=part AND subject_id=actor AND session_id=sid AND document=doc AND expires_at>at_time
+    ORDER BY expires_at DESC LIMIT 1;
+  IF FOUND THEN RETURN decision; END IF;
+  decision:='release_authorization_'||gen_random_uuid();
+  INSERT INTO pms_release_permissions.confirmations(id,allocation_id,subject_id,session_id,document,confirmed_at,expires_at)
+    SELECT decision,part,actor,sid,doc,at_time,least(w.expires_at,at_time+interval '5 minutes') FROM web_sessions w
+    WHERE w.id=sid AND w.expires_at>at_time;
+  IF NOT FOUND THEN RAISE EXCEPTION 'expired confirmation session' USING ERRCODE='42501'; END IF;
+  RETURN decision;
+END $$;
+REVOKE ALL ON FUNCTION public.qintopia_authorize_lodging_allocation_release(text,text,text,text,text,text,text,jsonb) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION public.qintopia_authorize_lodging_allocation_release(text,text,text,text,text,text,text,jsonb) TO qintopia_runtime;
+
 CREATE FUNCTION public.qintopia_release_reversed_lodging_allocation(
-  prop text, ord text, bill text, part text, actor text, sid text, session_proof text, confirmed_impact jsonb, recovery text
+  prop text, ord text, bill text, part text, actor text, sid text, session_proof text, confirmed_impact jsonb, recovery text, confirmation_id text
 ) RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,public,pg_temp SET timezone='UTC' AS $$
 DECLARE
   action_name constant text := 'RELEASE_REVERSED_LODGING_ALLOCATION';
-  username text; basis jsonb; impact jsonb; directive jsonb; decision record;
+  username text; basis jsonb; impact jsonb; directive jsonb; decision record; native_doc jsonb;
+  approval pms_release_permissions.confirmations%ROWTYPE;
   saved standalone_allocation_release_postings%ROWTYPE; result jsonb; committed timestamptz;
   operation text; release_key text; receipt_key text; event_key text; after_minor integer;
 BEGIN
@@ -188,16 +293,8 @@ BEGIN
      OR jsonb_typeof(confirmed_impact) IS DISTINCT FROM 'object' THEN RAISE EXCEPTION 'invalid release context'; END IF;
   PERFORM pg_advisory_xact_lock_shared(hashtextextended('qintopia:migrate',0));
 
-  SELECT u.username INTO username FROM subjects u
-    JOIN subject_property_grants g ON g.subject_id=u.id AND g.property_id=prop AND g.access_level='WRITE'
-    JOIN staff_profile_assignments a ON a.subject_id=u.id AND a.property_id=prop AND a.profile='ADMIN'
-    JOIN subject_command_grants c ON c.subject_id=u.id AND c.property_id=prop AND c.command_type='RECORD_COLLECTION'
-    JOIN web_sessions w ON w.subject_id=u.id AND w.id=sid AND w.revoked_at IS NULL AND w.expires_at>clock_timestamp()
-    WHERE u.id=actor AND u.status='ACTIVE'
-      AND session_proof=encode(sha256(convert_to(public.qintopia_reconciliation_json(jsonb_build_array(
-        action_name,prop,ord,bill,part,actor,sid,confirmed_impact))||w.secret_hash,'UTF8')),'hex')
-    FOR SHARE OF u,g,a,c,w;
-  IF NOT FOUND THEN RAISE EXCEPTION 'invalid session or property permission' USING ERRCODE='42501'; END IF;
+  username:=pms_release_permissions.admin_session(prop,actor,sid,jsonb_build_array(
+    action_name,prop,ord,bill,part,actor,sid,confirmed_impact,confirmation_id),session_proof);
 
   PERFORM pg_advisory_xact_lock(hashtextextended('payment-allocation:'||prop,0));
   SELECT * INTO saved FROM standalone_allocation_release_postings p WHERE p.allocation_id=part;
@@ -207,13 +304,10 @@ BEGIN
     RETURN saved.receipt;
   END IF;
 
-  SELECT g.decision_id,g.evidence_ref,g.valid_from_ms,g.valid_until_ms,g.document,g.signature,i.issuer_id,i.verification_key
-    INTO decision FROM pms_release_permissions.grants g JOIN pms_release_permissions.issuers i
-      ON i.property_id=g.property_id AND i.issuer_id=g.issuer_id AND i.enabled
-    WHERE g.property_id=prop AND g.allocation_id=part AND g.revoked_at IS NULL
-      AND extract(epoch FROM clock_timestamp())*1000 BETWEEN g.valid_from_ms AND g.valid_until_ms
-    FOR SHARE OF g,i;
-  IF NOT FOUND THEN RAISE EXCEPTION 'no active financial disposition for allocation' USING ERRCODE='42501'; END IF;
+  SELECT * INTO approval FROM pms_release_permissions.confirmations
+    WHERE id=confirmation_id AND allocation_id=part AND subject_id=actor AND session_id=sid
+      AND expires_at>clock_timestamp() FOR SHARE;
+  IF NOT FOUND THEN RAISE EXCEPTION 'no active PMS allocation confirmation' USING ERRCODE='42501'; END IF;
 
   -- Freeze every affected original order and the external feed (including a
   -- newly arriving duplicate/refund) while reconstructing the selected share.
@@ -229,9 +323,19 @@ BEGIN
   impact:=basis->'impact';
   IF impact IS DISTINCT FROM confirmed_impact THEN RAISE EXCEPTION 'release preview changed'; END IF;
 
-  -- The financial issuer signs a purpose-preserving disposition for one exact
-  -- share. A role, old reversal, application or preview cannot create this right.
-  directive:=jsonb_build_object(
+  native_doc:=pms_release_permissions.confirmation_document(prop,ord,bill,part,actor,sid,basis);
+  IF approval.document IS DISTINCT FROM native_doc THEN RAISE EXCEPTION 'allocation authority changed' USING ERRCODE='42501'; END IF;
+  -- Respect any additional disposition registered by the property funds issuer,
+  -- including an explicit revocation, even when a PMS confirmation exists.
+  SELECT g.*,i.enabled,i.verification_key INTO decision FROM pms_release_permissions.grants g
+    JOIN pms_release_permissions.issuers i ON i.property_id=g.property_id AND i.issuer_id=g.issuer_id
+    WHERE g.property_id=prop AND g.allocation_id=part FOR SHARE OF g,i;
+  IF FOUND THEN
+    IF NOT decision.enabled OR decision.revoked_at IS NOT NULL
+       OR extract(epoch FROM clock_timestamp())*1000 < decision.valid_from_ms THEN
+      RAISE EXCEPTION 'inactive issuer disposition' USING ERRCODE='42501';
+    END IF;
+    directive:=jsonb_build_object(
     'operation',action_name,'database',current_database(),'propertyId',prop,'orderId',ord,'billId',bill,'allocationId',part,
     'granteeRole','ADMIN','fundingPurpose','LODGING','destination','ORIGINAL_BILL_AVAILABLE_BALANCE','currency','CNY',
     'reference',impact->'reference','amountMinor',impact->'amountMinor','originalFactId',impact->'originalFactId',
@@ -239,12 +343,13 @@ BEGIN
     'orderStatus',basis->'orderStatus','splitAcrossOrders',basis->'splitAcrossOrders','issuerId',decision.issuer_id,
     'decisionId',decision.decision_id,'evidenceRef',decision.evidence_ref,'validFromMs',decision.valid_from_ms,
     'validUntilMs',decision.valid_until_ms);
-  IF directive IS DISTINCT FROM decision.document OR NOT pms_release_permissions.authentic(
+    IF directive IS DISTINCT FROM decision.document OR NOT pms_release_permissions.authentic(
        directive,decision.signature,decision.verification_key) THEN
-    RAISE EXCEPTION 'invalid allocation disposition' USING ERRCODE='42501';
+      RAISE EXCEPTION 'invalid allocation disposition' USING ERRCODE='42501';
+    END IF;
   END IF;
   committed:=clock_timestamp();
-  IF extract(epoch FROM committed)*1000 >= decision.valid_until_ms OR NOT EXISTS (
+  IF committed>=approval.expires_at OR extract(epoch FROM committed)*1000 >= decision.valid_until_ms OR NOT EXISTS (
     SELECT FROM web_sessions w WHERE w.id=sid AND w.expires_at>committed AND w.revoked_at IS NULL)
   THEN RAISE EXCEPTION 'permission expired' USING ERRCODE='42501'; END IF;
   operation:='release_command_'||gen_random_uuid();
@@ -261,7 +366,7 @@ BEGIN
     INTO STRICT after_minor FROM external_payment_bills b JOIN external_payment_allocations a ON a.bill_id=b.id
     LEFT JOIN external_payment_allocation_releases l ON l.allocation_id=a.id WHERE b.id=bill GROUP BY b.amount_minor;
   IF after_minor IS DISTINCT FROM (impact->>'projectedRemainingMinor')::integer THEN RAISE EXCEPTION 'release balance mismatch'; END IF;
-  result:=jsonb_build_object('receiptId',receipt_key,'eventId',event_key,'allocationId',part,
+  result:=jsonb_build_object('receiptId',receipt_key,'authorizationId',approval.id,'eventId',event_key,'allocationId',part,
     'originalFactId',impact->'originalFactId','reversalFactId',impact->'reversalFactId','reference',impact->'reference',
     'amountMinor',impact->'amountMinor','actorId',actor,'actor',username,'committedAt',committed,
     'beforeRemainingMinor',impact->'currentRemainingMinor','remainingMinor',after_minor);
@@ -273,8 +378,8 @@ BEGIN
   INSERT INTO audit_entries(id,subject_id,credential_id,action,decision,command_id,correlation_id,reason,target_refs,metadata)
     VALUES('audit_'||gen_random_uuid(),actor,sid,action_name,'ALLOWED',operation,operation,
       jsonb_build_object('code',action_name,'note','将本份已冲销的房费占用退回本物业原流水可分配余额'),
-      jsonb_build_array(prop,ord,bill,part),jsonb_build_object('authorization',directive,
-        'authorizationDigest',encode(sha256(convert_to(public.qintopia_reconciliation_json(directive),'UTF8')),'hex'),
+      jsonb_build_array(prop,ord,bill,part),jsonb_build_object('confirmationId',approval.id,'authorization',native_doc,
+        'issuerDisposition',directive,'authorizationDigest',encode(sha256(convert_to(public.qintopia_reconciliation_json(native_doc),'UTF8')),'hex'),
         'sessionId',sid,'database',current_database(),'service',session_user,'recoveryEvidence',recovery,'receipt',result));
   UPDATE command_executions SET state='APPLIED',completed_at=committed WHERE id=operation;
   -- This service transaction contains exactly one posting. Run the deferred
@@ -282,6 +387,6 @@ BEGIN
   SET CONSTRAINTS ALL IMMEDIATE;
   RETURN result;
 END $$;
-REVOKE ALL ON FUNCTION public.qintopia_release_reversed_lodging_allocation(text,text,text,text,text,text,text,jsonb,text) FROM PUBLIC;
-GRANT EXECUTE ON FUNCTION public.qintopia_release_reversed_lodging_allocation(text,text,text,text,text,text,text,jsonb,text)
+REVOKE ALL ON FUNCTION public.qintopia_release_reversed_lodging_allocation(text,text,text,text,text,text,text,jsonb,text,text) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION public.qintopia_release_reversed_lodging_allocation(text,text,text,text,text,text,text,jsonb,text,text)
   TO qintopia_reconciliation_service;

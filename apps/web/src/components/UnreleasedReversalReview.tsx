@@ -76,7 +76,7 @@ function ReleaseImpact({propertyId, orderId, item, blocked, refresh}: {
     {error ? <InlineError title={error instanceof ApiError && error.status === 403
       ? "本笔分配的办理权限未通过核验" : "未能完成本笔分配操作"} error={error} /> : null}
     {impact && <p role="status">当前可分配 {formatMinor(impact.currentRemainingMinor, "CNY")}，
-      若仅释放本笔，预计可分配 {formatMinor(impact.projectedRemainingMinor, "CNY")}。</p>}
+      释放后可分配 {formatMinor(impact.projectedRemainingMinor, "CNY")}。确认后将以当前账号授权，把本笔房费退回本物业原流水。</p>}
     {impact && !receipt && !record && <button type="button" className="button button-secondary" disabled={loading || blocked}
       onClick={() => void confirmRequest()}>确认提交本笔释放申请</button>}
     {record?.status === "RELEASED_AT_REVERSAL" && <OriginalRelease receipt={record.receipt} />}

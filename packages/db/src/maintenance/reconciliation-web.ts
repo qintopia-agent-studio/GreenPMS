@@ -9,7 +9,8 @@ import { readRecoveryEvidence } from "./reconciliation-recovery.ts";
 export const reconciliationSocket = "/run/greenpms-reconciliation/pms.sock";
 const role = "qintopia_reconciliation_service";
 const routine = "public.qintopia_reconcile_original_bill(text,text,text,text,text,text,text,jsonb,text)";
-const releaseRoutine = "public.qintopia_release_reversed_lodging_allocation(text,text,text,text,text,text,text,jsonb,text)";
+const releaseRoutine = "public.qintopia_release_reversed_lodging_allocation(text,text,text,text,text,text,text,jsonb,text,text)";
+const authorizeRoutine = "public.qintopia_authorize_lodging_allocation_release(text,text,text,text,text,text,text,jsonb)";
 
 // Reject drift even if the credential can still call the posting function.
 export async function requireReconciliationConnection() {
@@ -30,6 +31,8 @@ export async function requireReconciliationConnection() {
           AND (has_any_column_privilege(r.oid,c.oid,'SELECT,INSERT,UPDATE,REFERENCES') OR has_table_privilege(r.oid,c.oid,'DELETE,TRUNCATE,TRIGGER')))
         AND has_function_privilege(r.oid,to_regprocedure(${routine}),'EXECUTE')
         AND has_function_privilege(r.oid,to_regprocedure(${releaseRoutine}),'EXECUTE')
+        AND has_function_privilege('qintopia_runtime',to_regprocedure(${authorizeRoutine}),'EXECUTE')
+        AND NOT has_function_privilege('qintopia_runtime',to_regprocedure(${releaseRoutine}),'EXECUTE')
         AND NOT has_schema_privilege(r.oid,to_regnamespace('pms_release_permissions'),'USAGE,CREATE')
         AND NOT has_schema_privilege('qintopia_runtime',to_regnamespace('pms_release_permissions'),'USAGE,CREATE')
         AND NOT EXISTS(SELECT FROM pg_class private_rel JOIN pg_namespace n ON n.oid=private_rel.relnamespace
@@ -71,8 +74,8 @@ export function createReconciliationService(recovery = readRecoveryEvidence) {
       body += chunk.toString();
       if (Buffer.byteLength(body) > 8192) return send(413, {});
     }
-    const { target, mode, sessionId, secret, ticket, impact } = JSON.parse(body);
-    if (!target || ![target.property,target.order,target.bill,target.subject,sessionId,secret,...(release ? [target.allocation] : [])].every(
+    const { target, mode, sessionId, secret, ticket, impact, confirmationId } = JSON.parse(body);
+    if (!target || ![target.property,target.order,target.bill,target.subject,sessionId,secret,...(release ? [target.allocation,confirmationId] : [])].every(
       value => typeof value === "string" && value.length > 0 && value.length <= 300)
       || (release ? !impact || typeof impact !== "object" || Array.isArray(impact) : !["preview","execute"].includes(mode))) return send(400, {});
     requirePaymentAllocationEnabled();
@@ -82,7 +85,7 @@ export function createReconciliationService(recovery = readRecoveryEvidence) {
       // Bind the verifier to this target and preview. The browser cookie itself
       // never becomes a database query parameter.
       const intent = release ? ["RELEASE_REVERSED_LODGING_ALLOCATION", target.property, target.order, target.bill,
-        target.allocation, target.subject, sessionId, impact] : [target.property, target.order, target.bill,
+        target.allocation, target.subject, sessionId, impact, confirmationId] : [target.property, target.order, target.bill,
         target.subject, sessionId, mode, ticket?.mac ?? null];
       const sessionProof = sha256(stableJson(intent) + sha256(secret));
       const result = await db.transaction().execute(async trx => {
@@ -90,7 +93,7 @@ export function createReconciliationService(recovery = readRecoveryEvidence) {
         await sql`SET LOCAL statement_timeout='45s'`.execute(trx);
         if (release) return (await sql<{result: unknown}>`SELECT public.qintopia_release_reversed_lodging_allocation(
           ${target.property},${target.order},${target.bill},${target.allocation},${target.subject},${sessionId},${sessionProof},
-          ${JSON.stringify(impact)}::jsonb,${evidence}) AS result`.execute(trx)).rows[0]!.result;
+          ${JSON.stringify(impact)}::jsonb,${evidence},${confirmationId}) AS result`.execute(trx)).rows[0]!.result;
         return (await sql<{result: unknown}>`SELECT public.qintopia_reconcile_original_bill(
           ${target.property},${target.order},${target.bill},${target.subject},${sessionId},${sessionProof},
           ${mode},${JSON.stringify(ticket ?? null)}::jsonb,${evidence}) AS result`.execute(trx)).rows[0]!.result;

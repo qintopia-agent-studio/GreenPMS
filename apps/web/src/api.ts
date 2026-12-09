@@ -193,7 +193,7 @@ type OriginalReleaseReceipt = {
   receiptId: string; eventId: string; allocationId: string; originalFactId: string; reversalFactId: string;
   reference: string; amountMinor: number; actorId: string; actor: string; committedAt: string;
 };
-type StandaloneReleaseReceipt = OriginalReleaseReceipt & {beforeRemainingMinor: number; remainingMinor: number};
+type StandaloneReleaseReceipt = OriginalReleaseReceipt & {authorizationId: string; beforeRemainingMinor: number; remainingMinor: number};
 
 type AllocationReleaseImpact = {
   reference: string; allocationId: string; originalFactId: string; reversalFactId: string;
