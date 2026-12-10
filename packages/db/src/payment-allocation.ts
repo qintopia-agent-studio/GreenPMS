@@ -37,6 +37,68 @@ export async function assertNoUnassignedRefund(db: Db, propertyId: string, billI
     ) pending`.execute(db)).rows[0]?.pending;
   if (pending) throw new DomainError('AGGREGATE_VERSION_CONFLICT','原收款存在尚未完成归属的退款，请先核对退款',409);
 }
+// Resolve the link from the selected fact, never from a typed transaction number.
+export async function reversalMatch(db: Db, propertyId: string, fact: {
+  fact_id: string; fact_type: string; order_id: string; references_fact_id: string | null;
+  method: string; amount_minor: number; currency: string; transaction_reference: string | null;
+  refund_reference: string | null; external_payment_bill_id: string | null;
+}, lock: boolean) {
+  const allocation = await db.selectFrom('external_payment_allocations').select(['id', 'bill_id', 'amount_minor'])
+    .where('collection_fact_id', '=', fact.fact_id).executeTakeFirst();
+  const legacy = (await sql<{bill_id: string}>`SELECT bill_id FROM external_payment_matches
+    WHERE collection_fact_id=${fact.fact_id}`.execute(db)).rows[0];
+  const invalid = () => new DomainError('AGGREGATE_VERSION_CONFLICT', '这笔登记的流水匹配依据不完整或已变化，请重新核对', 409);
+  if (!allocation) {
+    if (legacy || fact.external_payment_bill_id) throw invalid();
+    // The historical linker has no date or reversal cutoff. A refund without its own
+    // reference is only marked for review, never linked (060, early return).
+    if (fact.method === 'WECOM' && fact.currency === 'CNY') {
+      const linkableRefund = fact.fact_type === 'REFUND' && fact.refund_reference && fact.references_fact_id
+        && (await db.selectFrom('collection_facts').select('transaction_reference')
+          .where('fact_id', '=', fact.references_fact_id).executeTakeFirst())?.transaction_reference;
+      if ((fact.fact_type === 'COLLECTION' && fact.transaction_reference) || linkableRefund) {
+        const guard = await sql`SELECT 1 FROM schema_migrations WHERE name='091_order_only_reversal_late_match.sql'`.execute(db);
+        if (!guard.rows.length) throw new DomainError('AGGREGATE_VERSION_CONFLICT', '这笔企微登记仍可能在同步后匹配，请先核对流水', 409);
+      }
+    }
+    return undefined;
+  }
+  if (!paymentAllocationEnabled()) throw new DomainError('VALIDATION_ERROR', '当前未启用撤销匹配，不能单独冲销这笔登记');
+  if (allocation.amount_minor !== fact.amount_minor || fact.method !== 'WECOM'
+    || (legacy && legacy.bill_id !== allocation.bill_id)
+    || (fact.external_payment_bill_id && fact.external_payment_bill_id !== allocation.bill_id)) throw invalid();
+  let parentBillId: string | null = null;
+  if (fact.fact_type === 'REFUND') {
+    if (!fact.references_fact_id) throw invalid();
+    const parent = await fundingSource(db, propertyId, fact.references_fact_id);
+    if (parent.order_id !== fact.order_id || !parent.bill_id || parent.reversed) throw invalid();
+    parentBillId = parent.bill_id;
+  }
+  // Match qintopia_allocation_lock's ID order; do not lock the refund before its parent.
+  if (lock) await sql`SELECT id FROM external_payment_bills WHERE property_id=${propertyId}
+    AND id IN (${allocation.bill_id},${parentBillId}) ORDER BY id FOR UPDATE`.execute(db);
+  const bill = (await sql<{reference: string; occupied: boolean}>`
+    SELECT b.reference,
+      (EXISTS (SELECT FROM external_payment_matches WHERE bill_id=b.id AND membership_payment_fact_id IS NOT NULL)
+       OR EXISTS (SELECT FROM membership_payment_facts WHERE source_collection_fact_id=${fact.fact_id})
+       OR EXISTS (SELECT FROM stay_collection_membership_transfers WHERE source_collection_fact_id=${fact.fact_id})) occupied
+    FROM external_payment_bills b JOIN external_payment_sources s ON s.id=b.source_id AND s.enabled
+    JOIN external_payment_accounts acct ON acct.source_id=b.source_id AND acct.merchant_id=b.merchant_id AND acct.property_id=b.property_id
+    WHERE b.id=${allocation.bill_id} AND b.property_id=${propertyId} AND b.kind=${fact.fact_type}
+      AND b.state='SUCCESS' AND NOT b.needs_review AND b.amount_minor>=${fact.amount_minor} AND b.occurred_at>=s.matching_since
+      AND (${parentBillId}::text IS NULL OR EXISTS (SELECT FROM external_payment_bills p
+        WHERE p.id=${parentBillId} AND p.kind='COLLECTION' AND p.property_id=b.property_id
+          AND p.source_id=b.source_id AND p.merchant_id=b.merchant_id AND p.reference=b.transaction_id
+          AND p.original_trade_no=b.original_trade_no AND p.state='SUCCESS' AND NOT p.needs_review
+          AND p.amount_minor>=${fact.amount_minor} AND p.occurred_at>=s.matching_since
+          AND NOT EXISTS (SELECT FROM external_payment_bills d WHERE d.id<>p.id AND d.kind=p.kind
+            AND d.property_id=p.property_id AND d.reference=p.reference)))
+      AND NOT EXISTS (SELECT FROM external_payment_bills d WHERE d.id<>b.id AND d.kind=b.kind AND d.property_id=b.property_id AND d.reference=b.reference)
+      AND NOT EXISTS (SELECT FROM external_payment_allocation_releases WHERE allocation_id=${allocation.id})`.execute(db)).rows[0];
+  if (!bill?.reference?.trim()) throw invalid();
+  if (bill.occupied) throw new DomainError('AGGREGATE_VERSION_CONFLICT', '这笔款项已有会员资金占用，不能撤销匹配', 409);
+  return { id: allocation.id, bill_id: allocation.bill_id, reference: bill.reference };
+}
 export async function listPaymentAllocations(db: Db, propertyId: string, query: PaymentAllocationQuery): Promise<PaymentAllocationList> {
   const source = (await sql<{enabled:boolean;last_synced_at:Date|null;has_error:boolean}>`SELECT bool_or(s.enabled) enabled,min(s.last_success_at) last_synced_at,
     bool_or(s.last_error_code IS NOT NULL) has_error FROM external_payment_sources s JOIN external_payment_accounts a ON a.source_id=s.id WHERE a.property_id=${propertyId}`.execute(db)).rows[0];

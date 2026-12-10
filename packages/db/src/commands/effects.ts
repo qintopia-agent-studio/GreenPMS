@@ -3,7 +3,7 @@ import { buildMembershipCatalogEffect, requireMembershipProduct } from "../membe
 import { buildChannelFundsEffect, channelOperatingSummary, externalChannel } from "../channel-operating.ts";
 import { canRepriceOrder, channelRecognitionDelta, validateOrderTargetAmount } from "@qintopia/domain";
 import { buildRetainedFundsEffect, isRetainedFundsCommand } from "../retained-funds.ts";
-import { fundingSource, assertNoUnassignedRefund, requirePaymentAllocationEnabled } from "../payment-allocation.ts";
+import { reversalMatch, fundingSource, assertNoUnassignedRefund, requirePaymentAllocationEnabled } from "../payment-allocation.ts";
 import { sql } from "kysely";
 import { buildCheckoutReversalEffect } from "./checkout-reversal.ts";
 import { buildCompanionEffect } from "./companions.ts";
@@ -1017,7 +1017,7 @@ function pricingDecisionEffect(
 }
 
 export async function buildCommandEffect(db: DbExecutor, commandType: CommandType, rawInput: unknown, lockPayments = false): Promise<BuiltCommandEffect> {
-  let built = await buildRawCommandEffect(db, commandType, rawInput);
+  let built = await buildRawCommandEffect(db, commandType, rawInput, lockPayments);
   if (["REPRICE_ORDER","RESCHEDULE_STAY","EXTEND_STAY","SHORTEN_STAY","MOVE_UNIT"].includes(commandType) && typeof built.effect.orderId === "string") {
     const channel = await channelOperatingSummary(db,built.propertyId,built.effect.orderId);
     if (channel) {
@@ -1033,7 +1033,7 @@ export async function buildCommandEffect(db: DbExecutor, commandType: CommandTyp
   return payments.length ? finalize(built.propertyId, built.effect, { ...built.basisVersions, externalPayments: payments }) : built;
 }
 
-async function buildRawCommandEffect(db: DbExecutor, commandType: CommandType, rawInput: unknown): Promise<BuiltCommandEffect> {
+async function buildRawCommandEffect(db: DbExecutor, commandType: CommandType, rawInput: unknown, lockPayments: boolean): Promise<BuiltCommandEffect> {
   const input = requireObject(rawInput);
   const propertyId = requireString(input, "propertyId");
   if (commandType === "MANAGE_MEMBERSHIP_CATALOG") return buildMembershipCatalogEffect(db, input);
@@ -3142,7 +3142,12 @@ async function buildRawCommandEffect(db: DbExecutor, commandType: CommandType, r
   }
 
   if (commandType === "REVERSE_FACT") {
+    const actualMatch = input.allocationHandling === "ACTUAL_MATCH";
+    if (input.allocationHandling !== undefined && (!actualMatch || input.releaseExternalPaymentAllocation !== undefined)) {
+      throw new DomainError("VALIDATION_ERROR", "冲销的匹配办理方式不一致，请重新核对");
+    }
     if (externalChannel(context.order.booking_channel_code)) {
+      if (actualMatch) throw new DomainError("VALIDATION_ERROR", "渠道退款请从渠道退款记录办理误录撤销");
       const channel = await buildChannelFundsEffect(db, propertyId, orderId, "REVERSE_FACT", input);
       return finalize(propertyId, channel.effect, { ...baseBasis, ...channel.basis });
     }
@@ -3164,15 +3169,16 @@ async function buildRawCommandEffect(db: DbExecutor, commandType: CommandType, r
     }
     if ((await sql<{used:boolean}>`SELECT EXISTS(SELECT 1 FROM retained_fund_entries e WHERE e.refund_fact_id=${reversesFactId}) used`.execute(db)).rows[0]?.used)
       throw new DomainError("VALIDATION_ERROR", "留存退款记录需专项核对，不能直接冲销");
-    if (original.fact_type === "REFUND" && input.releaseExternalPaymentAllocation !== true
+    const match = actualMatch ? await reversalMatch(db, propertyId, original, lockPayments) : undefined;
+    if (original.fact_type === "REFUND" && !actualMatch && input.releaseExternalPaymentAllocation !== true
       && (await sql<{ present: boolean }>`SELECT EXISTS(SELECT 1 FROM external_payment_allocations WHERE collection_fact_id=${reversesFactId}) present`.execute(db)).rows[0]?.present) {
-      throw new DomainError("VALIDATION_ERROR", "真实退款只能受控撤销归属；请勾选同时撤销流水归属，不能恢复已经退走的资金");
+      throw new DomainError("VALIDATION_ERROR", "真实退款只能受控撤销归属；请核对退款与订单的匹配，不能恢复已经退走的资金");
     }
     let releaseAllocationId: string | undefined;
-    if (input.releaseExternalPaymentAllocation === true) {
+    if (match || input.releaseExternalPaymentAllocation === true) {
       requirePaymentAllocationEnabled();
       if (original.fact_type !== "COLLECTION" && original.fact_type !== "REFUND") throw new DomainError("VALIDATION_ERROR", "这里只能释放收款或退款分配");
-      const allocation = (await sql<{id:string;bill_id:string}>`SELECT a.id,a.bill_id FROM external_payment_allocations a
+      const allocation = match ?? (await sql<{id:string;bill_id:string}>`SELECT a.id,a.bill_id FROM external_payment_allocations a
         WHERE a.collection_fact_id=${reversesFactId} AND NOT EXISTS(SELECT 1 FROM external_payment_allocation_releases x WHERE x.allocation_id=a.id)`.execute(db)).rows[0];
       if (!allocation) throw new DomainError("VALIDATION_ERROR", "没有可撤销的收退款分配");
       if (original.fact_type === "COLLECTION") await assertNoUnassignedRefund(db, propertyId, allocation.bill_id);
@@ -3180,12 +3186,15 @@ async function buildRawCommandEffect(db: DbExecutor, commandType: CommandType, r
     }
 
     const reversal = await db.selectFrom("collection_facts").select("fact_id").where("reverses_fact_id", "=", reversesFactId).executeTakeFirst();
-    if (reversal) throw new DomainError("FACT_ALREADY_REVERSED", "Fact is already reversed", 409);
+    if (reversal) throw new DomainError("FACT_ALREADY_REVERSED", "这笔记录已经冲销，请刷新核对", 409);
     const activeRefunded = original.fact_type === "COLLECTION" ? await activeRefundedAmount(db, reversesFactId) : 0;
     if (activeRefunded > 0) {
-      throw new DomainError("REFUND_LIMIT_EXCEEDED", "Reverse active refunds before reversing their collection", 409, false, { activeRefunded });
+      throw new DomainError("REFUND_LIMIT_EXCEEDED", "这笔收款已有退款占用，不能冲销，请先核对退款记录", 409, false, { activeRefunded });
     }
-    return finalize(propertyId, { orderId, reversesFactId, amountMinor: original.amount_minor, netEffectMinor: -original.net_effect_minor, currency: original.currency, note: requireString(input, "note"), ...(releaseAllocationId ? { releaseExternalPaymentAllocation: true, releaseAllocationId } : {}) }, { ...baseBasis, originalFact: original, activeRefunded });
+    return finalize(propertyId, { orderId, reversesFactId, amountMinor: original.amount_minor, netEffectMinor: -original.net_effect_minor, currency: original.currency, note: requireString(input, "note"),
+      ...(actualMatch ? { originalFactType: original.fact_type, matchOutcome: match ? original.fact_type : "ORDER_ONLY",
+        ...(match ? {matchedBillId: match.bill_id, matchedReference: match.reference} : {}) } : {}),
+      ...(releaseAllocationId ? { releaseExternalPaymentAllocation: true, releaseAllocationId } : {}) }, { ...baseBasis, originalFact: original, activeRefunded });
   }
 
   if (commandType === "CHECK_IN") {

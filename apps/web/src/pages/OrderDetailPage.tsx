@@ -512,6 +512,23 @@ export function collectionFactCanReverse(
     && !reversedFactIds.has(candidate.fact_id));
 }
 
+export function reversalRecordLabel(fact: CollectionFactDto): string {
+  if (fact.method !== "WECOM") {
+    const method = collectionMethodLabel(fact.method);
+    const reference = fact.transaction_reference?.trim();
+    return fact.method !== "CASH" && reference ? `${method} · ${reference}` : method;
+  }
+  const refund = fact.fact_type === "REFUND";
+  const reference = (refund ? fact.refund_reference : fact.transaction_reference)?.trim();
+  const label = refund ? "企微退款单号" : "企微收款单号";
+  return reference ? `${label} ${reference}` : `${label}未记录`;
+}
+
+export function restoreReversalSelection(facts: readonly Pick<CollectionFactDto, "fact_id">[], requestedId?: string, note = "") {
+  if (requestedId !== undefined && !facts.some(fact => fact.fact_id === requestedId)) return {id: "", note: ""};
+  return {id: requestedId ?? facts[0]?.fact_id ?? "", note};
+}
+
 export function buildReverseFactRequest(
   view: Pick<OrderViewDto, "order">,
   fact: CollectionFactDto,
@@ -521,10 +538,11 @@ export function buildReverseFactRequest(
   return {
     commandType: "REVERSE_FACT",
     title: formTitles.REVERSE_FACT,
-    description: "系统将追加一条反向冲销记录，用于抵销所选收退款事实；原记录不会被删除。",
+    description: "确认后更正本单登记，原记录保留。",
     input: {
       propertyId: view.order.property_id,
       orderId: view.order.id,
+      allocationHandling: "ACTUAL_MATCH",
       reversesFactId: fact.fact_id,
       note: trimmedNote
     },
@@ -1465,21 +1483,10 @@ function OtherActionFormDialog({ action, view, initialFactId, draft, writeBlocke
 }) {
   const reversibleFacts = view.collectionFacts.filter((fact) => collectionFactCanReverse(view.collectionFacts, fact, true));
   const draftReverseFactId = typeof draft?.input.reversesFactId === "string" ? draft.input.reversesFactId : undefined;
-  const initialReverseFactId = action === "REVERSE_FACT"
-    ? (initialFactId && reversibleFacts.some((fact) => fact.fact_id === initialFactId)
-      ? initialFactId
-      : draftReverseFactId && reversibleFacts.some((fact) => fact.fact_id === draftReverseFactId)
-        ? draftReverseFactId
-        : reversibleFacts[0]?.fact_id ?? "")
-    : "";
-  const initialReverseNote = typeof draft?.input.note === "string"
-    ? draft.input.note
-    : draft?.initialReason?.note ?? "";
-  const [note, setNote] = useState(initialReverseNote);
-  const [reverseFactId, setReverseFactId] = useState(initialReverseFactId);
-  const [releaseAllocation, setReleaseAllocation] = useState(false);
-  const [allocationEnabled, setAllocationEnabled] = useState(false);
-  useEffect(() => {const c = new AbortController(); void api.paymentAllocations({propertyId: view.order.property_id, kind: "COLLECTION", limit: "1"}, c.signal).then(data => {if(!c.signal.aborted) setAllocationEnabled(data.enabled);}).catch(() => {});return () => c.abort();}, [view.order.property_id]);
+  const restored = restoreReversalSelection(reversibleFacts, draftReverseFactId ?? initialFactId,
+    typeof draft?.input.note === "string" ? draft.input.note : draft?.initialReason?.note);
+  const [note, setNote] = useState(restored.note);
+  const [reverseFactId, setReverseFactId] = useState(restored.id);
   const selectedReverseFact = action === "REVERSE_FACT"
     ? reversibleFacts.find((fact) => fact.fact_id === reverseFactId)
     : undefined;
@@ -1513,9 +1520,7 @@ function OtherActionFormDialog({ action, view, initialFactId, draft, writeBlocke
         setValidationError(new Error("必须填写冲销原因"));
         return;
       }
-      const request = buildReverseFactRequest(view, selectedReverseFact, trimmedNote);
-      if (allocationEnabled && releaseAllocation && ["COLLECTION", "REFUND"].includes(selectedReverseFact.fact_type)) request.input.releaseExternalPaymentAllocation = true;
-      onSubmit(request);
+      onSubmit(buildReverseFactRequest(view, selectedReverseFact, trimmedNote));
       return;
     }
     if (action === "SHORTEN_STAY" || action === "EXTEND_STAY") {
@@ -1545,7 +1550,7 @@ function OtherActionFormDialog({ action, view, initialFactId, draft, writeBlocke
   }
 
   return (
-    <Modal title={formTitles[action]} onClose={onClose} footer={null}>
+    <Modal title={formTitles[action]} onClose={onClose} footer={null} {...(action === "REVERSE_FACT" ? { className: "order-reversal-modal" } : {})}>
       <form className="modal-form" onSubmit={submit} noValidate>
         <InlineError error={validationError} title="无法继续" />
         {action === "REVERSE_FACT" ? (
@@ -1553,13 +1558,13 @@ function OtherActionFormDialog({ action, view, initialFactId, draft, writeBlocke
             {reversibleFacts.length === 0 ? (
               <div className="span-two form-field-note" role="status">
                 <strong>该订单当前没有可冲销的收退款记录</strong>
-                <span>只能冲销尚未被冲销、且没有有效退款占用的收款或退款记录。</span>
+                <span>已冲销的记录不能再选；收款已有退款时，请先核对退款记录。</span>
               </div>
             ) : <>
-              <label className="span-two">选择要冲销的记录<select value={reverseFactId} onChange={(event) => { setReverseFactId(event.target.value); setReleaseAllocation(false); setValidationError(undefined); }} required data-testid="reverse-fact-id">{reversibleFacts.map((fact) => <option key={fact.fact_id} value={fact.fact_id}>{collectionFactTypeLabel(fact.fact_type)} · {formatDateTime(fact.created_at)} · 净影响 {formatMinor(fact.net_effect_minor, fact.currency)} · {collectionFactTransactionReferenceLabel(view.collectionFacts, fact)}</option>)}</select></label>
+              <label className="span-two">选择要冲销的记录<select value={selectedReverseFact?.fact_id ?? ""} onChange={(event) => { setNote(""); setReverseFactId(event.target.value); setValidationError(undefined); }} required data-testid="reverse-fact-id">{!selectedReverseFact ? <option value="" disabled>原记录已不能冲销，请重新选择</option> : null}{reversibleFacts.map((fact) => <option key={fact.fact_id} value={fact.fact_id}>{collectionFactTypeLabel(fact.fact_type)} · {formatDateTime(fact.created_at)} · {formatMinor(fact.amount_minor, fact.currency)} · {reversalRecordLabel(fact)}</option>)}</select></label>
               {selectedReverseFact ? <div className="span-two form-field-note" role="status" data-testid="reverse-fact-summary">
-                <strong>追加反向冲销记录</strong>
-                <span>原{collectionFactTypeLabel(selectedReverseFact.fact_type)}记录不会被删除；冲销后抵销净影响 {formatMinor(selectedReverseFact.net_effect_minor, selectedReverseFact.currency)}。</span>
+                <strong style={{overflowWrap: "anywhere"}}>{reversalRecordLabel(selectedReverseFact)}</strong>
+                <span>先看本单已收金额会怎样变化，再决定是否确认。</span>
               </div> : null}
               <label className="span-two">冲销原因<textarea rows={3} value={note} onChange={(event) => { setNote(event.target.value); setValidationError(undefined); }} required maxLength={1000} data-testid="reverse-fact-note" /></label>
             </>}
@@ -1576,8 +1581,7 @@ function OtherActionFormDialog({ action, view, initialFactId, draft, writeBlocke
             <label>金额更正原因<textarea value={repriceReason} onChange={(event) => { setRepriceReason(event.target.value); setValidationError(undefined); }} required maxLength={1000} rows={3} data-testid="reprice-reason" /></label>
           </div>
         ) : null}
-        {action === "REVERSE_FACT" && allocationEnabled && selectedReverseFact && ["COLLECTION", "REFUND"].includes(selectedReverseFact.fact_type) ? <label><input type="checkbox" checked={releaseAllocation} onChange={e => setReleaseAllocation(e.target.checked)}/>同时撤销流水归属以便重新分配（不改变实际收退款；撤销退款归属不会恢复原收款可用额度）</label> : null}
-        <div className="form-actions"><button type="button" className="button button-secondary" onClick={onClose}>取消</button><button type="submit" className="button button-primary" disabled={writeBlocked || (action === "REVERSE_FACT" && reversibleFacts.length === 0)}>继续核对</button></div>
+        <div className="form-actions"><button type="button" className="button button-secondary" onClick={onClose}>取消</button><button type="submit" className="button button-primary" disabled={writeBlocked || (action === "REVERSE_FACT" && !selectedReverseFact)}>继续核对</button></div>
       </form>
     </Modal>
   );
@@ -1617,7 +1621,7 @@ export function FactActions({ fact, facts, canRefund, canReverse, disabled, onRe
   canReverse: boolean;
   disabled: boolean;
   onRefund: () => void;
-  onReverse: () => void;
+  onReverse: (trigger: HTMLButtonElement) => void;
 }) {
   const reverseHelpId = useId();
   const reverseButtonRef = useRef<HTMLButtonElement>(null);
@@ -1644,7 +1648,7 @@ export function FactActions({ fact, facts, canRefund, canReverse, disabled, onRe
     <div className="row-actions">
       {canRefund && fact.fact_type === "COLLECTION" ? <button className="button button-secondary fact-action-button fact-refund-button" type="button" onClick={onRefund} disabled={disabled} aria-label={`为 ${fact.transaction_reference ?? "这笔收款"} 记录退款`} data-order-action="RECORD_REFUND">退款</button> : null}
       {canReverse ? <span className="fact-reverse-action">
-        <button ref={reverseButtonRef} className="button button-secondary fact-action-button fact-reverse-button" type="button" onClick={onReverse} onMouseEnter={showReverseHelp} onMouseLeave={() => setReverseHelpPosition(undefined)} onFocus={showReverseHelp} onBlur={() => setReverseHelpPosition(undefined)} disabled={disabled} aria-label={`冲销${collectionFactTypeLabel(fact.fact_type)} ${collectionFactTransactionReferenceLabel(facts, fact)}`} aria-describedby={reverseHelpId} data-order-action="REVERSE_FACT">冲销</button>
+        <button ref={reverseButtonRef} className="button button-secondary fact-action-button fact-reverse-button" type="button" onClick={event => onReverse(event.currentTarget)} onMouseEnter={showReverseHelp} onMouseLeave={() => setReverseHelpPosition(undefined)} onFocus={showReverseHelp} onBlur={() => setReverseHelpPosition(undefined)} disabled={disabled} aria-label={`冲销${collectionFactTypeLabel(fact.fact_type)} ${reversalRecordLabel(fact)}`} aria-describedby={reverseHelpId} data-order-action="REVERSE_FACT">冲销</button>
         <span className="sr-only" id={reverseHelpId}>{reverseHelpText}</span>
         {reverseHelpPosition && typeof document !== "undefined" ? createPortal(
           <span className="fact-reverse-help" role="tooltip" style={reverseHelpPosition}>{reverseHelpText}</span>,
@@ -1717,6 +1721,18 @@ function ScopedOrderDetailPage() {
   const [pendingStayMembershipUpgrade, setPendingStayMembershipUpgrade] = useState<StayMembershipUpgradeIntent>();
   const [initialFactId, setInitialFactId] = useState<string>();
   const [command, setCommand] = useState<CommandRequest>();
+  const reversalTrigger = useRef<HTMLButtonElement | null>(null);
+  useEffect(() => {
+    const trigger = reversalTrigger.current;
+    if (!trigger || formAction === "REVERSE_FACT" || command?.commandType === "REVERSE_FACT") return;
+    const frame = window.requestAnimationFrame(() => {
+      reversalTrigger.current = null;
+      if (trigger.isConnected && !trigger.disabled && !document.querySelector("dialog[open]") && document.activeElement === document.body) {
+        trigger.focus({ preventScroll: true });
+      }
+    });
+    return () => window.cancelAnimationFrame(frame);
+  }, [formAction, command]);
   const [commandDraft, setCommandDraft] = useState<CommandRequest>();
   const [recoveryDialogOpen, setRecoveryDialogOpen] = useState(false);
   const refreshOrderRef = useRef<() => void>(() => {});
@@ -2225,7 +2241,7 @@ function ScopedOrderDetailPage() {
       {(meta.reversedAllocationReviewProperties?.includes(view.order.property_id) || principalCan(principal, view.order.property_id, "RECORD_COLLECTION")) && view.collectionFacts.some(fact => fact.fact_type === "REVERSAL") && (
         <UnreleasedReversalReview admin={!!meta.reversedAllocationReviewProperties?.includes(view.order.property_id)} key={principalOrderScope+view.order.id} onCommitted={() => refreshOrderRef.current?.()} blocked={orderActionsBlocked} propertyId={view.order.property_id} orderId={view.order.id} />
       )}
-      <section id="order-funds" className="detail-section full-detail" aria-labelledby="facts-heading"><div className="section-title-row"><h2 id="facts-heading">收退款与冲销记录</h2><span>{itemCountLabel(view.collectionFacts.length)}</span></div>{view.collectionFacts.length ? <div className="table-region" role="region" aria-label="收退款与冲销记录表格" tabIndex={0}><table className="data-table compact-table"><thead><tr><th scope="col">序号</th><th scope="col">类型</th><th scope="col">金额</th><th scope="col">净影响</th><th scope="col">外部交易单号</th><th scope="col">收退款方式</th><th scope="col">备注 / 退款原因</th><th scope="col">记录时间</th><th scope="col" className="fact-actions-col">操作</th></tr></thead><tbody>{view.collectionFacts.map((fact, index) => <tr key={fact.fact_id}><td><span className="fact-sequence">{index + 1}</span></td><th scope="row"><StatusBadge value={fact.fact_type} label={collectionFactTypeLabel(fact.fact_type)} /></th><td>{formatMinor(fact.amount_minor, fact.currency)}</td><td>{formatMinor(fact.net_effect_minor, fact.currency)}</td><td>{collectionFactTransactionReferenceLabel(view.collectionFacts, fact)}</td><td>{collectionMethodLabel(fact.method)}</td><td><CollectionFactNote fact={fact} /></td><td>{formatDateTime(fact.created_at)}</td><td><FactActions fact={fact} facts={view.collectionFacts} canRefund={enabledActions.has("RECORD_REFUND") && remainingRefundableMinor(view.collectionFacts, fact) > 0} canReverse={collectionFactCanReverse(view.collectionFacts, fact, enabledActions.has("REVERSE_FACT"))} disabled={orderActionsBlocked} onRefund={() => openForm("RECORD_REFUND", fact.fact_id)} onReverse={() => openForm("REVERSE_FACT", fact.fact_id)} /></td></tr>)}</tbody></table></div> : <EmptyState title={externalChannelFunds ? "渠道资金另有记录" : "尚无收退款记录"} detail={externalChannelFunds ? "渠道退款见上方“渠道成交与退款”；此处保留直接收款与冲销记录。" : "使用订单操作记录第一笔独立收款。"} />}</section>
+      <section id="order-funds" className="detail-section full-detail" aria-labelledby="facts-heading"><div className="section-title-row"><h2 id="facts-heading">收退款与冲销记录</h2><span>{itemCountLabel(view.collectionFacts.length)}</span></div>{view.collectionFacts.length ? <div className="table-region" role="region" aria-label="收退款与冲销记录表格" tabIndex={0}><table className="data-table compact-table"><thead><tr><th scope="col">序号</th><th scope="col">类型</th><th scope="col">金额</th><th scope="col">净影响</th><th scope="col">外部交易单号</th><th scope="col">收退款方式</th><th scope="col">备注 / 退款原因</th><th scope="col">记录时间</th><th scope="col" className="fact-actions-col">操作</th></tr></thead><tbody>{view.collectionFacts.map((fact, index) => <tr key={fact.fact_id}><td><span className="fact-sequence">{index + 1}</span></td><th scope="row"><StatusBadge value={fact.fact_type} label={collectionFactTypeLabel(fact.fact_type)} /></th><td>{formatMinor(fact.amount_minor, fact.currency)}</td><td>{formatMinor(fact.net_effect_minor, fact.currency)}</td><td>{collectionFactTransactionReferenceLabel(view.collectionFacts, fact)}</td><td>{collectionMethodLabel(fact.method)}</td><td><CollectionFactNote fact={fact} /></td><td>{formatDateTime(fact.created_at)}</td><td><FactActions fact={fact} facts={view.collectionFacts} canRefund={enabledActions.has("RECORD_REFUND") && remainingRefundableMinor(view.collectionFacts, fact) > 0} canReverse={collectionFactCanReverse(view.collectionFacts, fact, enabledActions.has("REVERSE_FACT"))} disabled={orderActionsBlocked} onRefund={() => openForm("RECORD_REFUND", fact.fact_id)} onReverse={trigger => { reversalTrigger.current = trigger; openForm("REVERSE_FACT", fact.fact_id); }} /></td></tr>)}</tbody></table></div> : <EmptyState title={externalChannelFunds ? "渠道资金另有记录" : "尚无收退款记录"} detail={externalChannelFunds ? "渠道退款见上方“渠道成交与退款”；此处保留直接收款与冲销记录。" : "使用订单操作记录第一笔独立收款。"} />}</section>
 
       {view.amendments.some((amendment) => amendment.amendment_type === "MANAGE_ORDER_OCCUPANTS") ? <details className="detail-disclosure"><summary>同住人登记记录</summary><section className="detail-section full-detail" aria-labelledby="companion-history-heading">
         <div className="section-title-row"><h2 id="companion-history-heading">同住人登记记录</h2></div>

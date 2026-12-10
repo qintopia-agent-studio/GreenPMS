@@ -138,6 +138,31 @@ describe("daily funds through the public token API", () => {
       403, "INSUFFICIENT_ACCESS", demo.readToken);
   });
 
+  it("returns the order-only reversal receipt on confirm and recovery without resubmitting", async () => {
+    const orderId = await order(1, 40000);
+    const original = await execute("RECORD_COLLECTION", { orderId, amountMinor: 40000, method: "BANK_TRANSFER",
+      transactionReference: "synthetic-unmatched", note: "合成未匹配登记" }, "unmatched");
+    const { preview } = await api.preview("REVERSE_FACT", { orderId, reversesFactId: original.factRefs[0],
+      allocationHandling: "ACTUAL_MATCH", note: "合成订单冲销" }, "order-only-preview");
+    expect(preview.effect.matchOutcome).toBe("ORDER_ONLY");
+    const key = "order-only-confirm";
+    const receipt = await api.confirm(preview, key);
+    expect(receipt).toMatchObject({ commandType: "REVERSE_FACT", executionStatus: "EXECUTED", businessCommitted: true });
+    expect(receipt.factRefs).toHaveLength(1);
+    expect(receipt.result).toEqual({ orderId, factId: receipt.factRefs[0], factType: "REVERSAL", netEffectMinor: -40000,
+      transactionReference: null, matchOutcome: "ORDER_ONLY" });
+    expect(await api.get(`/api/v1/receipts/${receipt.receiptId}`)).toEqual(receipt);
+    expect(await api.get(`/api/v1/commands/${receipt.commandId}`)).toEqual(receipt);
+    const lookup = { propertyId: demo.propertyId, commandType: "REVERSE_FACT", idempotencyKey: key };
+    expect(await api.get(`/api/v1/command-results?${new URLSearchParams(lookup)}`)).toEqual(receipt);
+    const resolved = await app.inject({ method: "POST", url: "/api/v1/command-results/resolve",
+      headers: { ...api.headers, "idempotency-key": "order-only-resolve", "x-correlation-id": "order-only-lookup" }, payload: lookup });
+    expect(resolved.statusCode, resolved.body).toBe(200);
+    expect(resolved.json()).toEqual(receipt);
+    expect((await ledger()).filter(row => row.reverses_fact_id === original.factRefs[0]))
+      .toEqual([expect.objectContaining({ fact_id: receipt.factRefs[0], command_id: receipt.commandId })]);
+  });
+
   it("reverses a mistaken allocation explicitly and preserves its immutable correction history", async () => {
     const orderId = await order(1, 40000);
     await sync([bill("correct-source", 40000)]);

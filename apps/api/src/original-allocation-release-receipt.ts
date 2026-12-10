@@ -33,7 +33,10 @@ export async function originalReleaseReceipts(
     JOIN command_previews p ON p.id=e.metadata->>'previewId' AND p.effect_hash=e.metadata->>'effectHash'
       AND p.subject_id=c.subject_id AND p.property_id=o.property_id AND p.command_type=c.command_type
       AND p.status='USED' AND p.used_at IS NOT NULL
-      AND p.normalized_input @> jsonb_build_object('releaseExternalPaymentAllocation',true,'reversesFactId',f.fact_id,'orderId',o.id)
+      AND p.normalized_input @> jsonb_build_object('reversesFactId',f.fact_id,'orderId',o.id)
+      AND (p.normalized_input @> '{"releaseExternalPaymentAllocation":true}'::jsonb
+        OR (p.normalized_input @> '{"allocationHandling":"ACTUAL_MATCH"}'::jsonb
+          AND p.effect @> jsonb_build_object('matchOutcome','COLLECTION','matchedBillId',b.id,'matchedReference',b.reference)))
       AND p.effect @> jsonb_build_object('releaseExternalPaymentAllocation',true,'releaseAllocationId',a.id,
         'reversesFactId',f.fact_id,'orderId',o.id,'amountMinor',a.amount_minor)
     JOIN payment_allocation_events ev ON ev.bill_id=b.id AND ev.property_id=o.property_id

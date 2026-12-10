@@ -367,6 +367,18 @@ async function openFactFormAndSubmit(
     exact: true
   });
   await expect(factDialog).toBeVisible();
+  let referencesFactId: string | undefined;
+  if (actionName === "退款") {
+    const original = factDialog.getByRole("combobox", { name: /选择原收款/ });
+    const option = original.getByRole("option").filter({ hasText: transactionReference });
+    await expect(option).toHaveCount(1);
+    [referencesFactId] = await original.selectOption({ label: await option.innerText() });
+    expect(referencesFactId).toBeTruthy();
+    const method = factDialog.getByRole("combobox", { name: /退款方式/ });
+    await expect(method).toBeDisabled();
+    await expect(method).toHaveValue("WECOM");
+    await expect(factDialog.getByText("企业微信原路退回", { exact: true })).toBeVisible();
+  }
   const amountInput = factDialog.getByTestId("fact-amount-yuan");
   const continueButton = factDialog.getByRole("button", { name: "下一步", exact: true });
   await expect(amountInput).toHaveValue(expectedInitialAmountYuan);
@@ -376,8 +388,10 @@ async function openFactFormAndSubmit(
   }
   await amountInput.fill(amountYuan);
   if (note) await factDialog.getByTestId(actionName === "退款" ? "refund-reason" : "collection-note").fill(note);
+  let refundReference = "";
   if (actionName === "退款" && await factDialog.getByTestId("refund-reference").count()) {
-    await factDialog.getByTestId("refund-reference").fill(`E2E-REFUND-${crypto.randomUUID()}`);
+    refundReference = `E2E-REFUND-${crypto.randomUUID()}`;
+    await factDialog.getByTestId("refund-reference").fill(refundReference);
   }
   const transactionInput = factDialog.getByTestId("transaction-reference");
   if (await transactionInput.count()) {
@@ -385,7 +399,18 @@ async function openFactFormAndSubmit(
     await expect(factDialog.getByRole("alert")).toContainText(/必须填写(企业微信交易单号|交易单号或流水号)/);
     await transactionInput.fill(transactionReference);
   }
-  await continueButton.click();
+  if (actionName === "退款") {
+    const [response] = await Promise.all([
+      page.waitForResponse(res => new URL(res.url()).pathname === "/api/v1/command-previews"
+        && res.request().method() === "POST" && res.request().postDataJSON()?.commandType === "RECORD_REFUND"),
+      continueButton.click()
+    ]);
+    expect(response.ok()).toBe(true);
+    expect((await response.json()).preview.effect).toMatchObject({ referencesFactId, method: "WECOM", refundReference });
+  } else {
+    await continueButton.click();
+  }
+  return refundReference;
 }
 
 async function submitMemberRegistration(page: Page, options: {
@@ -684,11 +709,13 @@ test("desktop core operating journey", async ({ page }, testInfo: TestInfo) => {
   await expect(shortenedRevision.locator("td").nth(4).locator("strong")).toHaveText("¥0.00");
   await expect(shortenedRevision.locator("td").nth(5)).toHaveText("¥0.00");
 
-  await openFactFormAndSubmit(page, "退款", "30", "", "60");
+  const refundReference = await openFactFormAndSubmit(page, "退款", "30", "TEST-E2E-TXN-COLLECTION-001", "60");
+  expect(refundReference).toMatch(/^E2E-REFUND-/);
   const refundEffect = page.getByTestId("command-effect");
-  await expect(refundEffect).toContainText("原路退回");
+  await expect(refundEffect.getByText("企业微信", { exact: true })).toBeVisible();
+  await expect(refundEffect.getByText("已关联本订单原始记录", { exact: true })).toBeVisible();
   await expect(refundEffect).toContainText("企业微信退款单号");
-  await expect(refundEffect).toContainText("E2E-REFUND-");
+  await expect(refundEffect).toContainText(refundReference);
   await confirmCommand(page, "Partial refund references first collection");
   await closeReceipt(page);
   const fundsRegion = page.locator('.table-region[aria-label="收退款与冲销记录表格"]');
@@ -699,17 +726,20 @@ test("desktop core operating journey", async ({ page }, testInfo: TestInfo) => {
 
   const refundRow = fundsRegion.locator("tbody tr").filter({ hasText: "退款原因：E2E 验证" });
   await expect(refundRow).toHaveCount(1);
-  await refundRow.getByRole("button", { name: /冲销退款/ }).click();
+  await refundRow.getByRole("button", { name: `冲销退款 企微退款单号 ${refundReference}`, exact: true }).click();
   const reverseDialog = page.getByRole("dialog", { name: "登记冲销", exact: true });
   await expect(reverseDialog).toBeVisible();
-  await expect(reverseDialog.getByTestId("reverse-fact-summary")).toContainText("原退款记录不会被删除");
+  await expect(reverseDialog.getByTestId("reverse-fact-summary")).toContainText(`企微退款单号 ${refundReference}`);
   await expect(reverseDialog).not.toContainText(/fact_|order_|REVERSE_FACT|Preview|Receipt|Command/i);
   await reverseDialog.getByRole("button", { name: "继续核对", exact: true }).click();
   await expect(reverseDialog.getByRole("alert")).toContainText("必须填写冲销原因");
   await reverseDialog.getByTestId("reverse-fact-note").fill("退款事实登记错单，冲销后重新核对");
   await reverseDialog.getByRole("button", { name: "继续核对", exact: true }).click();
-  await page.getByTestId("create-command-preview").click();
-  await confirmCommand(page, "Reverse refund fact", ["¥30.00"]);
+  await expect(reverseDialog.getByRole("heading", { name: "核对冲销影响" })).toBeVisible();
+  await expect(reverseDialog.getByTestId("create-command-preview")).toHaveCount(0);
+  await expect(reverseDialog.getByRole("button", { name: "确认冲销", exact: true })).toBeEnabled();
+  await confirmCommand(page, "Reverse refund fact", ["增加 ¥30.00", "退款事实登记错单，冲销后重新核对"]);
+  await expect(page.getByTestId("command-receipt")).toHaveClass(/receipt-success/);
   await closeReceipt(page);
   await expect(fundsRegion.getByRole("rowheader", { name: "冲销", exact: true })).toBeVisible();
   await expect(fundsRegion).toContainText("退款事实登记错单，冲销后重新核对");

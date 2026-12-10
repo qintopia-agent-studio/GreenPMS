@@ -20,7 +20,7 @@ baseline_commit: 9b152e119c84ec435a0c39cb76eb5ab358f0e01c
 - 留存是现有订单款项的预留，不新增现金。source剩余=份额-有效退款-转出；预留余额=留存金额-USE/REFUND/RELEASE。登记、普通退款、转出、撤销不能重复花费预留。
 - 使用留存时源订单 OUT、目标订单 IN 和USE条目一事务提交。源归属和原始流水保持可追溯；允许客户授权代订。目标取消可退款或再次留存，不能恢复上游已用余额。
 - 误标留存可解除未使用部分，回到源订单待处理而非公共可分配；已使用部分不可直接抹掉。
-- 收款分配仅在无退款、留存、转会员、待核对退款占用时可显式撤销；普通冲销不自动释放。拆分或内部划转来源禁止转会员。
+- 收款分配仅在无退款、留存、转会员、待核对退款占用时可显式撤销；旧接口未指定撤销匹配时的普通冲销不自动释放。拆分或内部划转来源禁止转会员。
 - 旧匹配保留并全额映射，不新增收款、不发迁移通知、不释放历史冲销占用；会员仍整笔独占。
 - 新功能默认关闭（PMS_PAYMENT_ALLOCATION_ENABLED=true 才可用），旧接口保持整笔语义。启用生产前须消费方兼容；CI/生产配置不变。
 
@@ -36,13 +36,15 @@ baseline_commit: 9b152e119c84ec435a0c39cb76eb5ab358f0e01c
 - retained_fund_entries(id PK,retained_fund_id FK,kind USE/REFUND/RELEASE,amount_minor,target_order_id nullable FK,source_out_fact_id nullable FK,target_in_fact_id nullable FK,refund_fact_id nullable FK,authorization_note,command_id FK,created_at)
 - collection_facts.external_payment_bill_id nullable FK；REALLOCATION_IN/OUT.references_fact_id 指源资金份额；OUT和IN用command_id配对。
 - append-only、shape/额度/权限/原子对称由数据库再防线；READINESS仅接受已核验结构。
+- 迁移 091 不回写历史账目。对新版已成功办理“只更正本单”的记录，迟到流水不能再自动匹配到该记录；若流水先匹配，则原核对页失效，须重新核对。旧版冲销、无退款单号须人工核对和多候选须人工核对的规则不变。
+- 091 已在 PostgreSQL 18.6、Asia/Shanghai 的隔离库从 090 演练。若待部署数据库的结构指纹不同，须先在隔离恢复库核验升级后的正式就绪检查，不得放宽检查或据此认定生产已就绪。
 
 ### API / command 契约
 GET /api/v2/external-payments 使用原查询参数，返回旧基本字段 + allocatedMinor,remainingMinor,allocations[]，状态新增 PARTIALLY_MATCHED。新方法独立于旧v1。
 GET /api/v2/retained-funds?propertyId&query&orderId&status=AVAILABLE|ALL&limit&beforeId，返回 {enabled,items,hasMore,nextBeforeId}。
 retained item: id,propertyId,sourceOrderId,sourceFactId,billId,ownerName,ownerContact,confirmationNote,amountMinor,usedMinor,refundedMinor,releasedMinor,remainingMinor,createdAt。
 RECORD_COLLECTION/REFUND 增加 externalPaymentBillId；原 amountMinor 为本次份额，退款保留 referencesFactId。
-REVERSE_FACT 增加 releaseExternalPaymentAllocation?:boolean。
+REVERSE_FACT 保留 `releaseExternalPaymentAllocation?:boolean` 的原语义。新版订单详情发起冲销时改送 `allocationHandling: "ACTUAL_MATCH"`，不得与旧布尔字段同用。服务端按所选记录核对实际匹配：只更正未匹配登记；已匹配的企微收款或退款必须在同一事务撤销本单份额，依据不足、功能未启用或受限时不能只冲销。撤销退款匹配不增加原收款可用额。既有历史冲销不重办，仍占用款项的另走历史逐笔核对。
 RETAIN_ORDER_FUNDS: propertyId,orderId,sourceFactId,amountMinor,ownerName,ownerContact,confirmationNote。
 APPLY_RETAINED_FUNDS: propertyId,orderId（目标）,retainedFundId,amountMinor,authorizationNote。
 RELEASE_RETAINED_FUNDS: propertyId,orderId（来源）,retainedFundId,amountMinor,note。

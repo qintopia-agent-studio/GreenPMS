@@ -163,8 +163,7 @@ C以后取消，不会自动恢复B已用的400元；应在C按符合条件的�
   {
     id: "reverse-facts", title: "资金更正与撤销分配", commands: ["REVERSE_FACT"],
     sources: ["docs/implementation/spec-payment-allocation-retained-funds.md", "apps/web/src/pages/OrderDetailPage.tsx"],
-    content: `误记资金（含撤销入住单）在订单资金记录选冲销/更正，选原事实、写原因，保留历史。普通冲销不会自动释放企微流水占用；若确需重新分配，核对“同时撤销流水归属以便重新分配”及服务端预览。
-已有退款、留存、转会员或待核对退款占用等依赖时，收款分配不能直接撤销。撤销归属不改变实际收退款；撤销退款归属也不会恢复原收款可用额度。不要建议先删除历史再重录。`
+    content: `原单点“冲销”，选记录、填原因，确认前不记账。只撤销本单所选登记的匹配，以确认页金额为准。例如本单占88元，只能重配88元，不退款。现金或没有匹配的登记只更正本单。真实退款只撤销退款匹配，不收回钱，原收款可用额不增加。有退款、留存、转会员或待核对退款占用时不能直接撤销；依据变化须重核。旧接口普通冲销不撤销匹配；历史补办在原单另办。`
   },
   {
     id: "member-profile", title: "会员档案、查重与误建删除", commands: ["CREATE_MEMBER", "CORRECT_MEMBER_PROFILE"], accountActions: ["DELETE_MEMBER"],
