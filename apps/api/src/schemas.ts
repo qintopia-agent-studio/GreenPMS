@@ -571,7 +571,7 @@ export const CommandEnvelopeSchema = Type.Union([
     refunds: Type.Array(strictObject({ externalPaymentBillId: Id, amountMinor: PositiveAmount }), { minItems: 1, maxItems: 50 }),
     note: Note
   }) })),
-  commandEnvelope("REVERSE_FACT", strictObject({ ...OrderInput, reversesFactId: Id, note: Note, releaseExternalPaymentAllocation: Type.Optional(Type.Boolean()) })),
+  commandEnvelope("REVERSE_FACT", strictObject({ ...OrderInput, reversesFactId: Id, note: Note, allocationHandling: Type.Optional(Type.Literal("ACTUAL_MATCH")), releaseExternalPaymentAllocation: Type.Optional(Type.Boolean()) })),
   commandEnvelope("RETAIN_ORDER_FUNDS", strictObject({ ...OrderInput, sourceFactId: Id, amountMinor: PositiveAmount, ownerName: ShortText, ownerContact: ShortText, confirmationNote: Note })),
   commandEnvelope("APPLY_RETAINED_FUNDS", strictObject({ ...OrderInput, retainedFundId: Id, amountMinor: PositiveAmount, authorizationNote: Note })),
   commandEnvelope("RELEASE_RETAINED_FUNDS", strictObject({ ...OrderInput, retainedFundId: Id, amountMinor: PositiveAmount, note: Note })),
@@ -1442,7 +1442,9 @@ export const CommandEffectSchema = Type.Union([
   }),
   strictObject({ orderId: Id, externalPaymentBillId: Type.Optional(Id), amountMinor: PositiveAmount, currency: Type.String({ minLength: 3, maxLength: 3 }), method: ShortText, transactionReference: nullable(ShortText), note: OptionalNote }),
   strictObject({ orderId: Id, externalPaymentBillId: Type.Optional(Id), amountMinor: PositiveAmount, currency: Type.String({ minLength: 3, maxLength: 3 }), referencesFactId: Id, method: ShortText, transactionReference: nullable(ShortText), refundReference: Type.Optional(ShortText), note: OptionalNote, channelOperating: Type.Optional(Type.Boolean()), businessDate: Type.Optional(LocalDate), contractBeforeMinor:Type.Optional(NonNegativeAmount),contractTargetMinor:Type.Optional(NonNegativeAmount) }),
-  strictObject({ orderId: Id, releaseExternalPaymentAllocation: Type.Optional(Type.Boolean()), releaseAllocationId: Type.Optional(Id), reversesFactId: Id, amountMinor: PositiveAmount, netEffectMinor: SafeInteger, currency: Type.String({ minLength: 3, maxLength: 3 }), note: Note, channelOperating: Type.Optional(Type.Boolean()), businessDate: Type.Optional(LocalDate), contractBeforeMinor:Type.Optional(NonNegativeAmount),contractTargetMinor:Type.Optional(NonNegativeAmount) }),
+  strictObject({ orderId: Id, originalFactType: Type.Optional(Type.Union([Type.Literal("COLLECTION"), Type.Literal("REFUND")])),
+    matchOutcome: Type.Optional(Type.Union([Type.Literal("ORDER_ONLY"), Type.Literal("COLLECTION"), Type.Literal("REFUND")])),
+    matchedBillId: Type.Optional(Id), matchedReference: Type.Optional(ShortText), releaseExternalPaymentAllocation: Type.Optional(Type.Boolean()), releaseAllocationId: Type.Optional(Id), reversesFactId: Id, amountMinor: PositiveAmount, netEffectMinor: SafeInteger, currency: Type.String({ minLength: 3, maxLength: 3 }), note: Note, channelOperating: Type.Optional(Type.Boolean()), businessDate: Type.Optional(LocalDate), contractBeforeMinor:Type.Optional(NonNegativeAmount),contractTargetMinor:Type.Optional(NonNegativeAmount) }),
   strictObject({
     operation: Type.Literal("CONVERT_STAY_COLLECTIONS_TO_MEMBERSHIP"),
     crossRoomUpgrade: Type.Optional(strictObject({
@@ -2302,6 +2304,8 @@ export const ExecutedCommandResultSchema = Type.Union([
   RepriceResultSchema,
   CoverageRefreshResultSchema,
   CollectionFactResultSchema,
+  strictObject({ orderId: Id, factId: Id, factType: Type.Literal("REVERSAL"), netEffectMinor: SafeInteger,
+    transactionReference: Type.Null(), matchOutcome: Type.Literal("ORDER_ONLY") }),
   strictObject({ operation: RetainedFundsOperationSchema, orderId: Id, retainedFundId: Id, amountMinor: PositiveAmount,
     remainingMinor: Type.Integer({ minimum: 0, maximum: 2147483647 }), factId: Type.Optional(Id) }),
   OrderStatusResultSchema,

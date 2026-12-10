@@ -269,3 +269,118 @@ it.each(["missing-refund-ids", "missing-fact-refs", "wrong-hash"])("keeps %s gro
   expect(dialog.button("confirm-command")).toBeUndefined(); expect(onCommitted).not.toHaveBeenCalled();
   expect(preview).not.toHaveBeenCalled(); expect(confirm).not.toHaveBeenCalled();
 });
+
+
+describe("按实际匹配核对订单冲销", () => {
+  const request: CommandRequest = {commandType: "REVERSE_FACT", title: "登记冲销", description: "核对冲销影响", input: {
+    propertyId: "property_1", orderId: "order_1", reversesFactId: "fact_1", note: "记错订单", allocationHandling: "ACTUAL_MATCH"},
+    initialReason: {code: "REVERSE_FACT", note: "记错订单"}};
+  const base = {orderId: "order_1", reversesFactId: "fact_1", amountMinor: 8800, currency: "CNY", note: "记错订单"};
+  const matched = {releaseExternalPaymentAllocation: true, releaseAllocationId: "share_1", matchedBillId: "bill_1", matchedReference: "TEST-88"};
+  it.each([
+    ["COLLECTION", "COLLECTION", -8800, "不会退款"], ["REFUND", "REFUND", 8800, "不会把钱收回来"],
+    ["ORDER_ONLY", "COLLECTION", -8800, "减少"], ["ORDER_ONLY", "REFUND", 8800, "增加"]
+  ] as const)("预览 %s %s，返回不写账", async (matchOutcome, originalFactType, netEffectMinor, expected) => {
+    const effect = {...base, matchOutcome, originalFactType, netEffectMinor, ...(matchOutcome === "ORDER_ONLY" ? {} : matched)};
+    vi.spyOn(api, "preview").mockResolvedValue({preview: {...previewFor(request), effect}, receipt: receiptFor("REVERSE_FACT")});
+    const confirm = vi.spyOn(api, "confirm"), onReturnToEdit = vi.fn();
+    const dialog = mount({request, onReturnToEdit, onClose: vi.fn()});
+    const html = markup(await dialog.settle());
+    expect(html).toContain(expected);
+    expect(html).toContain("确认冲销");
+    expect(html).toContain(`${originalFactType === "COLLECTION" ? "减少" : "增加"} ¥88.00`);
+    if (matchOutcome === "ORDER_ONLY") expect(html).not.toMatch(/撤销匹配后|释放|可重新匹配/);
+    else {
+      expect(html).toContain(matchOutcome === "COLLECTION" ? "企微收款单号" : "企微退款单号");
+      expect(html).toContain("TEST-88");
+      expect(html).toContain("¥88.00 可重新匹配");
+      expect(html).not.toContain("bill_1");
+    }
+    expect(dialog.button("confirm-command")!.props.disabled).toBe(false);
+    dialog.button("command-return-to-edit")!.props.onClick(); await dialog.settle();
+    expect(onReturnToEdit).toHaveBeenCalledWith(request);
+    expect(confirm).not.toHaveBeenCalled();
+  });
+  function previewReversal(effect: Record<string, unknown> = {}) {
+    return vi.spyOn(api, "preview").mockResolvedValue({preview: {...previewFor(request), effect: {
+      ...base, originalFactType: "COLLECTION", netEffectMinor: -8800, matchOutcome: "ORDER_ONLY", ...effect
+    }}, receipt: receiptFor("REVERSE_FACT")});
+  }
+  it("未匹配登记按服务端币种展示本单金额", async () => {
+    previewReversal({currency: "EUR"});
+    const dialog = mount({request, onClose: vi.fn()});
+    const html = markup(await dialog.settle());
+    expect(html).toContain("减少 €88.00");
+    expect(html).not.toMatch(/¥|可重新匹配/);
+    expect(dialog.button("confirm-command")!.props.disabled).toBe(false);
+  });
+  it.each(["eur", "", "EURO", null])("未匹配登记的币种 %s 无效时禁止确认", async currency => {
+    previewReversal({currency});
+    const dialog = mount({request, onClose: vi.fn()});
+    expect(markup(await dialog.settle())).toContain("暂不能确认冲销");
+    expect(dialog.button("confirm-command")!.props.disabled).toBe(true);
+  });
+  it.each([
+    ["PREVIEW_STALE", "Preview has expired; request a new preview", "本次冲销核对已失效"],
+    ["FACT_ALREADY_REVERSED", "Fact is already reversed", "所选记录已被冲销"],
+    ["VALIDATION_ERROR", "当前未启用撤销匹配，不能单独冲销这笔登记", "当前未启用撤销匹配"]
+  ] as const)("确认收到未执行回执 %s 时，以中文说明原因", async (code, message, expected) => {
+    previewReversal();
+    const {result: _result, ...identity} = receiptFor("REVERSE_FACT");
+    const onCommitted = vi.fn();
+    vi.spyOn(api, "confirm").mockResolvedValue({...identity, executionStatus: "NOT_EXECUTED", businessCommitted: false,
+      error: {code, message, correlationId: identity.correlationId, receiptId: identity.receiptId, commandId: identity.commandId, retryable: false}, factRefs: [], resourceRefs: []});
+    const dialog = mount({request, onClose: vi.fn(), onCommitted});
+    await dialog.settle(); dialog.button("confirm-command")!.props.onClick();
+    const html = markup(await dialog.settle());
+    expect(html).toContain("冲销未执行"); expect(html).toContain(expected);
+    expect(html).not.toContain(code); expect(html).not.toMatch(/Preview has expired|Fact is already reversed/);
+    expect(dialog.button("confirm-command")).toBeUndefined(); expect(onCommitted).not.toHaveBeenCalled();
+  });
+  it("服务端明确拒绝过期确认时保留中文原因，不自动再次核对", async () => {
+    const preview = previewReversal();
+    const confirm = vi.spyOn(api, "confirm").mockRejectedValue(new ApiError(409, {
+      code: "PREVIEW_STALE", message: "Preview has expired; request a new preview", correlationId: "c", retryable: false
+    }));
+    const dialog = mount({request, onClose: vi.fn()});
+    await dialog.settle(); dialog.button("confirm-command")!.props.onClick();
+    const html = markup(await dialog.settle());
+    expect(html).toContain("本次冲销核对已失效"); expect(html).not.toMatch(/PREVIEW_STALE|Preview has expired/);
+    expect(dialog.button("confirm-command")).toBeUndefined();
+    expect(confirm).toHaveBeenCalledTimes(1); expect(preview).toHaveBeenCalledTimes(1);
+  });
+  it("确认结果未知时只查询原冲销，不声称未写入", async () => {
+    const preview = previewReversal();
+    const confirm = vi.spyOn(api, "confirm").mockRejectedValue(new ApiError(409, {
+      code: "COMMAND_STATUS_UNKNOWN", message: "Result unknown", correlationId: "c", retryable: true
+    }));
+    const resolve = vi.spyOn(api, "resolveCommandResult").mockResolvedValue(receiptFor("REVERSE_FACT"));
+    const dialog = mount({request, onClose: vi.fn()});
+    await dialog.settle(); dialog.button("confirm-command")!.props.onClick();
+    const html = markup(await dialog.settle());
+    expect(html).toContain("查询冲销结果");
+    expect(html).not.toMatch(/没有写入|未写入|未执行|操作处理失败|COMMAND_STATUS_UNKNOWN|Result unknown/);
+    expect(dialog.button("confirm-command")).toBeUndefined();
+    dialog.clickText("查询冲销结果"); await dialog.settle();
+    expect(resolve.mock.calls[0]!.slice(0, 3)).toEqual(["property_1", "REVERSE_FACT", "confirmation_key"]);
+    expect(confirm).toHaveBeenCalledTimes(1); expect(preview).toHaveBeenCalledTimes(1);
+  });
+  it("过期核对只能重新载入，不能确认", async () => {
+    const effect = {...base, ...matched, netEffectMinor: -8800, originalFactType: "COLLECTION", matchOutcome: "COLLECTION"};
+    vi.spyOn(api, "preview").mockResolvedValue({preview: {...previewFor(request), effect, expiresAt: new Date(0).toISOString()}, receipt: receiptFor("REVERSE_FACT")});
+    const confirm = vi.spyOn(api, "confirm"), dialog = mount({request, onClose: vi.fn()});
+    expect(markup(await dialog.settle())).toContain("本次核对已失效");
+    expect(dialog.button("confirm-command")).toBeUndefined();
+    expect(dialog.button("regenerate-command-preview")).toBeDefined();
+    expect(confirm).not.toHaveBeenCalled();
+  });
+  it.each([{matchedReference: ""}, {netEffectMinor: 8800}, {matchOutcome: "ORDER_ONLY"}, {reversesFactId: "other"}, {channelOperating: true}, {currency: "EUR"}])("不提交不一致的预览 %o", async (invalid) => {
+    const effect = {...base, ...matched, netEffectMinor: -8800, originalFactType: "COLLECTION", matchOutcome: "COLLECTION", ...invalid};
+    vi.spyOn(api, "preview").mockResolvedValue({preview: {...previewFor(request), effect}, receipt: receiptFor("REVERSE_FACT")});
+    const confirm = vi.spyOn(api, "confirm"), dialog = mount({request, onClose: vi.fn()});
+    expect(markup(await dialog.settle())).toContain("暂不能确认冲销");
+    const button = dialog.button("confirm-command")!;
+    expect(button.props.disabled).toBe(true); button.props.onClick(); await dialog.settle();
+    expect(confirm).not.toHaveBeenCalled();
+  });
+});

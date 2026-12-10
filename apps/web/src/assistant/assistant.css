@@ -84,6 +84,7 @@
 .assistant-setting-hint { color: var(--muted); font-size: 12px; line-height: 1.7; margin-top: 12px; }
 .assistant-save-notice { padding: 12px; background: var(--success-soft); color: var(--success); margin: 12px 0; border-radius: 5px; }
 @media (max-width: 860px) {
+  .order-reversal-modal .assistant-trigger-compact { min-height: 44px; min-width: 44px; }
   .assistant-trigger-mobile { display: flex; width: auto; min-height: 40px; padding: 7px 10px; margin-left: auto; }
   .assistant-sidebar-slot { display: none; }
 }

@@ -53,6 +53,8 @@ import {
   remainingRefundableMinor,
   reverseFactHelpPosition,
   buildReverseFactRequest,
+  reversalRecordLabel,
+  restoreReversalSelection,
   requestedOrderAction,
   stayMembershipUpgradeAutoOpenBlockedNotice,
   stayMembershipUpgradeActionVisible,
@@ -1820,6 +1822,7 @@ describe("server-authoritative order actions", () => {
     const collection = fact({ fact_id: "collection_reverse", fact_type: "COLLECTION", amount_minor: 10_000 });
     const refund = fact({
       fact_id: "refund_reverse",
+      refund_reference: "REF-ACCESSIBLE",
       fact_type: "REFUND",
       amount_minor: 4_000,
       references_fact_id: collection.fact_id,
@@ -1851,6 +1854,7 @@ describe("server-authoritative order actions", () => {
       onReverse: () => undefined
     }));
     expect(html).toContain('data-order-action="REVERSE_FACT"');
+    expect(html).toContain('aria-label="冲销退款 企微退款单号 REF-ACCESSIBLE"');
     expect(html).toContain("冲销");
     expect(html).toContain('class="fact-reverse-action"');
     expect(html).toContain('class="sr-only"');
@@ -1887,6 +1891,13 @@ describe("server-authoritative order actions", () => {
     });
   });
 
+  it("does not move a stale reversal draft or its reason onto another record", () => {
+    const available = [{fact_id: "remaining"}];
+    expect(restoreReversalSelection(available, "already-reversed", "旧原因")).toEqual({id: "", note: ""});
+    expect(restoreReversalSelection(available, "remaining", "原原因")).toEqual({id: "remaining", note: "原原因"});
+    expect(restoreReversalSelection(available)).toEqual({id: "remaining", note: ""});
+  });
+
   it("builds a controlled reverse-fact command request from one selected fact", () => {
     const fact: CollectionFactDto = {
       fact_id: "refund_reverse_request",
@@ -1905,6 +1916,10 @@ describe("server-authoritative order actions", () => {
       command_id: "command_refund_reverse_request",
       created_at: "2026-07-25T00:00:00.000Z"
     };
+    expect(reversalRecordLabel({...fact, transaction_reference: "parent", refund_reference: "actual-refund"})).toBe("企微退款单号 actual-refund");
+    expect(reversalRecordLabel({...fact, transaction_reference: "parent"})).toBe("企微退款单号未记录");
+    expect(reversalRecordLabel({...fact, method: "CASH", transaction_reference: "unused"})).toBe("现金");
+    expect(reversalRecordLabel({...fact, method: "BANK_TRANSFER", transaction_reference: "BANK-123"})).toContain("BANK-123");
     const request = buildReverseFactRequest({
       order: { id: "order_reverse_request", property_id: "property_qintopia" }
     } as OrderViewDto, fact, "  退款登记错单，需冲销  ");
@@ -1915,6 +1930,7 @@ describe("server-authoritative order actions", () => {
       input: {
         propertyId: "property_qintopia",
         orderId: "order_reverse_request",
+        allocationHandling: "ACTUAL_MATCH",
         reversesFactId: fact.fact_id,
         note: "退款登记错单，需冲销"
       },
@@ -1923,7 +1939,8 @@ describe("server-authoritative order actions", () => {
         note: "退款登记错单，需冲销"
       }
     });
-    expect(request.description).toContain("追加一条反向冲销记录");
+    expect(request.input).not.toHaveProperty("releaseExternalPaymentAllocation");
+    expect(request.description).toContain("原记录保留");
     expect(request.description).not.toContain(fact.fact_id);
   });
 

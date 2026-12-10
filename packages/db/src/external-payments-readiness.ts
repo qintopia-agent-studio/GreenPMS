@@ -20,10 +20,14 @@ export async function externalPaymentsSchemaFingerprint(db: Kysely<Database>): P
   return row?.hash ?? "";
 }
 
-export async function externalPaymentsReady(db: Kysely<Database>): Promise<boolean> {
-  // Preserve both already frozen schemas: a fresh 059/060 installation on PG18
-  // and the deployed schema accepted by 4b598c6. Unknown drift still fails closed.
-  const acceptedFingerprints = [
+export async function externalPaymentsReady(db: Kysely<Database>, { requireOrderOnlyGuard = false } = {}): Promise<boolean> {
+  // Verified 090 → 091 upgrade on PostgreSQL 18 (Asia/Shanghai). The current API
+  // must not accept the old function even if the migration name is present.
+  const guardedFingerprint = "0ac2ecb43122c0d7826199a139949e8aaca8836db80178b7bb4890430b9f4137";
+  // Standalone workers can still use the previously frozen schemas without
+  // SELECT on schema_migrations. Unknown drift still fails closed.
+  const acceptedFingerprints = requireOrderOnlyGuard ? [guardedFingerprint] : [
+    guardedFingerprint,
     // Verified 069/070 allocation fixture, PostgreSQL 18.
     "8b914dd27b9f543815bf3890263d2342d2d7c619bd202877f9ce48325e5d015d",
     "705eeaf432a39efbb9611b4bab5be004b1dfeb7924ad52a3841280a41e403063",

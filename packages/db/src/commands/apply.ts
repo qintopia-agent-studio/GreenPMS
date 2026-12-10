@@ -2409,7 +2409,9 @@ export async function applyCommand(trx: Transaction<Database>, options: {
       await sql`INSERT INTO external_payment_allocation_releases(id,allocation_id,reversal_fact_id,command_id)
         VALUES(${newId("allocation_release")},${String(effect.releaseAllocationId)},${factId},${options.commandId})`.execute(trx);
     }
-    return { persistedResult: { orderId, factId, factType, netEffectMinor, transactionReference, ...(refundReference ? { refundReference } : {}) }, resourceRefs: [orderId], factRefs: [factId] };
+    return { persistedResult: { orderId, factId, factType, netEffectMinor, transactionReference,
+      ...(factType === "REVERSAL" && effect.matchOutcome === "ORDER_ONLY" ? { matchOutcome: "ORDER_ONLY" } : {}),
+      ...(refundReference ? { refundReference } : {}) }, resourceRefs: [orderId], factRefs: [factId] };
   }
 
   const statusCommands: Partial<Record<CommandType, { orderStatus: string; stayStatus: string }>> = {

@@ -114,7 +114,8 @@ export const currentMigrationNames = [
   "087_reconciliation_service.sql",
   "088_historical_admin_reconciliation.sql",
   "089_standalone_allocation_release.sql",
-  "090_token_lodging_release.sql"
+  "090_token_lodging_release.sql",
+  "091_order_only_reversal_late_match.sql"
 ] as const;
 
 export function databaseUrl(): string {
@@ -3346,7 +3347,7 @@ export async function databaseReady(
       && temporaryOtherRoomObjects.rows[0]?.body_marker_count === "22"
       && temporaryOtherRoomObjects.rows[0]?.function_bodies_ready === true
       && temporaryOtherRoomObjects.rows[0]?.runtime_privileges_ready === true;
-    return finalReady && await membershipCatalogReady(db) && await membershipScopeReady(db) && await membershipCancellationReady(db) && await crossRoomUpgradeReady(db) && await roomCatalogReady(db) && await accountManagementReady(db) && await checkoutReversalReady(db) && await companionReady(db) && await integrationReady(db) && await wecomRefundReady(db) && await externalPaymentsReady(db) && await paymentDeliveryReady(db) && await paymentAllocationReady(db) && await operatingSalesReady(db) && await wechatMemberReady(db);
+    return finalReady && await membershipCatalogReady(db) && await membershipScopeReady(db) && await membershipCancellationReady(db) && await crossRoomUpgradeReady(db) && await roomCatalogReady(db) && await accountManagementReady(db) && await checkoutReversalReady(db) && await companionReady(db) && await integrationReady(db) && await wecomRefundReady(db) && await externalPaymentsReady(db, { requireOrderOnlyGuard: true }) && await paymentDeliveryReady(db) && await paymentAllocationReady(db) && await operatingSalesReady(db) && await wechatMemberReady(db);
   } catch {
     return false;
   }

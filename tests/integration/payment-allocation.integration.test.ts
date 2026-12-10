@@ -10,6 +10,7 @@ import type { WecomBill } from "../../packages/db/src/wecom-client.ts";
 import { resetDatabase, testDatabaseUrl } from "../helpers/database.ts";
 import { runtimeDatabaseUrlForTesting } from "../helpers/runtime-database.ts";
 import { authScope } from "../helpers/auth-principals.ts";
+import { originalReleaseReceipts } from "../../apps/api/src/original-allocation-release-receipt.ts";
 import { buildServer } from "../../apps/api/src/server.ts";
 
 // Dedicated synthetic database on the same server as the existing test suite.
@@ -57,7 +58,19 @@ async function payment(reference: string, kind: "COLLECTION" | "REFUND" = "COLLE
 }
 const collect = (orderId: string, billId: string, amountMinor: number): CommandEnvelope => ({ commandType: "RECORD_COLLECTION", input: { propertyId: demo.propertyId, orderId, externalPaymentBillId: billId, amountMinor, method: "WECOM", transactionReference: "parent", note: "合付分配" } });
 const refund = (orderId: string, referencesFactId: string, billId: string, amountMinor: number, reference: string): CommandEnvelope => ({ commandType: "RECORD_REFUND", input: { propertyId: demo.propertyId, orderId, referencesFactId, externalPaymentBillId: billId, amountMinor, method: "WECOM", refundReference: reference, note: "实际退款分配" } });
+const reverse = (orderId: string, reversesFactId: string): CommandEnvelope => ({commandType: "REVERSE_FACT",
+  input: { propertyId: demo.propertyId, orderId, reversesFactId, allocationHandling: "ACTUAL_MATCH", note: "更正记错订单的登记" }});
 async function facts() { return db.selectFrom("collection_facts").selectAll().orderBy("fact_id").execute(); }
+async function waitForBlockedWriter(blockerPid: number) {
+  let pid = 0;
+  await vi.waitFor(async () => {
+    const waiting = await sql<{pid: number}>`SELECT pid FROM pg_stat_activity WHERE datname=current_database()
+      AND ${blockerPid} = ANY(pg_blocking_pids(pid))`.execute(db);
+    expect(waiting.rows).toHaveLength(1);
+    pid = waiting.rows[0]!.pid;
+  }, {timeout: 5000});
+  return pid;
+}
 async function split(unit: string = demo.roomId) {
   const a = await order(1, 40000, unit), b = await order(3, 60000);
   await sync([bill("parent")]);
@@ -78,6 +91,138 @@ beforeEach(async () => {
 afterEach(async () => { await runtime?.destroy(); await db?.destroy(); vi.unstubAllEnvs(); });
 
 describe("payment allocation through real Preview/Confirm", () => {
+  it("reverses only this order's 88 yuan share, once, with the original release receipt", async () => {
+    const a = await order(1, 8800), b = await order(3, 1200);
+    await sync([bill("parent", 10000)]);
+    const p = await payment("parent");
+    const fa = (await execute(collect(a, p.id, 8800))).factRefs[0]!;
+    const fb = (await execute(collect(b, p.id, 1200))).factRefs[0]!;
+    const cmd = reverse(a, fa), preview = await prepare(cmd), key = meta();
+    expect(preview.preview.effect).toMatchObject({ amountMinor: 8800, netEffectMinor: -8800, matchOutcome: "COLLECTION",
+      originalFactType: "COLLECTION", matchedBillId: p.id, matchedReference: "parent", releaseExternalPaymentAllocation: true });
+    expect(await facts()).toHaveLength(2);
+    const receipt = await confirm(cmd, preview, key);
+    expect(receipt.businessCommitted, JSON.stringify(receipt.error)).toBe(true);
+    expect((await confirm(cmd, preview, key)).receiptId).toBe(receipt.receiptId);
+    expect(await originalReleaseReceipts(runtime, demo.propertyId, a)).toMatchObject([{receiptId: receipt.receiptId, amountMinor: 8800}]);
+    expect(await payment("parent")).toMatchObject({allocatedMinor: 1200, remainingMinor: 8800});
+    expect((await facts()).filter(row => row.order_id === b).map(row => row.fact_id)).toEqual([fb]);
+    expect((await facts()).filter(row => row.order_id === a).map(row => row.net_effect_minor).sort((x,y)=>x-y)).toEqual([-8800, 8800]);
+    await expect(prepare(cmd)).rejects.toThrow();
+  });
+  it.each(["CASH", "BANK_TRANSFER"])("corrects an unmatched %s record only on this order even when allocation is disabled", async method => {
+    const a = await order(1, 8800);
+    const cash = await execute({commandType: "RECORD_COLLECTION", input: {propertyId: demo.propertyId, orderId: a,
+      method, ...(method === "BANK_TRANSFER" ? {transactionReference: "bank-ref"} : {}), amountMinor: 8800, note: "测试收款人"}});
+    vi.stubEnv("PMS_PAYMENT_ALLOCATION_ENABLED", "false");
+    const cmd = reverse(a, cash.factRefs[0]!), preview = await prepare(cmd);
+    expect(preview.preview.effect).toMatchObject({matchOutcome: "ORDER_ONLY", amountMinor: 8800, netEffectMinor: -8800});
+    expect(preview.preview.effect).not.toHaveProperty("releaseAllocationId");
+    expect((await confirm(cmd, preview)).businessCommitted).toBe(true);
+    expect((await facts()).reduce((sum,row)=>sum+row.net_effect_minor,0)).toBe(0);
+    expect(await db.selectFrom("external_payment_allocation_releases").select("id").execute()).toHaveLength(0);
+  });
+  it("rejects conflicting, disabled and stale matched reversals without an order-only fallback", async () => {
+    const { a, fa } = await split();
+    const cmd = reverse(a, fa), before = await facts(), preview = await prepare(cmd);
+    for (const flag of [false,true]) await expect(prepare({...cmd, input: {...cmd.input, releaseExternalPaymentAllocation: flag}})).rejects.toThrow(/不一致/);
+    vi.stubEnv("PMS_PAYMENT_ALLOCATION_ENABLED", "false");
+    await expect(prepare(cmd)).rejects.toThrow(/未启用撤销匹配/);
+    vi.stubEnv("PMS_PAYMENT_ALLOCATION_ENABLED", "true");
+    await sync([bill("pending", 8800, {kind: "REFUND", transactionId: "parent", originalTradeNo: "trade-parent"})]);
+    await expect(prepare(cmd)).rejects.toThrow(/先核对退款/);
+    await rejected(() => confirm(cmd, preview));
+    expect(await facts()).toEqual(before);
+    expect(await payment("parent")).toMatchObject({remainingMinor: 0});
+    expect(await db.selectFrom("external_payment_allocation_releases").select("id").execute()).toHaveLength(0);
+  });
+  it("rejects a matched collection flagged for review after preview, without a refund or partial writes", async () => {
+    const { a, fa, p } = await split();
+    const cmd = reverse(a, fa), preview = await prepare(cmd), before = await facts();
+    await sync([bill("parent", 101000)]);
+    expect(await payment("parent")).toMatchObject({id: p.id, status: "REVIEW"});
+    await expect(prepare(cmd)).rejects.toThrow(/流水匹配依据/);
+    expect(await confirm(cmd, preview)).toMatchObject({businessCommitted: false,
+      error: {code: "PREVIEW_STALE", details: {causeCode: "AGGREGATE_VERSION_CONFLICT"}}});
+    expect(await facts()).toEqual(before);
+    expect(await db.selectFrom("external_payment_allocation_releases").select("id").execute()).toEqual([]);
+  });
+  it("fails closed for a linkable manual fact when the late-match migration is not ready", async () => {
+    const a = await order(1, 8800);
+    await sql`UPDATE external_payment_sources SET enabled=false WHERE id='allocation-source'`.execute(db);
+    const f = (await execute({commandType: "RECORD_COLLECTION", input: {propertyId: demo.propertyId, orderId: a,
+      method: "WECOM", transactionReference: "unready", amountMinor: 8800, note: "同步前收款"}})).factRefs[0]!;
+    const cmd = reverse(a, f), preview = await prepare(cmd), before = await facts();
+    // Remove only the readiness record in this per-test database, never production history.
+    await sql`DELETE FROM schema_migrations WHERE name='091_order_only_reversal_late_match.sql'`.execute(db);
+    await expect(prepare(cmd)).rejects.toThrow(/同步后匹配/);
+    expect(await confirm(cmd, preview)).toMatchObject({businessCommitted: false,
+      error: {code: "PREVIEW_STALE", details: {causeCode: "AGGREGATE_VERSION_CONFLICT"}}});
+    expect(await facts()).toEqual(before);
+    expect(await db.selectFrom("external_payment_allocation_releases").select("id").execute()).toEqual([]);
+  });
+  it("keeps late bills unassigned after order-only correction, preserving legacy reversal behavior", async () => {
+    const a = await order(1, 18000);
+    await sql`UPDATE external_payment_sources SET enabled=false WHERE id='allocation-source'`.execute(db);
+    async function manual(reference: string) {
+      return (await execute({commandType: "RECORD_COLLECTION", input: {propertyId: demo.propertyId, orderId: a,
+        method: "WECOM", transactionReference: reference, amountMinor: 8800, note: "同步前收款"}})).factRefs[0]!;
+    }
+    const f = await manual("only"), old = await manual("legacy");
+    const r = (await execute({commandType: "RECORD_REFUND", input: {propertyId: demo.propertyId, orderId: a,
+      referencesFactId: f, method: "WECOM", refundReference: "only-refund", amountMinor: 3000, note: "同步前退款"}})).factRefs[0]!;
+    for (const id of [r, f]) expect((await execute(reverse(a, id))).result).toMatchObject({matchOutcome: "ORDER_ONLY"});
+    const legacy = await execute({commandType: "REVERSE_FACT", input: {propertyId: demo.propertyId, orderId: a,
+      reversesFactId: old, note: "旧接口普通冲销"}});
+    expect(legacy.result).not.toHaveProperty("matchOutcome");
+    const before = await facts();
+    await sql`UPDATE external_payment_sources SET enabled=true WHERE id='allocation-source'`.execute(db);
+    await sync([bill("only", 8800), bill("only-refund", 3000, {kind: "REFUND", transactionId: "only", originalTradeNo: "trade-only"}), bill("legacy", 8800)]);
+    expect(await payment("only")).toMatchObject({allocatedMinor: 0, remainingMinor: 8800, allocations: []});
+    expect(await payment("only-refund", "REFUND")).toMatchObject({allocatedMinor: 0, remainingMinor: 3000, allocations: []});
+    expect((await payment("legacy")).allocations).toMatchObject([{factId: old, released: false}]);
+    expect(await facts()).toEqual(before);
+    expect(await db.selectFrom("external_payment_allocation_releases").select("id").execute()).toEqual([]);
+  });
+  it("invalidates order-only refund preview when delayed sync links the facts first", async () => {
+    const a = await order(1, 8800);
+    await sql`UPDATE external_payment_sources SET enabled=false WHERE id='allocation-source'`.execute(db);
+    const f = (await execute({commandType: "RECORD_COLLECTION", input: {propertyId: demo.propertyId, orderId: a,
+      method: "WECOM", transactionReference: "late", amountMinor: 8800, note: "同步前收款"}})).factRefs[0]!;
+    expect((await prepare(reverse(a, f))).preview.effect).toMatchObject({matchOutcome: "ORDER_ONLY"});
+    const r = (await execute({commandType: "RECORD_REFUND", input: {propertyId: demo.propertyId, orderId: a,
+      referencesFactId: f, method: "WECOM", refundReference: "late-refund", amountMinor: 3000, note: "同步前退款"}})).factRefs[0]!;
+    const cmd = reverse(a, r), preview = await prepare(cmd);
+    expect(preview.preview.effect).toMatchObject({matchOutcome: "ORDER_ONLY"});
+    expect(await facts()).toHaveLength(2);
+    await sql`UPDATE external_payment_sources SET enabled=true WHERE id='allocation-source'`.execute(db);
+    // Hold the writer gate, queue real sync first, then Confirm. Observe the lock
+    // queue rather than depending on timing; releasing the gate admits sync first.
+    let syncing: Promise<void> | undefined, confirming: ReturnType<typeof confirm> | undefined;
+    try {
+      await db.transaction().execute(async blocker => {
+        const pid = (await sql<{pid: number}>`SELECT pg_backend_pid() pid,
+          pg_advisory_xact_lock(hashtextextended(${`payment-allocation:${demo.propertyId}`},0))`.execute(blocker)).rows[0]!.pid;
+        syncing = sync([bill("late", 8800), bill("late-refund", 3000, {kind: "REFUND", transactionId: "late", originalTradeNo: "trade-late"})]);
+        void syncing.catch(() => undefined);
+        const syncPid = await waitForBlockedWriter(pid);
+        confirming = confirm(cmd, preview);
+        void confirming.catch(() => undefined);
+        await waitForBlockedWriter(syncPid);
+      });
+    } finally { await Promise.allSettled([syncing, confirming]); }
+    await syncing;
+    expect(await confirming).toMatchObject({businessCommitted: false, error: {code: "PREVIEW_STALE"}});
+    expect((await payment("late")).allocations).toMatchObject([{factId: f, amountMinor: 8800, released: false}]);
+    expect((await payment("late-refund", "REFUND")).allocations).toMatchObject([{factId: r, amountMinor: 3000, released: false}]);
+    expect(await facts()).toHaveLength(2);
+    expect(await db.selectFrom("external_payment_allocation_releases").select("id").execute()).toEqual([]);
+    const linked = await prepare(cmd);
+    expect(linked.preview.effect).toMatchObject({matchOutcome: "REFUND", originalFactType: "REFUND", matchedReference: "late-refund", netEffectMinor: 3000});
+    expect((await confirm(cmd, linked)).businessCommitted).toBe(true);
+    expect(await payment("late-refund", "REFUND")).toMatchObject({remainingMinor: 3000});
+    expect(await payment("late")).toMatchObject({remainingMinor: 0});
+  });
   it("shows unresolved shares only to an administrator of the requested property, without changing the ledger", async () => {
     const id = await order(1, 61000);
     await sync([bill("parent", 61000)]);
@@ -161,6 +306,50 @@ describe("payment allocation through real Preview/Confirm", () => {
     await execute(refund(b, fb, r.id, 60000, "combined"));
     expect((await facts()).reduce((sum, row) => sum + row.net_effect_minor, 0)).toBe(0);
     expect(await payment("parent")).toMatchObject({ remainingMinor: 0 });
+  });
+  it("locks the lower parent ID before the refund ID during confirmation", async () => {
+    const { b, fb, p } = await split();
+    // A fixed high ID makes refund-first locking distinguishable from sorted row locking.
+    const refundId = "zz-lock-test-refund";
+    await sql`INSERT INTO external_payment_bills(id,source_id,merchant_id,property_id,kind,reference,
+      transaction_id,original_trade_no,amount_minor,occurred_at,state) VALUES(${refundId},'allocation-source','m1',
+      ${demo.propertyId},'REFUND','lock-refund','parent','trade-parent',60000,${now},'SUCCESS')`.execute(db);
+    const r = (await execute(refund(b, fb, refundId, 60000, "lock-refund"))).factRefs[0]!;
+    const cmd = reverse(b, r), preview = await prepare(cmd);
+    let confirming: ReturnType<typeof confirm> | undefined;
+    try {
+      await db.transaction().execute(async blocker => {
+        const pid = (await sql<{pid:number}>`SELECT pg_backend_pid() pid`.execute(blocker)).rows[0]!.pid;
+        await sql`SELECT id FROM external_payment_bills WHERE id=${p.id} FOR UPDATE`.execute(blocker);
+        confirming = confirm(cmd, preview);
+        void confirming.catch(() => undefined);
+        await waitForBlockedWriter(pid);
+        // The other writer can still lock the higher refund ID NOWAIT. If Confirm
+        // pre-locked it, the eventual (trigger-level) sorted lock would be too late.
+        await sql`SELECT id FROM external_payment_bills WHERE id=${refundId} FOR UPDATE NOWAIT`.execute(blocker);
+      });
+    } finally { if (confirming) await confirming; }
+    expect(await confirming).toMatchObject({businessCommitted: true});
+    expect(await payment("parent")).toMatchObject({remainingMinor: 0});
+    expect(await payment("lock-refund", "REFUND")).toMatchObject({remainingMinor: 60000});
+  });
+  it("rejects a refund whose synced parent changed after preview, without releasing either bill", async () => {
+    const { b, fb } = await split();
+    const details = {kind: "REFUND", transactionId: "parent", originalTradeNo: "trade-parent"} as const;
+    await sync([bill("changed-parent", 20000, details)]);
+    const r = await payment("changed-parent", "REFUND");
+    const fact = (await execute(refund(b, fb, r.id, 15000, r.reference))).factRefs[0]!;
+    const cmd = reverse(b, fact), preview = await prepare(cmd), before = await facts();
+    expect(preview.preview.effect).toMatchObject({matchOutcome: "REFUND", matchedBillId: r.id, matchedReference: r.reference});
+    await sync([bill("other-parent", 100000), bill(r.reference, 20000, {...details, transactionId: "other-parent"})]);
+    expect(await payment(r.reference, "REFUND")).toMatchObject({status: "PARTIALLY_MATCHED", originalTransactionReference: "other-parent"});
+    await expect(prepare(cmd)).rejects.toThrow(/流水匹配依据/);
+    expect(await confirm(cmd, preview)).toMatchObject({businessCommitted: false,
+      error: {code: "PREVIEW_STALE", details: {causeCode: "AGGREGATE_VERSION_CONFLICT"}}});
+    expect(await facts()).toEqual(before);
+    expect(await db.selectFrom("external_payment_allocation_releases").select("id").execute()).toEqual([]);
+    expect(await payment("parent")).toMatchObject({remainingMinor: 0});
+    expect(await payment(r.reference, "REFUND")).toMatchObject({remainingMinor: 5000});
   });
   it("releasing a refund attribution returns only the refund to pending and freezes parent reuse", async () => {
     const { b, fb } = await split();

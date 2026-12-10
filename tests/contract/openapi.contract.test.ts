@@ -111,7 +111,7 @@ const commandInputContract: Record<Exclude<PublicCommandEnvelopeType, "MANAGE_RO
       "priceAdjustmentReason", "remainingPaymentTransactionReference", "remainingPaymentNote", "temporaryOtherRoomReason"
     ]
   },
-  REVERSE_FACT: { required: ["propertyId", "orderId", "reversesFactId", "note"], properties: ["propertyId", "orderId", "reversesFactId", "note", "releaseExternalPaymentAllocation"] },
+  REVERSE_FACT: { required: ["propertyId", "orderId", "reversesFactId", "note"], properties: ["propertyId", "orderId", "reversesFactId", "note", "releaseExternalPaymentAllocation", "allocationHandling"] },
   CHECK_IN: { required: ["propertyId", "orderId"], properties: ["propertyId", "orderId"] },
   CHECK_OUT: { required: ["propertyId", "orderId"], properties: ["propertyId", "orderId"] },
   REVOKE_CHECK_OUT: { required: ["propertyId", "orderId"], properties: ["propertyId", "orderId"] },
