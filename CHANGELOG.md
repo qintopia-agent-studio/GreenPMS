@@ -2,6 +2,13 @@
 
 每个部署版本使用独立 Git 标签和 GitHub Release，优化说明与升级说明随代码保存。版本规则及发布步骤见 [发布约定](docs/releases/README.md)。
 
+## [1.31.0](https://github.com/qintopia-agent-studio/GreenPMS/compare/v1.30.0...v1.31.0) (2026-12-10)
+
+
+### Features
+
+* 按实际流水匹配办理订单冲销 ([#176](https://github.com/qintopia-agent-studio/GreenPMS/issues/176)) ([963f7ef](https://github.com/qintopia-agent-studio/GreenPMS/commit/963f7ef4d64380f7fe8668201fd39ff6c6672442))
+
 ## [1.30.0](https://github.com/qintopia-agent-studio/GreenPMS/compare/v1.29.0...v1.30.0) (2026-12-09)
 
 
