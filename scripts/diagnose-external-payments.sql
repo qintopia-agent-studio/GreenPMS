@@ -33,6 +33,7 @@ WITH tables AS (
     FROM items
   ), baseline AS (
     SELECT ARRAY[
+      '0ac2ecb43122c0d7826199a139949e8aaca8836db80178b7bb4890430b9f4137',
       '8b914dd27b9f543815bf3890263d2342d2d7c619bd202877f9ce48325e5d015d',
       '705eeaf432a39efbb9611b4bab5be004b1dfeb7924ad52a3841280a41e403063',
       '0e14e25d9c534fe01032a239e60eec03ccf0385f616e0a4ebd529fafe8edc799'
