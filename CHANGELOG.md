@@ -2,6 +2,13 @@
 
 每个部署版本使用独立 Git 标签和 GitHub Release，优化说明与升级说明随代码保存。版本规则及发布步骤见 [发布约定](docs/releases/README.md)。
 
+## [1.32.0](https://github.com/qintopia-agent-studio/GreenPMS/compare/v1.31.0...v1.32.0) (2026-12-14)
+
+
+### Features
+
+* **membership:** 原卡权益耗尽且退房后允许新订单独立生效 ([#178](https://github.com/qintopia-agent-studio/GreenPMS/issues/178)) ([fd0da2d](https://github.com/qintopia-agent-studio/GreenPMS/commit/fd0da2d25326a9c79834bb706ac802c3ec719bef))
+
 ## [1.31.0](https://github.com/qintopia-agent-studio/GreenPMS/compare/v1.30.0...v1.31.0) (2026-12-10)
 
 
