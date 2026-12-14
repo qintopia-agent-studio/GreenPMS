@@ -141,7 +141,7 @@ export function projectMemberViewForRead<T extends { profileCorrections: readonl
   };
 }
 
-export async function getMemberView(db: DbExecutor, propertyId: string, memberId: string) {
+export async function getMemberView(db: DbExecutor, propertyId: string, memberId: string, { includeRefundCandidates = false } = {}) {
   const balanceAsOfDate = await propertyLocalToday(db, propertyId);
   const member = await db.selectFrom("members")
     .where("members.deleted_at", "is", null)
@@ -272,6 +272,14 @@ export async function getMemberView(db: DbExecutor, propertyId: string, memberId
       .orderBy("fact_id")
       .execute()
     : [];
+  const candidates = includeRefundCandidates && membershipOrderIds.length ? (await sql<{
+    order_id: string; originalPaymentFactId: string; externalPaymentBillId: string;
+    refundReference: string; amountMinor: number; occurredAt: Date;
+  }>`SELECT o.id AS order_id, c.original_id AS "originalPaymentFactId", c.bill_id AS "externalPaymentBillId",
+      c.refund_reference AS "refundReference", c.amount_minor AS "amountMinor", c.occurred_at AS "occurredAt"
+    FROM membership_orders o CROSS JOIN LATERAL qintopia_membership_refund_candidates(o.id) c
+    WHERE o.property_id=${propertyId} AND o.id IN (${sql.join(membershipOrderIds)})
+    ORDER BY c.occurred_at,c.bill_id`.execute(db)).rows : [];
   const factsByOrder = new Map<string, typeof membershipPaymentFacts>();
   for (const fact of membershipPaymentFacts) {
     const facts = factsByOrder.get(fact.membership_order_id) ?? [];
@@ -285,6 +293,7 @@ export async function getMemberView(db: DbExecutor, propertyId: string, memberId
     .where("membership_order_cancellations.membership_order_id", "in", membershipOrderIds).execute() : [];
   const membershipOrders = membershipOrderRows.map((order) => {
     const paymentFacts = factsByOrder.get(order.id) ?? [];
+    const refundCandidates = candidates.filter(row => row.order_id === order.id).map(({ order_id, ...refund }) => refund);
     const paymentTotalMinor = paymentFacts.reduce((sum, fact) => sum + fact.net_effect_minor, 0);
     if (!Number.isSafeInteger(paymentTotalMinor)) throw new DomainError("INTERNAL_ERROR", "会员订单收款合计超出支持范围", 500);
     return {
@@ -296,6 +305,7 @@ export async function getMemberView(db: DbExecutor, propertyId: string, memberId
       })(),
       order,
       paymentFacts,
+      ...(refundCandidates.length ? { refundCandidates } : {}),
       paymentTotalMinor,
       paymentDifferenceMinor: paymentTotalMinor - order.agreed_price_minor
     };

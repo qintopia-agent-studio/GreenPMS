@@ -2154,6 +2154,27 @@ export function u1PreviewHasBusinessEvidence(
     case "CREATE_MEMBERSHIP_ORDER":
       return Boolean(member && isRecord(effect.product) && isRecord(effect.pricing));
     case "RECORD_MEMBERSHIP_PAYMENT": {
+      if (input.refund !== undefined || effect.operation === "MATCH_MEMBERSHIP_REFUND") {
+        const refund = input.refund;
+        return isRecord(refund) && effect.operation === "MATCH_MEMBERSHIP_REFUND"
+          && hasExactKeys(input, ["propertyId", "membershipOrderId", "refund"])
+          && hasExactKeys(refund, ["originalPaymentFactId", "externalPaymentBillId", "refundReference", "amountMinor"])
+          && hasExactKeys(effect, ["operation", "membershipOrderId", "memberName", "productName", "status", "currency",
+            "originalPaymentFactId", "transactionReference", "originalAmountMinor", "externalPaymentBillId", "refundReference",
+            "amountMinor", "occurredAt", "businessDate", "agreedPriceMinor", "netBeforeMinor", "netAfterMinor", "differenceAfterMinor"])
+          && [effect.membershipOrderId, effect.memberName, effect.productName, effect.originalPaymentFactId,
+            effect.transactionReference, effect.externalPaymentBillId, effect.refundReference].every(nonblankString)
+          && effect.membershipOrderId === input.membershipOrderId && effect.originalPaymentFactId === refund.originalPaymentFactId
+          && effect.externalPaymentBillId === refund.externalPaymentBillId && effect.refundReference === refund.refundReference
+          && effect.amountMinor === refund.amountMinor && effect.currency === "CNY"
+          && (effect.status === "DRAFT" || effect.status === "ACTIVE" || effect.status === "EXHAUSTED")
+          && localDateEpoch(effect.businessDate) !== undefined && nonblankString(effect.occurredAt) && Number.isFinite(Date.parse(effect.occurredAt))
+          && [effect.amountMinor, effect.originalAmountMinor, effect.agreedPriceMinor, effect.netBeforeMinor,
+            effect.netAfterMinor, effect.differenceAfterMinor].every(Number.isSafeInteger)
+          && Number(effect.agreedPriceMinor) >= 0 && Number(effect.amountMinor) > 0 && Number(effect.amountMinor) <= Number(effect.originalAmountMinor)
+          && Number(effect.netAfterMinor) >= 0 && Number(effect.netBeforeMinor) - Number(effect.amountMinor) === effect.netAfterMinor
+          && Number(effect.netAfterMinor) - Number(effect.agreedPriceMinor) === effect.differenceAfterMinor;
+      }
       const payment = isRecord(effect.payment) ? effect.payment : undefined;
       const totals = isRecord(effect.totals) ? effect.totals : undefined;
       if (!payment || !totals
@@ -3373,6 +3394,23 @@ export function EffectSummary({ preview, fulfillment = false, businessCommand, r
     </div>;
   }
 
+  if (preview.commandType === "RECORD_MEMBERSHIP_PAYMENT" && effect.operation === "MATCH_MEMBERSHIP_REFUND") {
+    const difference = Number(effect.differenceAfterMinor);
+    return <div className="effect-summary membership-command-summary" data-testid="command-effect">
+      <section className="effect-section" aria-label="会员退款明细">
+        <dl className="difference-grid">
+          <dt>会员</dt><dd>{scalar(effect.memberName)} · {scalar(effect.productName)}</dd>
+          <dt>原收款</dt><dd>{formatMinor(Number(effect.originalAmountMinor), "CNY")} · {scalar(effect.transactionReference)}</dd>
+          <dt>企微退款单号</dt><dd>{scalar(effect.refundReference)}</dd>
+          <dt>企微退款时间</dt><dd>{formatDateTime(String(effect.occurredAt))}</dd>
+          <dt>本次匹配退款</dt><dd><strong>{formatMinor(Number(effect.amountMinor), "CNY")}</strong></dd>
+          <dt>成交价</dt><dd>{formatMinor(Number(effect.agreedPriceMinor), "CNY")}</dd>
+          <dt>订单净收</dt><dd>{formatMinor(Number(effect.netBeforeMinor), "CNY")} → <strong>{formatMinor(Number(effect.netAfterMinor), "CNY")}</strong></dd>
+          <dt>匹配后差额</dt><dd>{difference === 0 ? "与成交价一致" : `${difference < 0 ? "尚差" : "多收"} ${formatMinor(Math.abs(difference), "CNY")}`}</dd>
+        </dl>
+      </section>
+    </div>;
+  }
   if (membershipBusinessCommands.has(preview.commandType)) {
     const product = isRecord(effect.product) ? effect.product : undefined;
     const membershipPricing = isRecord(effect.pricing) ? effect.pricing : undefined;
@@ -4068,7 +4106,8 @@ export function ReceiptPanel({ receipt, onNavigateToResource, businessCommand, c
     return <AdministratorMembershipCorrectionReceipt receipt={receipt} commandType={businessCommand} {...(result ? { result } : {})} />;
   }
   if (businessCommand && membershipBusinessCommands.has(businessCommand)) {
-    const label = membershipCommandLabel(businessCommand);
+    const label = businessCommand === "RECORD_MEMBERSHIP_PAYMENT" && result?.refundReference
+      ? "匹配会员退款" : membershipCommandLabel(businessCommand);
     const correctionDescription = businessCommand === "CORRECT_MEMBER_PROFILE"
       ? "会员档案已修改，原资料和历史住宿人信息仍可追溯。"
       : businessCommand === "CORRECT_MEMBERSHIP_EFFECTIVE_DATE"
@@ -4373,6 +4412,10 @@ export function knownCommittedCommandMessage(
   outcome: "REFRESHED" | "REFRESH_FAILED"
 ): string {
   const result = isRecord(receipt.result) ? receipt.result : undefined;
+  if (commandType === "RECORD_MEMBERSHIP_PAYMENT" && result?.refundReference) {
+    return outcome === "REFRESH_FAILED" ? "退款已匹配，请刷新会员订单查看最新净收。"
+      : `已匹配退款 ${formatMinor(Number(result.amountMinor), "CNY")}，订单净收 ${formatMinor(Number(result.netAfterMinor), "CNY")}。会员权益未变。`;
+  }
   const earlyCheckout = commandType === "SHORTEN_STAY" && result?.completionMode === "EARLY_CHECK_OUT";
   if (outcome === "REFRESH_FAILED") {
     return earlyCheckout
@@ -4424,6 +4467,7 @@ export interface PersistedCommandRecovery {
   confirmationKey: string;
   targetRefs: string[];
   refundReconciliation?: RefundReconciliationInput;
+  membershipRefund?: true;
   presentation?: "MEMBER_STAY" | "BACKFILL_STAY" | "COMPLETE_STAY" | "FULFILLMENT" | "STAY_DATES" | "MOVE_UNIT" | "ORDER_LIFECYCLE";
   effectHash?: string;
   state: PersistedCommandRecoveryState;
@@ -4542,7 +4586,12 @@ function recoveryTargetRefsAreValid(commandType: unknown, targetRefs: readonly s
   return true;
 }
 
-function refundRecoveryEvidenceIsValid(recovery: { commandType: unknown; targetRefs: string[]; effectHash?: unknown; refundReconciliation?: unknown; presentation?: unknown }): boolean {
+function refundRecoveryEvidenceIsValid(recovery: { commandType: unknown; targetRefs: string[]; effectHash?: unknown; refundReconciliation?: unknown; membershipRefund?: unknown; presentation?: unknown }): boolean {
+  if (recovery.membershipRefund !== undefined) {
+    return recovery.membershipRefund === true && recovery.commandType === "RECORD_MEMBERSHIP_PAYMENT"
+      && recovery.presentation === undefined && recovery.refundReconciliation === undefined && isEffectHash(recovery.effectHash)
+      && recovery.targetRefs.length === 1 && nonblankString(parsedRecoveryTargetRefs(recovery.targetRefs)?.membershipOrderId);
+  }
   if (recovery.refundReconciliation === undefined) return true;
   const targets = parsedRecoveryTargetRefs(recovery.targetRefs);
   return recovery.commandType === "RECORD_REFUND" && isValidRefundReconciliationInput(recovery.refundReconciliation)
@@ -5372,6 +5421,21 @@ export function receiptHasCommandEvidence(
 ): boolean {
   if (!receiptCommandTypeMatches(receipt, commandType)
     || !receiptExecutionSemanticsAreCoherent(receipt) || !terminalReceiptHasDurableIdentity(receipt)) return false;
+  if (commandType === "RECORD_MEMBERSHIP_PAYMENT" && receipt.businessCommitted
+    && (input.refund !== undefined || (!previewEffect && expectedEffectHash !== undefined)
+      || (isRecord(receipt.result) && receipt.result.refundReference !== undefined))) {
+    const result = receipt.result;
+    if (!isRecord(result) || result.operation !== "MATCH_MEMBERSHIP_REFUND" || !isEffectHash(expectedEffectHash)
+      || result.effectHash !== expectedEffectHash || !nonblankString(result.refundReference) || !nonblankString(result.paymentFactId)
+      || !nonblankString(result.membershipOrderId) || result.membershipOrderId !== input.membershipOrderId
+      || !receipt.factRefs.includes(result.paymentFactId) || !receipt.resourceRefs.includes(result.membershipOrderId)
+      || ![result.amountMinor, result.netAfterMinor, result.differenceAfterMinor].every(Number.isSafeInteger)
+      || Number(result.amountMinor) <= 0 || Number(result.netAfterMinor) < 0) return false;
+    if (input.refund !== undefined && (!isRecord(input.refund) || result.refundReference !== input.refund.refundReference
+      || result.amountMinor !== input.refund.amountMinor)) return false;
+    return !previewEffect || (u1PreviewHasBusinessEvidence(commandType, previewEffect, input)
+      && ["status", "amountMinor", "refundReference", "netAfterMinor", "differenceAfterMinor"].every(key => previewEffect[key] === result[key]));
+  }
   if (commandType === "RECORD_REFUND" && receipt.businessCommitted
     && (isRefundReconciliationInput(input) || (isRecord(receipt.result) && receipt.result.operation === "RECONCILE_WECOM_REFUNDS"))) {
     return refundReconciliationReceiptHasEvidence(receipt, input, previewEffect, expectedEffectHash);
@@ -5962,7 +6026,8 @@ export function transitionPersistedCommandRecovery(
       refundReconciliation = candidate;
     }
     const requiredPresentation = requiredRecoveryPresentation(context.request.commandType);
-    const strictRecoveryEvidence = refundReconciliation !== undefined || recoveryRequiresEffectHash(
+    const membershipRefund = context.request.commandType === "RECORD_MEMBERSHIP_PAYMENT" && isRecord(context.request.input.refund);
+    const strictRecoveryEvidence = membershipRefund || refundReconciliation !== undefined || recoveryRequiresEffectHash(
       context.request.commandType,
       context.request.presentation
     );
@@ -5974,7 +6039,7 @@ export function transitionPersistedCommandRecovery(
     }
     if (!recoveryTargetRefsAreValid(context.request.commandType, targetRefs)) return { accepted: false, recovery: current };
     if (strictRecoveryEvidence && !isEffectHash(progress.effectHash)) return { accepted: false, recovery: current };
-    if (!refundRecoveryEvidenceIsValid({ commandType: context.request.commandType, targetRefs, effectHash: progress.effectHash, refundReconciliation, presentation: context.request.presentation })) return { accepted: false, recovery: current };
+    if (!refundRecoveryEvidenceIsValid({ commandType: context.request.commandType, targetRefs, effectHash: progress.effectHash, refundReconciliation, membershipRefund: membershipRefund || undefined, presentation: context.request.presentation })) return { accepted: false, recovery: current };
     if (current && current.confirmationKey !== progress.confirmationKey) return { accepted: false, recovery: current };
     if (current?.effectHash !== undefined && current.effectHash !== progress.effectHash) return { accepted: false, recovery: current };
     if (current && isTerminalCommandRecovery(current.state)) return { accepted: false, recovery: current };
@@ -5988,6 +6053,7 @@ export function transitionPersistedCommandRecovery(
         commandType: context.request.commandType,
         confirmationKey: progress.confirmationKey,
         targetRefs,
+        ...(membershipRefund ? { membershipRefund: true as const } : {}),
         ...(refundReconciliation !== undefined ? { refundReconciliation: structuredClone(refundReconciliation) } : {}),
         ...(context.request.presentation ? { presentation: context.request.presentation } : {}),
         ...(strictRecoveryEvidence ? { effectHash: progress.effectHash } : {}),
@@ -6008,7 +6074,7 @@ export function transitionPersistedCommandRecovery(
   if (progress.state === "UNKNOWN" || progress.receipt.executionStatus === "UNKNOWN") {
     return { accepted: true, recovery: { ...current, state: "UNKNOWN", updatedAt } };
   }
-  if (current.refundReconciliation && !receiptHasCommandEvidence(current.commandType, progress.receipt, recoveryCommandRequest(current).input, undefined, current.effectHash)) {
+  if ((current.refundReconciliation || current.membershipRefund) && !receiptHasCommandEvidence(current.commandType, progress.receipt, recoveryCommandRequest(current).input, undefined, current.effectHash)) {
     return { accepted: true, recovery: { ...current, state: "UNKNOWN", updatedAt } };
   }
   return {
@@ -6030,7 +6096,7 @@ export function recoveryCommandRequest(recovery: PersistedCommandRecovery): Comm
   const u1CommandType = isU1CommandType(recovery.commandType) ? recovery.commandType : undefined;
   const administratorMembershipCorrection = commandType && isAdministratorMembershipCorrection(commandType) ? commandType : undefined;
   const historicalStayCorrection = recovery.commandType === "CORRECT_HISTORICAL_STAY_ARRANGEMENTS";
-  const restoreTargetInputs = refundReconciliation !== undefined || completeStay
+  const restoreTargetInputs = recovery.membershipRefund || refundReconciliation !== undefined || completeStay
     || recovery.commandType === "MANAGE_ORDER_OCCUPANTS"
     || stayDates
     || moveUnit
@@ -6040,7 +6106,7 @@ export function recoveryCommandRequest(recovery: PersistedCommandRecovery): Comm
   const targetInputs = restoreTargetInputs ? parsedRecoveryTargetRefs(recovery.targetRefs) ?? {} : {};
   return {
     commandType: recovery.commandType,
-    title: refundReconciliation
+    title: recovery.membershipRefund ? "查询会员退款匹配结果" : refundReconciliation
       ? "查询收款与退款登记结果"
       : memberStay
       ? "恢复会员住宿结果"
@@ -6065,7 +6131,7 @@ export function recoveryCommandRequest(recovery: PersistedCommandRecovery): Comm
         : retainedFundsCommandLabel(recovery.commandType)
           ? `查询${retainedFundsCommandLabel(recovery.commandType)}结果`
         : `${recovery.commandType} · 原命令恢复`,
-    description: memberStay
+    description: recovery.membershipRefund ? "只查询本次退款匹配结果，不会再次提交。" : memberStay
       ? "系统只查询原住宿办理结果，不会重复创建订单或冻结会员权益。"
       : backfillStay
         ? "系统只查询原补录住宿结果，不会重复创建订单、退房记录或收款事实。"
@@ -6529,7 +6595,7 @@ export function CommandRecoveryBar({ recovery, onOpen, testId = "command-recover
   const businessMode = businessFacing || memberStay || backfillStay || completeStay || fulfillment || fundBusiness || retainedFundsBusinessCommands.has(recovery.commandType) || tokenBusiness || Boolean(u1CommandType) || Boolean(administratorMembershipLabel) || Boolean(historicalStayCorrectionLabel);
   const memberRegistration = businessMode && recovery.commandType === "CREATE_MEMBER";
   const fulfillmentLabel = isExecutableCommandType(recovery.commandType) ? fulfillmentCommandLabel(recovery.commandType) : "履约操作";
-  const u1Label = u1CommandType ? commandShellLabel(u1CommandType) : undefined;
+  const u1Label = recovery.membershipRefund ? "会员退款匹配" : u1CommandType ? commandShellLabel(u1CommandType) : undefined;
   const fundLabel = fundBusiness ? (recovery.commandType === "RECORD_REFUND" ? "登记退款" : "登记收款") : retainedFundsCommandLabel(recovery.commandType);
   const tokenLabel = tokenBusiness ? tokenCommandLabel(recovery.commandType) : undefined;
   return (
@@ -6644,10 +6710,11 @@ export function CommandDialog({
   const backfillStay = request.commandType === "CREATE_ORDER" && request.presentation === "BACKFILL_STAY";
   const completeStay = request.commandType === "COMPLETE_STAY" && request.presentation === "COMPLETE_STAY";
   const strictAdministratorCorrection = isStrictAdministratorCorrection(request.commandType);
+  const membershipRefund = request.commandType === "RECORD_MEMBERSHIP_PAYMENT" && (isRecord(request.input.refund) || Boolean(request.recoveryEffectHash));
   const reconciledRefund = request.commandType === "RECORD_REFUND" && isRefundReconciliationInput(request.input);
   const initialReceiptHasEvidence = !initialReceipt
     || (receiptCommandTypeMatches(initialReceipt, request.commandType)
-      && ((!backfillStay && !completeStay && !strictAdministratorCorrection && !reconciledRefund)
+      && ((!backfillStay && !completeStay && !strictAdministratorCorrection && !reconciledRefund && !membershipRefund)
         || receiptHasCommandEvidence(request.commandType, initialReceipt, request.input, undefined, request.recoveryEffectHash)));
   const [preview, setPreview] = useState<PreviewDto>();
   const [receipt, setReceipt] = useState<ReceiptDto | undefined>(initialReceiptHasEvidence ? initialReceipt : undefined);
@@ -6678,7 +6745,7 @@ export function CommandDialog({
   const lodgingFulfillment = fulfillment && (request.commandType === "CHECK_IN" || request.commandType === "CHECK_OUT");
   const businessFacing = Boolean(u1CommandType) || memberProfile || membershipBusiness || historicalStayCorrection || createOrderBusiness || completeStay || fulfillment || fundBusiness || Boolean(fundsReviewLabel) || tokenBusiness;
   const [reasonCode, setReasonCode] = useState(request.initialReason?.code ?? (createOrderBusiness ? "CREATE_STANDARD_ORDER" : memberProfile ? "CREATE_MEMBER_PROFILE" : membershipBusiness ? request.commandType : completeStay ? "COMPLETE_STAY" : fulfillment && executableCommandType ? executableCommandType : fundBusiness || fundsReviewLabel ? request.commandType : tokenBusiness ? request.commandType : "OPERATOR_CONFIRMED"));
-  const [reasonNote, setReasonNote] = useState(request.initialReason?.note ?? (createOrderBusiness || lodgingFulfillment || completeStay ? "" : memberProfile ? "创建会员档案" : membershipBusiness && executableCommandType ? membershipCommandLabel(executableCommandType) : fulfillment && executableCommandType ? fulfillmentCommandLabel(executableCommandType) : fundBusiness ? (request.commandType === "RECORD_REFUND" ? "" : "登记收款") : fundsReviewLabel ? String(request.input.authorizationNote ?? request.input.confirmationNote ?? request.input.note ?? fundsReviewLabel) : tokenBusiness ? tokenCommandLabel(request.commandType) : u1CommandType ? commandShellLabel(u1CommandType) : ""));
+  const [reasonNote, setReasonNote] = useState(request.initialReason?.note ?? (createOrderBusiness || lodgingFulfillment || completeStay ? "" : memberProfile ? "创建会员档案" : membershipRefund ? "匹配会员退款" : membershipBusiness && executableCommandType ? membershipCommandLabel(executableCommandType) : fulfillment && executableCommandType ? fulfillmentCommandLabel(executableCommandType) : fundBusiness ? (request.commandType === "RECORD_REFUND" ? "" : "登记收款") : fundsReviewLabel ? String(request.input.authorizationNote ?? request.input.confirmationNote ?? request.input.note ?? fundsReviewLabel) : tokenBusiness ? tokenCommandLabel(request.commandType) : u1CommandType ? commandShellLabel(u1CommandType) : ""));
   const [confirmationKey, setConfirmationKey] = useState(initialConfirmationKey);
   const recoveryOnlyRequest = Boolean(initialConfirmationKey);
   const [networkUncertain, setNetworkUncertain] = useState(Boolean(initialConfirmationKey && (!initialReceipt || !initialReceiptHasEvidence)));
@@ -7188,7 +7255,7 @@ export function CommandDialog({
                   ? "取消"
                 : shellState.phase === "AUTO_PREVIEWING"
                   ? "取消核对"
-                  : request.commandType === "CORRECT_ORDER_OCCUPANT" ? "返回修改资料" : "返回修改"
+                  : membershipRefund ? "返回订单" : request.commandType === "CORRECT_ORDER_OCCUPANT" ? "返回修改资料" : "返回修改"
               : receipt ? "完成" : backfillStay ? "返回修改" : "取消"}
           </button>
           {!preview && !receipt && !networkUncertain && !deterministicPreviewFailure && (!businessFacing || Boolean(error) || shellState.phase === "EDITING") ? <button className="button button-primary" type="button" onClick={() => void loadPreview()} disabled={busy || writeBlocked} data-testid="create-command-preview">
@@ -7198,7 +7265,7 @@ export function CommandDialog({
             {busy ? <LoaderCircle className="spin" aria-hidden="true" size={17} /> : <RefreshCw aria-hidden="true" size={17} />}{businessFacing ? "重新载入核对信息" : "重新生成服务端预览"}
           </button> : null}
           {preview && !previewExpired && !receipt && !confirmationKey && !networkUncertain ? <button className={`button ${businessFacing ? "button-primary" : "button-danger"} command-confirm-button`} type="button" onClick={() => void confirm()} disabled={!canConfirm} data-testid="confirm-command">
-            {busy ? <LoaderCircle className="spin" aria-hidden="true" size={17} /> : <Check aria-hidden="true" size={17} />}{memberProfile ? "确认创建会员档案" : membershipBusiness && executableCommandType ? `确认${membershipCommandLabel(executableCommandType)}` : memberLodging ? "确认创建会员住宿订单" : backfillStay ? "确认补录住宿" : completeStay ? "确认完成住宿" : createOrderBusiness ? "确认创建住宿订单" : fulfillment && executableCommandType ? `确认${fulfillmentCommandLabel(executableCommandType)}` : reconciledRefund ? "确认补齐收款与退款" : fundBusiness ? `确认${request.commandType === "RECORD_REFUND" ? "登记退款" : "登记收款"}` : fundsReviewLabel ? `确认${fundsReviewLabel}` : tokenBusiness ? `确认${tokenCommandLabel(request.commandType)}` : u1CommandType ? `确认${commandShellLabel(u1CommandType)}` : `确认提交：${request.title}`}
+            {busy ? <LoaderCircle className="spin" aria-hidden="true" size={17} /> : <Check aria-hidden="true" size={17} />}{memberProfile ? "确认创建会员档案" : membershipRefund ? "确认匹配退款" : membershipBusiness && executableCommandType ? `确认${membershipCommandLabel(executableCommandType)}` : memberLodging ? "确认创建会员住宿订单" : backfillStay ? "确认补录住宿" : completeStay ? "确认完成住宿" : createOrderBusiness ? "确认创建住宿订单" : fulfillment && executableCommandType ? `确认${fulfillmentCommandLabel(executableCommandType)}` : reconciledRefund ? "确认补齐收款与退款" : fundBusiness ? `确认${request.commandType === "RECORD_REFUND" ? "登记退款" : "登记收款"}` : fundsReviewLabel ? `确认${fundsReviewLabel}` : tokenBusiness ? `确认${tokenCommandLabel(request.commandType)}` : u1CommandType ? `确认${commandShellLabel(u1CommandType)}` : `确认提交：${request.title}`}
           </button> : null}
         </>
       }
@@ -7234,7 +7301,7 @@ export function CommandDialog({
       </div> : null}
       {u1CommandType && shellState.phase === "CONFIRMING" ? <div className="command-shell-progress" role="status" aria-live="polite" data-testid="command-shell-progress">
         <LoaderCircle className="spin" aria-hidden="true" size={19} />
-        <div><strong>正在提交{commandShellLabel(u1CommandType)}</strong><p>请勿关闭页面或重复操作。</p></div>
+        <div><strong>正在提交{membershipRefund ? "会员退款匹配" : commandShellLabel(u1CommandType)}</strong><p>请勿关闭页面或重复操作。</p></div>
       </div> : null}
       {!preview && !receipt ? (
         <div className="command-pending">
@@ -7245,7 +7312,7 @@ export function CommandDialog({
                 : request.commandType === "ISSUE_TOKEN" || request.commandType === "ROTATE_TOKEN"
                   ? "本次密钥没有生效。请关闭窗口，清除未提交的密钥显示后重新填写。"
                   : "请返回修改填写内容后重新核对。"
-            : busy ? (memberProfile ? "正在检查手机号并载入会员资料。" : memberLodging ? "正在载入会员住宿核对信息。" : backfillStay ? "正在载入已完成住宿补录核对信息。" : completeStay ? "正在载入完成住宿核对信息。" : createOrderBusiness ? "正在载入住宿订单核对信息。" : fulfillment ? "正在载入本次履约核对信息。" : fundBusiness ? `正在载入${request.commandType === "RECORD_REFUND" ? "退款" : "收款"}核对信息。` : fundsReviewLabel ? `正在载入${fundsReviewLabel}核对信息。` : tokenBusiness ? "正在核对 Token 操作。" : administratorMembershipCorrection ? `正在载入${membershipCommandLabel(request.commandType as CommandType)}核对信息。` : u1CommandType ? `正在载入${commandShellLabel(u1CommandType)}核对信息。` : "正在载入本次会员操作的核对信息。") : (memberProfile ? "系统会先检查手机号是否已登记，再显示本次要创建的会员资料。" : memberLodging ? "系统将重新载入会员住宿核对信息。" : backfillStay ? "系统将重新载入原补录住宿核对信息。" : completeStay ? "系统将重新载入完成住宿核对信息。" : createOrderBusiness ? "系统将重新载入住宿订单核对信息。" : fulfillment ? "系统将重新载入本次履约核对信息。" : fundBusiness ? `系统将重新载入${request.commandType === "RECORD_REFUND" ? "退款" : "收款"}核对信息。` : fundsReviewLabel ? `系统将重新载入${fundsReviewLabel}核对信息。` : tokenBusiness ? "系统将核对本次 Token 操作。" : administratorMembershipCorrection ? `系统将重新载入${membershipCommandLabel(request.commandType as CommandType)}的只读核对信息。` : u1CommandType ? `系统将重新载入${commandShellLabel(u1CommandType)}核对信息。` : "系统将重新载入本次会员操作的核对信息。")}</p> : <>
+            : busy ? (memberProfile ? "正在检查手机号并载入会员资料。" : memberLodging ? "正在载入会员住宿核对信息。" : backfillStay ? "正在载入已完成住宿补录核对信息。" : completeStay ? "正在载入完成住宿核对信息。" : createOrderBusiness ? "正在载入住宿订单核对信息。" : fulfillment ? "正在载入本次履约核对信息。" : fundBusiness ? `正在载入${request.commandType === "RECORD_REFUND" ? "退款" : "收款"}核对信息。` : fundsReviewLabel ? `正在载入${fundsReviewLabel}核对信息。` : tokenBusiness ? "正在核对 Token 操作。" : administratorMembershipCorrection ? `正在载入${membershipCommandLabel(request.commandType as CommandType)}核对信息。` : u1CommandType ? `正在载入${membershipRefund ? "会员退款" : commandShellLabel(u1CommandType)}核对信息。` : "正在载入本次会员操作的核对信息。") : (memberProfile ? "系统会先检查手机号是否已登记，再显示本次要创建的会员资料。" : memberLodging ? "系统将重新载入会员住宿核对信息。" : backfillStay ? "系统将重新载入原补录住宿核对信息。" : completeStay ? "系统将重新载入完成住宿核对信息。" : createOrderBusiness ? "系统将重新载入住宿订单核对信息。" : fulfillment ? "系统将重新载入本次履约核对信息。" : fundBusiness ? `系统将重新载入${request.commandType === "RECORD_REFUND" ? "退款" : "收款"}核对信息。` : fundsReviewLabel ? `系统将重新载入${fundsReviewLabel}核对信息。` : tokenBusiness ? "系统将核对本次 Token 操作。" : administratorMembershipCorrection ? `系统将重新载入${membershipCommandLabel(request.commandType as CommandType)}的只读核对信息。` : u1CommandType ? `系统将重新载入${commandShellLabel(u1CommandType)}核对信息。` : "系统将重新载入本次会员操作的核对信息。")}</p> : <>
             <p>命令类型</p>
             <code>{request.commandType}</code>
             <details className="raw-details">
@@ -7265,7 +7332,7 @@ export function CommandDialog({
       </section> : null}
       {preview && !receipt ? (
         <>
-          {u1CommandType && u1CommandType !== "CONVERT_STAY_COLLECTIONS_TO_MEMBERSHIP" ? <h3 className="command-shell-review-heading" ref={reviewHeadingRef} tabIndex={-1} data-testid="command-review-heading">请核对{commandShellLabel(u1CommandType)}</h3> : null}
+          {u1CommandType && u1CommandType !== "CONVERT_STAY_COLLECTIONS_TO_MEMBERSHIP" ? <h3 className="command-shell-review-heading" ref={reviewHeadingRef} tabIndex={-1} data-testid="command-review-heading">请核对{membershipRefund ? "会员退款" : commandShellLabel(u1CommandType)}</h3> : null}
           <EffectSummary
             preview={preview}
             fulfillment={fulfillment}

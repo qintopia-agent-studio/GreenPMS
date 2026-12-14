@@ -449,6 +449,10 @@ export const CommandEnvelopeSchema = Type.Union([
     transactionReference: ShortText,
     note: Type.Optional(OptionalNote)
   })),
+  commandEnvelope("RECORD_MEMBERSHIP_PAYMENT", strictObject({
+    ...PropertyInput, membershipOrderId: Id,
+    refund: strictObject({ originalPaymentFactId: Id, externalPaymentBillId: Id, refundReference: ShortText, amountMinor: PositiveAmount })
+  })),
   commandEnvelope("CORRECT_MEMBERSHIP_PAYMENT", strictObject({
     ...PropertyInput,
     membershipOrderId: Id,
@@ -1073,6 +1077,14 @@ export const CommandEffectSchema = Type.Union([
       currentCollection: Money,
       differenceAfter: Money
     }),
+    status: Type.Union([Type.Literal("DRAFT"), Type.Literal("ACTIVE"), Type.Literal("EXHAUSTED")])
+  }),
+  strictObject({
+    operation: Type.Literal("MATCH_MEMBERSHIP_REFUND"), membershipOrderId: Id, memberName: ShortText, productName: ShortText,
+    originalPaymentFactId: Id, transactionReference: ShortText, originalAmountMinor: PositiveAmount,
+    externalPaymentBillId: Id, refundReference: ShortText, amountMinor: PositiveAmount, occurredAt: DateTime,
+    businessDate: LocalDate, currency: Type.Literal("CNY"), agreedPriceMinor: NonNegativeAmount,
+    netBeforeMinor: PositiveAmount, netAfterMinor: NonNegativeAmount, differenceAfterMinor: SafeInteger,
     status: Type.Union([Type.Literal("DRAFT"), Type.Literal("ACTIVE"), Type.Literal("EXHAUSTED")])
   }),
   strictObject({
@@ -2282,6 +2294,12 @@ export const ExecutedCommandResultSchema = Type.Union([
   strictObject({ membershipOrderId: Id, status: Type.Literal("VOIDED") }),
   MembershipOrderCreatedResultSchema,
   MembershipPaymentRecordedResultSchema,
+  strictObject({
+    operation: Type.Literal("MATCH_MEMBERSHIP_REFUND"), effectHash: Type.String({ pattern: "^[a-f0-9]{64}$" }),
+    membershipOrderId: Id, paymentFactId: Id, refundReference: ShortText, amountMinor: PositiveAmount,
+    netAfterMinor: NonNegativeAmount, differenceAfterMinor: SafeInteger,
+    status: Type.Union([Type.Literal("DRAFT"), Type.Literal("ACTIVE"), Type.Literal("EXHAUSTED")])
+  }),
   MembershipPaymentCorrectedResultSchema,
   MembershipOrderActivatedResultSchema,
   StayCollectionMembershipConversionResultSchema,
@@ -3456,7 +3474,9 @@ const MembershipOrderRowSchema = strictObject({
 const MembershipPaymentFactRowSchema = strictObject({
   fact_id: Id,
   membership_order_id: Id,
-  fact_type: Type.Union([Type.Literal("COLLECTION"), Type.Literal("REVERSAL")]),
+  fact_type: Type.Union([Type.Literal("COLLECTION"), Type.Literal("REVERSAL"), Type.Literal("REFUND")]),
+  refund_of_fact_id: nullable(Id),
+  refund_reference: nullable(ShortText),
   amount_minor: PositiveAmount,
   net_effect_minor: SafeInteger,
   currency: Type.String({ minLength: 3, maxLength: 3 }),
@@ -3478,6 +3498,9 @@ const MembershipOrderSummarySchema = strictObject({
   })),
   order: MembershipOrderRowSchema,
   paymentFacts: Type.Array(MembershipPaymentFactRowSchema),
+  refundCandidates: Type.Optional(Type.Array(strictObject({
+    originalPaymentFactId: Id, externalPaymentBillId: Id, refundReference: ShortText, amountMinor: PositiveAmount, occurredAt: DateTime
+  }))),
   paymentTotalMinor: SafeInteger,
   paymentDifferenceMinor: SafeInteger
 });
