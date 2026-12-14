@@ -23,16 +23,17 @@ WITH tables AS (
     UNION ALL SELECT 'constraint:'||t.relname||':'||c.conname,jsonb_build_array(pg_get_constraintdef(c.oid),c.convalidated)::text FROM tables t JOIN pg_constraint c ON c.conrelid=t.oid
     UNION ALL SELECT 'index:'||c.relname,jsonb_build_array(pg_get_indexdef(i.indexrelid),i.indisvalid,i.indisready)::text FROM tables t JOIN pg_index i ON i.indrelid=t.oid JOIN pg_class c ON c.oid=i.indexrelid
     UNION ALL SELECT 'trigger:'||c.relname||':'||t.tgname,jsonb_build_array(pg_get_triggerdef(t.oid),t.tgenabled)::text FROM pg_trigger t JOIN pg_class c ON c.oid=t.tgrelid
-      WHERE NOT t.tgisinternal AND (t.tgrelid IN (SELECT oid FROM tables) OR t.tgname='collection_facts_validate_refund_reference')
+      WHERE NOT t.tgisinternal AND (t.tgrelid IN (SELECT oid FROM tables) OR t.tgname IN ('collection_facts_validate_refund_reference','membership_refund_evidence'))
     UNION ALL SELECT 'function:'||p.proname,jsonb_build_array(pg_get_functiondef(p.oid),p.proowner=(SELECT datdba FROM pg_database WHERE datname=current_database()))::text
       FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace WHERE n.nspname='public'
-        AND (p.proname LIKE 'qintopia_%external_payment%' OR p.proname='qintopia_validate_wecom_refund_reference')
+        AND (p.proname LIKE 'qintopia_%external_payment%' OR p.proname IN ('qintopia_validate_wecom_refund_reference','qintopia_membership_refund_candidates','qintopia_membership_refund_evidence'))
   ), fingerprints AS (
     SELECT encode(sha256(convert_to(jsonb_agg(jsonb_build_array(key,value) ORDER BY key)::text,'UTF8')),'hex') AS runtime_sha256,
       encode(sha256(convert_to(jsonb_agg(jsonb_build_array(key,value) ORDER BY key COLLATE "C", value COLLATE "C")::text,'UTF8')),'hex') AS c_order_sha256
     FROM items
   ), baseline AS (
     SELECT ARRAY[
+      '225bd46df473ce821b0d3fe4f925b584149c896870fc05b89bef135d1057ff1c',
       '0ac2ecb43122c0d7826199a139949e8aaca8836db80178b7bb4890430b9f4137',
       '8b914dd27b9f543815bf3890263d2342d2d7c619bd202877f9ce48325e5d015d',
       '705eeaf432a39efbb9611b4bab5be004b1dfeb7924ad52a3841280a41e403063',

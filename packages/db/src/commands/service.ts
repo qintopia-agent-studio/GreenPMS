@@ -1611,6 +1611,10 @@ export async function createCommandPreview(db: Kysely<Database>, principal: Auth
       mode: "EXECUTE",
       ...(tokenLifecycleConstraint ? { tokenLifecycleConstraint } : {})
     });
+    if (normalizedEnvelope.commandType === "RECORD_MEMBERSHIP_PAYMENT" && normalizedEnvelope.input.refund !== undefined) {
+      await authorizeCommandAccess(db, trx, principal, { propertyId: requestedPropertyId, commandType: "RECORD_REFUND",
+        stage: "PREVIEW", idempotencyKey: headers.idempotencyKey, correlationId: headers.correlationId, mode: "EXECUTE" });
+    }
     if (normalizedEnvelope.commandType === "RECORD_REFUND" && normalizedEnvelope.input.reconciliation !== undefined) {
       await authorizeCommandAccess(db, trx, principal, { propertyId: requestedPropertyId, commandType: "RECORD_COLLECTION",
         stage: "PREVIEW", idempotencyKey: headers.idempotencyKey, correlationId: headers.correlationId, mode: "EXECUTE" });
@@ -1838,6 +1842,10 @@ export async function confirmCommandPreview(db: Kysely<Database>, principal: Aut
           ...(lockedTokenLifecycleConstraint ? { tokenLifecycleConstraint: lockedTokenLifecycleConstraint } : {})
         });
         const preflightEffect = asRecord(previewIdentity.effect);
+        if (commandType === "RECORD_MEMBERSHIP_PAYMENT" && normalizedInput.refund !== undefined) {
+          await authorizeCommandAccess(db, trx, principal, { propertyId, commandType: "RECORD_REFUND",
+            stage: "CONFIRM", idempotencyKey: headers.idempotencyKey, correlationId: headers.correlationId, mode: "EXECUTE" });
+        }
         if (commandType === "RECORD_REFUND" && normalizedInput.reconciliation !== undefined) {
           await authorizeCommandAccess(db, trx, principal, { propertyId, commandType: "RECORD_COLLECTION", stage: "CONFIRM",
             idempotencyKey: headers.idempotencyKey, correlationId: headers.correlationId, mode: "EXECUTE" });
@@ -2019,7 +2027,7 @@ export async function confirmCommandPreview(db: Kysely<Database>, principal: Aut
         await trx.updateTable("command_previews").set({ status: "USED", used_at: new Date() }).where("id", "=", previewId).execute();
         await trx.updateTable("command_executions").set({ state: "APPLIED", completed_at: new Date() }).where("id", "=", inserted.id).execute();
         const receiptId = newId("receipt");
-        const persistedResult = rebuilt.effect.operation === refundReconciliationOperation
+        const persistedResult = rebuilt.effect.operation === refundReconciliationOperation || rebuilt.effect.operation === "MATCH_MEMBERSHIP_REFUND"
           ? { ...applied.persistedResult, effectHash: rebuilt.effectHash }
           : strictRecoveryEvidence
           ? { ...applied.persistedResult, effectHash: persistedEffectHash }

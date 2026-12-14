@@ -13,7 +13,7 @@ export function operatingSaleDetail(e: OperatingSaleEvent, metric: 'SALES' | 'TO
   if(value!==undefined)Object.assign(trace,{[key]:value});
  }
  return {...(base??{}),id:`${idPrefix}:${e.id}`,date:e.date,metric,
-  label:e.source==='BASELINE'?'已确认封账合计':e.source==='CHANNEL'?'渠道应结业务':e.source==='MEMBERSHIP'?'会员售卡收款':'已匹配住宿收款',
+  label:e.source==='BASELINE'?'已确认封账合计':e.source==='CHANNEL'?'渠道应结业务':e.source==='MEMBERSHIP'?(e.kind==='REFUND'?'会员退款':'会员售卡收款'):'已匹配住宿收款',
   orderId:e.orderId,memberId:e.memberId,unitId:null,units:null,amountMinor:e.amountMinor,currency:e.currency,registeredAt:e.registeredAt,businessDate:e.date,
   sourceType:e.source==='BASELINE'?'BASELINE':base?.sourceType??(e.source==='CHANNEL'?'CHANNEL':e.source==='MEMBERSHIP'?'MEMBERSHIP':'LODGING'),
   claimStatus:base?.claimStatus??'CONFIRMED',...trace,
@@ -58,7 +58,7 @@ export async function loadOperatingSales(trx:Transaction<Database>,propertyId:st
  FROM membership_payment_facts f JOIN membership_orders o ON o.id=f.membership_order_id
  LEFT JOIN LATERAL(SELECT min(b.id) AS bill_id,min(b.amount_minor)::text AS bill_amount,count(*)::integer AS bill_count,
  bool_and(b.state='SUCCESS' AND NOT b.needs_review) AS verified FROM external_payment_bills b
- WHERE b.property_id=o.property_id AND b.kind='COLLECTION' AND CASE WHEN EXISTS(SELECT 1 FROM external_payment_matches m WHERE m.membership_payment_fact_id=f.fact_id) THEN EXISTS(SELECT 1 FROM external_payment_matches m WHERE m.membership_payment_fact_id=f.fact_id AND m.bill_id=b.id) ELSE b.reference=f.transaction_reference END)proof ON true
+ WHERE b.property_id=o.property_id AND b.kind=f.fact_type AND CASE WHEN EXISTS(SELECT 1 FROM external_payment_matches m WHERE m.membership_payment_fact_id=f.fact_id) THEN EXISTS(SELECT 1 FROM external_payment_matches m WHERE m.membership_payment_fact_id=f.fact_id AND m.bill_id=b.id) ELSE b.reference=f.transaction_reference END)proof ON true
  WHERE o.property_id=${propertyId}`.execute(trx)).rows;
  const proofs=new Map([...stayProof.map(p=>[`STAY:${p.id}`,p] as const),...memberProof.map(p=>[`MEMBER:${p.id}`,p] as const)]);
  const facts:MatchedSaleFact[]=[];

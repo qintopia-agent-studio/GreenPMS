@@ -325,6 +325,30 @@ describe("member directory state", () => {
     expect(html).not.toContain('data-testid="activate-membership-order"');
   });
 
+  it("offers matched-source refunds to authorized staff and preserves both sides of the ledger", () => {
+    const order = { id: "order", product_name: "会员产品", status: "DRAFT", currency: "CNY",
+      entitlement_unit_kind: "BED_NIGHT", entitlement_units: 30, allowed_inventory_kind: "BED",
+      listed_price_minor: 162000, agreed_price_minor: 162000, price_adjustment_minor: 0 };
+    const original = { fact_id: "payment", fact_type: "COLLECTION", transaction_reference: "WX-ORIGINAL", source_type: "DIRECT_WECOM",
+      net_effect_minor: 200000, currency: "CNY", business_date: "2026-10-01", created_at: "2026-10-01T12:00:00Z" };
+    const refund = { originalPaymentFactId: "payment", externalPaymentBillId: "bill", refundReference: "WX-RETURNED",
+      amountMinor: 50000, occurredAt: "2026-10-02T12:00:00Z" };
+    const render = (permitted: boolean, matched: boolean) => renderToStaticMarkup(createElement(MemoryRouter, null, createElement(MembershipOrdersPanel, {
+      view: { membershipProducts: [], membershipOrders: [{ order, refundCandidates: matched ? [] : [refund],
+        paymentFacts: matched ? [original, { ...original, fact_id: "refund", fact_type: "REFUND", refund_of_fact_id: "payment",
+          transaction_reference: null, refund_reference: "WX-RETURNED", amount_minor: 50000, net_effect_minor: -50000 }] : [original],
+        paymentTotalMinor: matched ? 150000 : 200000, paymentDifferenceMinor: matched ? -12000 : 38000 }] } as never,
+      disabled: false, canCreate: false, canRecordPayment: true, canCorrectPayment: true, canActivate: false,
+      onCreate: () => undefined, onPayment: () => undefined, onCorrect: () => undefined, onActivate: () => undefined,
+      ...(permitted ? { onMatchRefund: () => undefined } : {})
+    })));
+    expect(render(false, false)).not.toContain("WX-RETURNED");
+    expect(render(true, false)).toContain("匹配退款 ¥500.00");
+    const done = render(true, true);
+    for (const text of ["净收款", "已匹配企微退款", "原收款 WX-ORIGINAL", "WX-RETURNED", "净收款比成交价少 ¥120.00"]) expect(done).toContain(text);
+    expect(done).not.toContain(">更正</button>");
+  });
+
   it("keeps the standard collection action available on an active underpaid membership only", () => {
     const order = {
       id: "membership_order_active",

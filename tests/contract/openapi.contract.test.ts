@@ -276,8 +276,21 @@ describe("OpenAPI 3.1 command contract", () => {
     expect(resolveRequest.properties.commandType.anyOf.map((variant: { enum: string[] }) => variant.enum[0]).sort())
       .toEqual([...historicalRecoverableCommandTypes].sort());
     const commandSchema = document.paths["/api/v1/command-previews"].post.requestBody.content["application/json"].schema;
-    // RECORD_REFUND has two disjoint public inputs: individual refund and grouped reconciliation.
-    expect(commandSchema.anyOf).toHaveLength(publicCommandEnvelopeTypes.length + 1);
+    // Lodging refunds and membership payments each expose two disjoint inputs.
+    expect(commandSchema.anyOf).toHaveLength(publicCommandEnvelopeTypes.length + 2);
+    const memberRefunds = (commandSchema.anyOf as JsonSchema[]).filter((variant) => {
+      const properties = variant.properties as Record<string, JsonSchema>;
+      return (properties.commandType!.enum as string[])[0] === "RECORD_MEMBERSHIP_PAYMENT"
+        && (properties.input!.properties as Record<string, JsonSchema>).refund !== undefined;
+    });
+    expect(memberRefunds).toHaveLength(1);
+    const memberInput = (memberRefunds[0]!.properties as Record<string, JsonSchema>).input!;
+    expect(memberInput).toMatchObject({ additionalProperties: false, required: ["propertyId", "membershipOrderId", "refund"] });
+    expect(Object.keys(memberInput.properties as object).sort()).toEqual(["membershipOrderId", "propertyId", "refund"]);
+    const refundInput = (memberInput.properties as Record<string, JsonSchema>).refund!;
+    expect(refundInput).toMatchObject({ additionalProperties: false,
+      required: ["originalPaymentFactId", "externalPaymentBillId", "refundReference", "amountMinor"] });
+    expect(Object.keys(refundInput.properties as object).sort()).toEqual(["amountMinor", "externalPaymentBillId", "originalPaymentFactId", "refundReference"]);
     const groupedRefunds = (commandSchema.anyOf as JsonSchema[]).filter((variant) => {
       const properties = variant.properties as Record<string, JsonSchema>;
       return (properties.commandType!.enum as string[])[0] === "RECORD_REFUND"
@@ -295,7 +308,7 @@ describe("OpenAPI 3.1 command contract", () => {
     expect(reconciliationProperties.refunds).toMatchObject({ type: "array", minItems: 1, maxItems: 50,
       items: { additionalProperties: false, required: ["externalPaymentBillId", "amountMinor"] } });
     const variants = new Map<string, JsonSchema>((commandSchema.anyOf as JsonSchema[])
-      .filter((variant) => variant !== groupedRefunds[0]).map((variant: JsonSchema) => {
+      .filter((variant) => variant !== groupedRefunds[0] && variant !== memberRefunds[0]).map((variant: JsonSchema) => {
       const properties = variant.properties as Record<string, JsonSchema>;
       return [((properties.commandType!.enum as string[])[0])!, variant];
     }));

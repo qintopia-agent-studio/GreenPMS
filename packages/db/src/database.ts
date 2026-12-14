@@ -116,7 +116,8 @@ export const currentMigrationNames = [
   "089_standalone_allocation_release.sql",
   "090_token_lodging_release.sql",
   "091_order_only_reversal_late_match.sql",
-  "092_exhausted_membership_renewal.sql"
+  "092_exhausted_membership_renewal.sql",
+  "093_membership_refund_matching.sql"
 ] as const;
 
 export function databaseUrl(): string {
@@ -2067,7 +2068,7 @@ export async function databaseReady(
                 ('qintopia_require_stage13_conversion_reversal_bridge()', '5f73c20a3019cdc3810ae4484eec1a898e700e954c20d6c6a65fe8493b8f5c2e'),
                 ('qintopia_require_transfer_membership_payment_bridge()', '1993430b9a865fa9ab62a4c88dab76e30dc0defc753016726bb1e21ed4920af2'),
                 ('qintopia_validate_conversion_consume_entitlement_fact()', '9da328e757d777ad7c36611a87a68d231d5f6fd6690f35c9d376d6517867dcaf'),
-                ('qintopia_validate_membership_payment_fact()', 'cce1edb6109475403047b936d164c8cb18b6577b9078c6c398c25ce0f22a41c1'),
+                ('qintopia_validate_membership_payment_fact()', '3566f9e5d9a628c48b36d2c48f7b6fc66fe375bbb76877b0f7f4a94b00503808'),
                 ('qintopia_validate_stage13_stay_conversion_child()', '4d0ef7b2821a7286c2e6bb87fa936b1e6c6fc194e759acf09afe0645d36095b0'),
                 ('qintopia_validate_stage13_stay_conversion_execution()', '2b83d1f0c739a4bdc65e3114d0f6ddbcca1ac80a02ede73d687705da946d3f56'),
                 ('qintopia_validate_stage13_stay_conversion_membership_order()', '1baf9a5240b34e396eed0aca2da6165adec38227ee672e63623d33a3ad1ecae2'),

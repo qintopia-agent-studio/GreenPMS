@@ -210,12 +210,15 @@ export async function getPaymentReconciliation(db: Kysely<Database>, query: Paym
       FROM collection_facts f JOIN orders o ON o.id=f.order_id LEFT JOIN collection_facts original ON original.fact_id=f.references_fact_id
       WHERE o.property_id=${query.propertyId} AND f.method='WECOM' AND f.fact_type IN ('COLLECTION','REFUND')
       UNION ALL
-      SELECT f.fact_id,'MEMBER','COLLECTION',f.amount_minor,f.currency,f.transaction_reference,NULL::text,NULL::text,NULL::text,NULL::text,
+      SELECT f.fact_id,'MEMBER',f.fact_type,f.amount_minor,f.currency,COALESCE(f.refund_reference,f.transaction_reference),
+        original.transaction_reference,(SELECT m.bill_id FROM external_payment_matches m WHERE m.membership_payment_fact_id=original.fact_id),
+        NULL::text,NULL::text,
         f.membership_order_id,COALESCE(f.corrects_fact_id,(SELECT r.old_payment_fact_id FROM membership_payment_reclassifications r
           WHERE r.property_id=o.property_id AND r.new_payment_fact_id=f.fact_id)),f.created_at::text,
         NOT EXISTS(SELECT 1 FROM membership_payment_facts r WHERE r.reverses_fact_id=f.fact_id)
       FROM membership_payment_facts f JOIN membership_orders o ON o.id=f.membership_order_id
-      WHERE o.property_id=${query.propertyId} AND f.fact_type='COLLECTION' AND f.source_type='DIRECT_WECOM'`.execute(trx)).rows;
+      LEFT JOIN membership_payment_facts original ON original.fact_id=f.refund_of_fact_id
+      WHERE o.property_id=${query.propertyId} AND f.fact_type IN ('COLLECTION','REFUND') AND f.source_type='DIRECT_WECOM'`.execute(trx)).rows;
     const claims = (await sql<ReconciliationClaim>`SELECT a.bill_id AS "billId",a.collection_fact_id AS "factId",'STAY'::text AS family,
       a.amount_minor AS "amountMinor",EXISTS(SELECT 1 FROM external_payment_allocation_releases r WHERE r.allocation_id=a.id) AS released,true AS allocation
       FROM external_payment_allocations a JOIN external_payment_bills b ON b.id=a.bill_id WHERE b.property_id=${query.propertyId}

@@ -17,6 +17,8 @@ export async function enrichPaymentRefundContext<T extends Pick<ExternalPaymentI
       AND d.kind=r.kind AND d.reference=r.reference AND d.id<>r.id)) AS "needsReview",
     (COALESCE((SELECT sum(a.amount_minor) FROM external_payment_allocations a WHERE a.bill_id=r.id
       AND NOT EXISTS(SELECT 1 FROM external_payment_allocation_releases x WHERE x.allocation_id=a.id)),0)
+     + COALESCE((SELECT f.amount_minor FROM external_payment_matches m JOIN membership_payment_facts f
+          ON f.fact_id=m.membership_payment_fact_id WHERE m.bill_id=r.id AND f.fact_type='REFUND'),0)
      + COALESCE((SELECT sum(f.amount_minor) FROM collection_facts f JOIN orders o ON o.id=f.order_id
         WHERE o.property_id=r.property_id AND f.method='WECOM' AND f.currency='CNY' AND f.fact_type='REFUND'
           AND NOT EXISTS(SELECT 1 FROM external_payment_allocations a WHERE a.collection_fact_id=f.fact_id)

@@ -277,7 +277,9 @@ export interface MembershipOrderDto {
 export interface MembershipPaymentFactDto {
   fact_id: string;
   membership_order_id: string;
-  fact_type: "COLLECTION" | "REVERSAL";
+  fact_type: "COLLECTION" | "REVERSAL" | "REFUND";
+  refund_of_fact_id?: string | null;
+  refund_reference?: string | null;
   amount_minor: number;
   net_effect_minor: number;
   currency: string;
@@ -293,7 +295,16 @@ export interface MembershipPaymentFactDto {
   created_at: string;
 }
 
+export interface MembershipRefundCandidate {
+  originalPaymentFactId: string;
+  externalPaymentBillId: string;
+  refundReference: string;
+  amountMinor: number;
+  occurredAt: string;
+}
+
 export interface MembershipOrderSummaryDto {
+  refundCandidates?: MembershipRefundCandidate[];
   cancellation?: { reason: string; created_at: string; command_id: string; actor_display_name: string } | null;
   order: MembershipOrderDto;
   paymentFacts: MembershipPaymentFactDto[];
