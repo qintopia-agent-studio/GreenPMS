@@ -746,8 +746,11 @@ export async function applyCommand(trx: Transaction<Database>, options: {
   }
 
   if (options.commandType === "RECORD_MEMBERSHIP_PAYMENT") {
-    const payment = nestedObject(effect, "payment");
-    const amount = moneyMinor(payment.amount, "payment.amount");
+    const matchingRefund = effect.operation === "MATCH_MEMBERSHIP_REFUND";
+    const payment = matchingRefund ? effect : nestedObject(effect, "payment");
+    const amount = matchingRefund
+      ? { minorUnits: requireInteger(effect, "amountMinor", { min: 1 }), currency: requireString(effect, "currency") }
+      : moneyMinor(payment.amount, "payment.amount");
     const factId = newId("membership_payment");
     const membershipOrderId = requireString(effect, "membershipOrderId");
     const status = requireString(effect, "status");
@@ -757,11 +760,13 @@ export async function applyCommand(trx: Transaction<Database>, options: {
     await trx.insertInto("membership_payment_facts").values({
       fact_id: factId,
       membership_order_id: membershipOrderId,
-      fact_type: "COLLECTION",
+      fact_type: matchingRefund ? "REFUND" : "COLLECTION",
       amount_minor: amount.minorUnits,
-      net_effect_minor: amount.minorUnits,
+      net_effect_minor: matchingRefund ? -amount.minorUnits : amount.minorUnits,
       currency: amount.currency,
-      transaction_reference: requireTransactionReference(payment.transactionReference),
+      transaction_reference: matchingRefund ? null : requireTransactionReference(payment.transactionReference),
+      refund_of_fact_id: matchingRefund ? requireString(effect, "originalPaymentFactId") : null,
+      refund_reference: matchingRefund ? requireString(effect, "refundReference") : null,
       corrects_fact_id: null,
       reverses_fact_id: null,
       note: typeof payment.note === "string" ? payment.note : "",
@@ -772,7 +777,14 @@ export async function applyCommand(trx: Transaction<Database>, options: {
       await trx.updateTable("membership_orders").set({ version: sql`version + 1`, updated_at: new Date() })
         .where("id", "=", membershipOrderId).where("status", "=", "DRAFT").executeTakeFirstOrThrow();
     }
-    return { persistedResult: { membershipOrderId, paymentFactId: factId, status }, resourceRefs: [membershipOrderId], factRefs: [factId] };
+    const result = { membershipOrderId, paymentFactId: factId, status };
+    return {
+      persistedResult: matchingRefund ? {
+        ...result, operation: effect.operation, refundReference: effect.refundReference, amountMinor: amount.minorUnits,
+        netAfterMinor: effect.netAfterMinor, differenceAfterMinor: effect.differenceAfterMinor
+      } : result,
+      resourceRefs: [membershipOrderId], factRefs: [factId]
+    };
   }
 
   if (options.commandType === "CORRECT_MEMBERSHIP_PAYMENT") {

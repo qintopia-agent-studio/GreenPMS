@@ -123,6 +123,11 @@ export async function externalPaymentBasis(db: Db, propertyId: string, command: 
   if (effect.externalPaymentBillId && ["RECORD_COLLECTION", "RECORD_REFUND", "REFUND_RETAINED_FUNDS"].includes(command)) {
     return allocationPaymentBasis(db, propertyId, effect, command === "RECORD_COLLECTION" ? "COLLECTION" : "REFUND", lock);
   }
+  // The member-specific candidate query already verifies and locks the exact parent and refund.
+  if (command === "RECORD_MEMBERSHIP_PAYMENT" && effect.operation === "MATCH_MEMBERSHIP_REFUND") {
+    return [{ billId: String(effect.externalPaymentBillId), kind: "REFUND", reference: String(effect.refundReference),
+      amountMinor: Number(effect.amountMinor), alreadyMatched: false }];
+  }
   const payments = descriptors(command, effect);
   if (!payments.length) return [];
   const configured = (await sql<{ enabled: boolean }>`SELECT EXISTS(SELECT 1 FROM external_payment_accounts a
@@ -187,8 +192,9 @@ export async function bindExternalPayments(trx: Transaction<Database>, commandId
         WHERE command_id=${commandId} AND fact_type=${payment.kind} AND method='WECOM' AND amount_minor=${payment.amountMinor}
           AND CASE WHEN fact_type='REFUND' THEN refund_reference ELSE transaction_reference END=${payment.reference}
       UNION ALL SELECT fact_id,'MEMBERSHIP' FROM membership_payment_facts
-        WHERE command_id=${commandId} AND fact_type='COLLECTION' AND source_type='DIRECT_WECOM'
-          AND ${payment.kind}='COLLECTION' AND transaction_reference=${payment.reference} AND amount_minor=${payment.amountMinor}`.execute(trx)).rows;
+        WHERE command_id=${commandId} AND fact_type=${payment.kind} AND source_type='DIRECT_WECOM'
+          AND CASE WHEN fact_type='REFUND' THEN refund_reference ELSE transaction_reference END=${payment.reference}
+          AND amount_minor=${payment.amountMinor}`.execute(trx)).rows;
     if (rows.length !== 1) throw new DomainError("INTERNAL_ERROR", "收退款事实与选定流水未形成唯一对应", 500);
     const fact = rows[0]!;
     if (payment.allocation) {

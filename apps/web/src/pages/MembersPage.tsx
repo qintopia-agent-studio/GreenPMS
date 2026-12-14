@@ -17,7 +17,7 @@ import {
   stayUpgradeOrderHref,
   type StayUpgradeMemberCreationState
 } from "../stayMembershipUpgrade";
-import type { CommandCapability, CommandRequest, MemberContractDto, MemberSummaryDto, MemberViewDto, MembershipOrderSummaryDto, MembershipPaymentFactDto, MembershipProductDto, OrderRowDto, OrderViewDto } from "../types";
+import type { CommandCapability, CommandRequest, MemberContractDto, MemberSummaryDto, MemberViewDto, MembershipOrderSummaryDto, MembershipPaymentFactDto, MembershipRefundCandidate, MembershipProductDto, OrderRowDto, OrderViewDto } from "../types";
 import {
   CommandDialog,
   type CommandDialogCloseContext,
@@ -936,6 +936,7 @@ export function ledgerEntryDisplayQuantity(
 }
 
 function membershipPaymentFactLabel(fact: MembershipPaymentFactDto): string {
+  if (fact.fact_type === "REFUND") return "已匹配企微退款";
   if (fact.fact_type === "REVERSAL") return "冲销原收款";
   if (fact.corrects_fact_id) return "更正后收款";
   if (fact.source_type === "STAY_COLLECTION_TRANSFER") return "住宿收款转入";
@@ -1085,7 +1086,7 @@ function MemberEntitlementsPanel({ view, disabled, targetContractId, canCorrect,
   </section>;
 }
 
-export function MembershipOrdersPanel({ view, disabled, targetMembershipOrderId, canCreate, canRecordPayment, canCorrectPayment, canActivate, canCancel = false, onCreate, onPayment, onCorrect, onActivate, onCancel }: {
+export function MembershipOrdersPanel({ view, disabled, targetMembershipOrderId, canCreate, canRecordPayment, canCorrectPayment, canActivate, canCancel = false, onCreate, onPayment, onMatchRefund, onCorrect, onActivate, onCancel }: {
   view: MemberViewDto;
   disabled: boolean;
   targetMembershipOrderId?: string;
@@ -1097,6 +1098,7 @@ export function MembershipOrdersPanel({ view, disabled, targetMembershipOrderId,
   onCancel?: (summary: MembershipOrderSummaryDto) => void;
   onCreate: () => void;
   onPayment: (summary: MembershipOrderSummaryDto) => void;
+  onMatchRefund?: (summary: MembershipOrderSummaryDto, refund: MembershipRefundCandidate) => void;
   onCorrect: (summary: MembershipOrderSummaryDto, fact: MembershipPaymentFactDto) => void;
   onActivate: (summary: MembershipOrderSummaryDto) => void;
 }) {
@@ -1120,31 +1122,35 @@ export function MembershipOrdersPanel({ view, disabled, targetMembershipOrderId,
         const canCollect = canRecordPayment && order.status !== "VOIDED" && summary.paymentDifferenceMinor < 0;
         const targeted = order.id === targetMembershipOrderId;
         const reversedIds = new Set(paymentFacts.filter((fact) => fact.reverses_fact_id).map((fact) => fact.reverses_fact_id));
+        const refunds = paymentFacts.filter(fact => fact.fact_type === "REFUND");
+        const refundedMinor = refunds.reduce((sum, fact) => sum + fact.amount_minor, 0);
         const activeCollections = paymentFacts.filter((fact) => fact.fact_type === "COLLECTION" && !reversedIds.has(fact.fact_id));
         return <article className="membership-order-item" key={order.id} data-testid={targeted ? "membership-order-target" : "membership-order-item"} data-membership-order-id={order.id} {...(targeted ? { ref: targetOrderRef, tabIndex: -1, "aria-current": "true" as const } : {})}>
           <div className="membership-order-heading">
             <div>{targeted ? <span className="section-kicker">当前住宿升级</span> : null}<h3>{order.product_name}</h3><p>{entitlementLabel(order.entitlement_unit_kind, order.entitlement_units)} · {order.allowed_inventory_kind === "ROOM" ? "按房使用" : "按床使用"}</p></div>
             <span className={`membership-status membership-status-${order.status.toLowerCase()}`}>{order.status === "EXHAUSTED" ? "权益已用完" : order.status === "ACTIVE" ? "已生效" : order.status === "VOIDED" ? cancelled ? "已取消" : "已作废" : "待生效"}</span>
           </div>
-          <dl className="membership-order-pricing">
+          <dl className={refundedMinor ? "membership-order-pricing has-refund" : "membership-order-pricing"}>
             <div><dt>标价</dt><dd>{formatMinor(order.listed_price_minor, order.currency)}</dd></div>
             <div><dt>成交价</dt><dd><strong>{formatMinor(order.agreed_price_minor, order.currency)}</strong></dd></div>
             <div><dt>调价差额</dt><dd>{formatMinor(order.price_adjustment_minor, order.currency)}</dd></div>
-            <div><dt>有效收款</dt><dd><strong>{formatMinor(summary.paymentTotalMinor, order.currency)}</strong></dd></div>
+            {refundedMinor > 0 && <>
+              <div><dt>原收款合计</dt><dd>{formatMinor(summary.paymentTotalMinor + refundedMinor, order.currency)}</dd></div>
+              <div><dt>已匹配退款</dt><dd>{formatMinor(refundedMinor, order.currency)}</dd></div>
+            </>}
+            <div><dt>{refundedMinor ? "净收款" : "有效收款"}</dt><dd><strong>{formatMinor(summary.paymentTotalMinor, order.currency)}</strong></dd></div>
           </dl>
           {order.price_adjustment_reason ? <p className="membership-adjustment-reason"><span>调价原因</span>{order.price_adjustment_reason}</p> : null}
           {!cancelled ? <div className={`membership-payment-difference ${summary.paymentDifferenceMinor === 0 ? "is-balanced" : ""}`} data-testid="membership-payment-difference">
-            {summary.paymentDifferenceMinor === 0
-              ? "收款合计与成交价一致"
-              : summary.paymentDifferenceMinor < 0
-                ? `收款比成交价少 ${formatMinor(Math.abs(summary.paymentDifferenceMinor), order.currency)}`
-                : `收款比成交价多 ${formatMinor(summary.paymentDifferenceMinor, order.currency)}`}
+            {refundedMinor ? "净收款" : "收款"}{summary.paymentDifferenceMinor === 0
+              ? "合计与成交价一致"
+              : `比成交价${summary.paymentDifferenceMinor < 0 ? "少" : "多"} ${formatMinor(Math.abs(summary.paymentDifferenceMinor), order.currency)}`}
             <small>仅提示差额，不代表自动到账、结清或改价。</small>
           </div> : null}
           {cancelled && summary.cancellation ? <div className="membership-cancellation-summary" data-testid="membership-cancellation-summary"><p><strong>取消原因：</strong>{summary.cancellation.reason}</p><p className="muted">{summary.cancellation.actor_display_name} · {formatDateTime(summary.cancellation.created_at)}</p></div> : null}
           {order.status === "ACTIVE" || order.status === "EXHAUSTED" ? <div className="membership-activation-summary" data-testid="membership-activation-summary"><BadgeCheck aria-hidden="true" size={18} /><div><strong>{formatDate(order.valid_from ?? undefined)} 至 {formatDate(order.valid_until ?? undefined)}</strong><span>已发放 {entitlementLabel(order.entitlement_unit_kind, order.entitlement_units)}</span></div></div> : null}
           <section className="membership-payments" aria-label={`${order.product_name}收款记录`}>
-            <div className="membership-subheading"><h4>收款记录</h4><span>{activeCollections.length} 笔有效收款</span></div>
+            <div className="membership-subheading"><h4>{refundedMinor ? "收退款记录" : "收款记录"}</h4><span>{activeCollections.length} 笔有效收款{refunds.length ? ` · ${refunds.length} 笔退款` : ""}</span></div>
             {!paymentFacts.length ? <p className="membership-empty-line">尚无收款记录</p> : <ol>
               {paymentFacts.map((fact) => {
                 const reversed = fact.fact_type === "COLLECTION" && reversedIds.has(fact.fact_id);
@@ -1154,10 +1160,23 @@ export function MembershipOrdersPanel({ view, disabled, targetMembershipOrderId,
                     <span>{formatMinor(fact.net_effect_minor, fact.currency)}</span>
                     {fact.transaction_reference ? <code>{fact.transaction_reference}</code> : null}
                     {fact.source_type === "STAY_COLLECTION_TRANSFER" && fact.source_order_id ? <Link className="inline-link" to={`/orders/${encodeURIComponent(fact.source_order_id)}`}>查看住宿订单</Link> : null}
-                    <small>收款日期 {formatDate(fact.business_date)} · 系统记录 {formatDateTime(fact.created_at)}</small>
+                    {fact.fact_type === "REFUND" ? <>
+                      <code>退款单号 {fact.refund_reference}</code>
+                      <small>原收款 {paymentFacts.find(item => item.fact_id === fact.refund_of_fact_id)?.transaction_reference}</small>
+                    </> : null}
+                    <small>{fact.fact_type === "REFUND" ? "匹配日期" : "收款日期"} {formatDate(fact.business_date)} · 系统记录 {formatDateTime(fact.created_at)}</small>
+                    {canRecordPayment && onMatchRefund && !reversed && order.status !== "VOIDED" && fact.fact_type === "COLLECTION"
+                      && fact.source_type === "DIRECT_WECOM" && summary.refundCandidates
+                        ?.filter(candidate => candidate.originalPaymentFactId === fact.fact_id)
+                        .map(candidate => <div key={candidate.externalPaymentBillId} className="membership-refund-candidate">
+                          <small>企微已退款 · {formatDateTime(candidate.occurredAt)}</small>
+                          <code>{candidate.refundReference}</code>
+                          <button type="button" className="button button-secondary button-small" disabled={disabled}
+                            onClick={() => onMatchRefund(summary, candidate)}>匹配退款 {formatMinor(candidate.amountMinor, order.currency)}</button>
+                        </div>)}
                     {reversed ? <small>已由后续更正冲销</small> : fact.note ? <small>{fact.note}</small> : null}
                   </div>
-                  {order.status === "DRAFT" && fact.fact_type === "COLLECTION" && !reversed && canCorrectPayment ? <button type="button" className="button button-secondary button-small" onClick={() => onCorrect(summary, fact)} disabled={disabled}><PencilLine aria-hidden="true" size={15} />更正</button> : null}
+                  {order.status === "DRAFT" && fact.fact_type === "COLLECTION" && !reversed && !refunds.some(refund => refund.refund_of_fact_id === fact.fact_id) && canCorrectPayment ? <button type="button" className="button button-secondary button-small" onClick={() => onCorrect(summary, fact)} disabled={disabled}><PencilLine aria-hidden="true" size={15} />更正</button> : null}
                 </li>;
               })}
             </ol>}
@@ -1485,6 +1504,11 @@ export function MembersPage() {
     if (request.commandType === "CANCEL_MEMBERSHIP_ORDER") {
       setCancellingMembershipOrder(summary);
     } else if (request.commandType === "RECORD_MEMBERSHIP_PAYMENT") {
+      if (request.input.refund) {
+        setCommandDraft(undefined);
+        refresh();
+        return;
+      }
       setPaymentOrder(summary);
     } else if (request.commandType === "CORRECT_MEMBERSHIP_PAYMENT") {
       const originalFactId = request.input.originalPaymentFactId;
@@ -1557,11 +1581,21 @@ export function MembersPage() {
           {...(activeTargetMembershipOrderId ? { targetMembershipOrderId: activeTargetMembershipOrderId } : {})}
           onCreate={() => setCreatingMembershipOrder(true)}
           onPayment={setPaymentOrder}
+          {...(canRecordMembershipPayment && principalCan(principal, propertyId, "RECORD_REFUND") ? {
+            onMatchRefund: (summary: MembershipOrderSummaryDto, candidate: MembershipRefundCandidate) => {
+              const { originalPaymentFactId, externalPaymentBillId, refundReference, amountMinor } = candidate;
+              startCommand({
+                commandType: "RECORD_MEMBERSHIP_PAYMENT", title: "匹配会员退款",
+                description: "仅匹配企微已经成功的退款。不会再次退款，也不会变更成交价、会员期限或剩余权益。",
+                input: { propertyId, membershipOrderId: summary.order.id, refund: { originalPaymentFactId, externalPaymentBillId, refundReference, amountMinor } }
+              });
+            }
+          } : {})}
           onCorrect={(summary, fact) => setCorrectingPayment({ summary, fact })}
           onActivate={(summary) => startCommand({
             commandType: "ACTIVATE_MEMBERSHIP_ORDER",
             title: "生效会员订单",
-            description: "确认当前企微收款合计和差额后，使会员订单生效并从今天起按本订单锁定期限计算有效期。",
+            description: "确认当前企微净收款和差额后，使会员订单生效并从今天起按本订单锁定期限计算有效期。",
             input: { propertyId, membershipOrderId: summary.order.id }
           })}
         />

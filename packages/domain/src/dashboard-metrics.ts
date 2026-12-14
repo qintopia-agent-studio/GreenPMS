@@ -61,6 +61,7 @@ export function classifyDashboardMoney(fact: DashboardMoneyFact): DashboardMoney
   if (fact.deletionCorrection && fact.kind === "REVERSAL") return "CORRECTION";
   if (fact.kind === "REVERSAL" && ["REVERSE_FACT", "CORRECT_MEMBERSHIP_PAYMENT"].includes(fact.commandType ?? "")) return "CORRECTION";
   if (fact.correctsFact && fact.commandType === "CORRECT_MEMBERSHIP_PAYMENT") return "CORRECTION";
+  if (fact.family === "MEMBER" && fact.kind === "REFUND" && fact.commandType === "RECORD_MEMBERSHIP_PAYMENT" && BigInt(fact.netMinor) < 0n) return "REFUND";
   if (fact.kind === "REFUND" && ["RECORD_REFUND", "REFUND_RETAINED_FUNDS"].includes(fact.commandType ?? "") && BigInt(fact.netMinor) < 0n) return "REFUND";
   if (fact.family === "STAY" && fact.kind === "COLLECTION" && fact.commandType === "RECORD_REFUND"
     && fact.reconciledCollection === true && BigInt(fact.netMinor) > 0n) return "COLLECTION";

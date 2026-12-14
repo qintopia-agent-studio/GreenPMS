@@ -78,8 +78,8 @@ export async function loadDashboardMoney(trx: Transaction<Database>, propertyId:
     EXISTS(SELECT 1 FROM membership_void_reconversions v WHERE v.property_id=${propertyId} AND v.replacement_payment_fact_id=f.fact_id) AS "replacementCollection",
     (f.corrects_fact_id IS NOT NULL) AS "correctsFact", (f.deletion_operation_id IS NOT NULL) AS "deletionCorrection",
     NULL::text AS "orderId", o.member_id AS "memberId", f.created_at::text AS "registeredAt", f.business_date::text AS "businessDate",
-    f.source_collection_fact_id AS "referencesFactId", f.reverses_fact_id AS "reversesFactId", f.corrects_fact_id AS "correctsFactId",
-    COALESCE(f.transaction_reference,original.transaction_reference) AS "transactionReference",
+    COALESCE(f.refund_of_fact_id,f.source_collection_fact_id) AS "referencesFactId", f.reverses_fact_id AS "reversesFactId", f.corrects_fact_id AS "correctsFactId",
+    COALESCE(f.transaction_reference,original.transaction_reference) AS "transactionReference", f.refund_reference AS "refundReference",
     f.membership_order_id AS "membershipOrderId",NULL::text AS "channelCode",NULL::text AS "channelOrderReference",
     CASE WHEN original.source_type='DIRECT_WECOM' THEN 'WECOM' ELSE original.source_type END AS "paymentMethod",
     f.fact_type AS "financialKind",to_jsonb(proof) AS "paymentProof"

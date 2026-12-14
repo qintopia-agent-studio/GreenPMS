@@ -878,7 +878,10 @@ export async function buildServer(db: Kysely<Database>, options: { reconciliatio
     const propertyId = (request.query as { propertyId: string }).propertyId;
     const principal = await requirePrincipal(db, request);
     requirePropertyAccess(principal, propertyId, "READ");
-    return getMemberView(db, propertyId, id);
+    const commands = new Set(effectiveAllowedCommands(principal, propertyId));
+    return getMemberView(db, propertyId, id, {
+      includeRefundCandidates: commands.has("RECORD_MEMBERSHIP_PAYMENT") && commands.has("RECORD_REFUND")
+    });
   });
 
   app.get("/api/v1/tokens", {

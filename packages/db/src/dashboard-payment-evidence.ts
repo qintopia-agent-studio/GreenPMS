@@ -35,7 +35,7 @@ export function stayPaymentEvidence(propertyId: string) {
 export function memberPaymentEvidence(propertyId: string) {
   return sql`LEFT JOIN membership_payment_facts original ON original.fact_id=CASE WHEN f.fact_type='REVERSAL' THEN f.reverses_fact_id ELSE f.fact_id END
     LEFT JOIN LATERAL (SELECT ${evidenceColumns} FROM external_payment_bills b
-      WHERE original.source_type='DIRECT_WECOM' AND b.property_id=${propertyId} AND b.kind='COLLECTION'
+      WHERE original.source_type='DIRECT_WECOM' AND b.property_id=${propertyId} AND b.kind=original.fact_type
         AND b.amount_minor=abs(original.net_effect_minor)
         AND CASE WHEN EXISTS(SELECT 1 FROM external_payment_matches m WHERE m.membership_payment_fact_id=original.fact_id)
           THEN EXISTS(SELECT 1 FROM external_payment_matches m WHERE m.membership_payment_fact_id=original.fact_id AND m.bill_id=b.id)

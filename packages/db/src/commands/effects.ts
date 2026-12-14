@@ -597,6 +597,7 @@ async function membershipPaymentState(db: DbExecutor, membershipOrderId: string)
       amountMinor: fact.amount_minor,
       netEffectMinor: fact.net_effect_minor,
       transactionReference: fact.transaction_reference,
+      ...(fact.fact_type === "REFUND" ? { refundReference: fact.refund_reference, refundOf: fact.refund_of_fact_id } : {}),
       correctsFactId: fact.corrects_fact_id,
       reversesFactId: fact.reverses_fact_id,
       businessDate: fact.business_date
@@ -1178,6 +1179,39 @@ async function buildRawCommandEffect(db: DbExecutor, commandType: CommandType, r
     const paymentState = await membershipPaymentState(db, order.id);
 
     if (commandType === "RECORD_MEMBERSHIP_PAYMENT") {
+      if (input.refund !== undefined) {
+        const refund = requireObject(input.refund, "refund");
+        const originalPaymentFactId = requireString(refund, "originalPaymentFactId");
+        const externalPaymentBillId = requireString(refund, "externalPaymentBillId");
+        const original = paymentState.facts.find(fact => fact.fact_id === originalPaymentFactId);
+        if (Object.keys(input).some(key => !["propertyId", "membershipOrderId", "refund"].includes(key))
+          || Object.keys(refund).some(key => !["originalPaymentFactId", "externalPaymentBillId", "refundReference", "amountMinor"].includes(key))) {
+          throw new DomainError("VALIDATION_ERROR", "匹配退款不能同时登记收款或修改其他字段");
+        }
+        // Re-read eligibility in a separate statement after waiting for sync or another match.
+        if (lockPayments) {
+          await sql`SELECT id FROM external_payment_bills WHERE property_id=${propertyId}
+            AND (id=${externalPaymentBillId} OR (kind='COLLECTION' AND reference=${original?.transaction_reference ?? null}))
+            ORDER BY id FOR UPDATE`.execute(db);
+        }
+        const candidate = (await sql<{ parent_bill_id: string; amount_minor: number; occurred_at: Date; refund_reference: string }>`
+          SELECT * FROM qintopia_membership_refund_candidates(${order.id})
+          WHERE original_id=${originalPaymentFactId} AND bill_id=${externalPaymentBillId}`.execute(db)).rows[0];
+        if (!original?.transaction_reference || !candidate || candidate.refund_reference !== refund.refundReference
+          || candidate.amount_minor !== refund.amountMinor || candidate.amount_minor > paymentState.total) {
+          throw new DomainError("AGGREGATE_VERSION_CONFLICT", "退款与原收款不符、已占用或状态已变化，请刷新后重新核对", 409);
+        }
+        const netAfterMinor = paymentState.total - candidate.amount_minor;
+        return finalize(propertyId, {
+          operation: "MATCH_MEMBERSHIP_REFUND", membershipOrderId: order.id, status: order.status,
+          memberName: order.member_name, productName: order.product_name, originalPaymentFactId,
+          transactionReference: original.transaction_reference, originalAmountMinor: original.amount_minor,
+          externalPaymentBillId, refundReference: candidate.refund_reference, amountMinor: candidate.amount_minor,
+          occurredAt: candidate.occurred_at.toISOString(), businessDate: await propertyLocalToday(db, propertyId),
+          currency: order.currency, agreedPriceMinor: order.agreed_price_minor,
+          netBeforeMinor: paymentState.total, netAfterMinor, differenceAfterMinor: netAfterMinor - order.agreed_price_minor
+        }, { membershipOrderVersion: order.version, paymentFactsHash: paymentState.hash, parentBillId: candidate.parent_bill_id });
+      }
       if (order.status !== "DRAFT" && paymentState.total >= order.agreed_price_minor) {
         throw new DomainError("AGGREGATE_VERSION_CONFLICT", "该会员订单已经足额或多收，不能继续登记收款", 409);
       }
@@ -1213,6 +1247,9 @@ async function buildRawCommandEffect(db: DbExecutor, commandType: CommandType, r
       if (!original || original.fact_type !== "COLLECTION") throw new DomainError("NOT_FOUND", "待更正的企微收款不存在", 404);
       if (paymentState.facts.some((fact) => fact.reverses_fact_id === original.fact_id)) {
         throw new DomainError("FACT_ALREADY_REVERSED", "该企微收款已经更正", 409);
+      }
+      if (paymentState.facts.some(fact => fact.refund_of_fact_id === original.fact_id)) {
+        throw new DomainError("AGGREGATE_VERSION_CONFLICT", "该收款已匹配退款，不能更正原收款", 409);
       }
       const correctedAmountMinor = requireInteger(input, "correctedAmountMinor", { min: 1 });
       const correctedTransactionReference = requireTransactionReference(input.correctedTransactionReference);

@@ -5,7 +5,7 @@ export async function accountManagementReady(db: Kysely<Database>): Promise<bool
   const result = await sql<{ ready: boolean }>`
     WITH expected(signature, body_hash, security_definer, volatility) AS (VALUES
       ('qintopia_manage_account(text,text,text,text,text,text,text,text,jsonb)', '2733c974f0f544fd3c4689d0e01777e262aa6007484f3d00d9b085016310736e', true, 'v'),
-      ('qintopia_member_deletion_basis(text,text)', '41433184cb5e3731fd7b6287f971bb7359b80d4147370afa587b5ca36ee5ef50', false, 's'),
+      ('qintopia_member_deletion_basis(text,text)', '186e56d4e3af1c985d1e46c8c6964e521d5399ba94c76f00f315416b43d111c5', false, 's'),
       ('qintopia_member_deletion_snapshot(text)', '3100563848e4ea9a03ea6b8fccb20350207c12305928561f4e9eae107077a802', false, 's'),
       ('qintopia_delete_member_business(text,text,text,text,text,text,jsonb)', 'd618293280752435bb74ee002bf621b67d8f0aacc918af4d984709714e095d80', false, 'v'),
       ('qintopia_require_live_membership_reference()', '82de0b2e6c1170d92edb07d41276fe7ac012291f7342b54f05beb83e1043c83c', false, 'v'),

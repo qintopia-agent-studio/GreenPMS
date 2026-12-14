@@ -855,6 +855,41 @@ describe("membership payment presentation and evidence", () => {
     status: "ACTIVE"
   };
 
+  it("requires the original payment, exact successful refund, net and difference before matching", () => {
+    const commandType = "RECORD_MEMBERSHIP_PAYMENT";
+    const refund = { originalPaymentFactId: "payment-1", externalPaymentBillId: "bill-1", refundReference: "WX-REFUND", amountMinor: 50000 };
+    const request = { propertyId: input.propertyId, membershipOrderId: input.membershipOrderId, refund };
+    const match = { operation: "MATCH_MEMBERSHIP_REFUND", membershipOrderId: input.membershipOrderId, status: "ACTIVE",
+      memberName: "会员", productName: "会员产品", currency: "CNY", transactionReference: "WX-ORIGINAL", originalAmountMinor: 200000,
+      ...refund, occurredAt: "2026-09-04T10:00:00.000Z", businessDate: "2026-09-05", agreedPriceMinor: 162000,
+      netBeforeMinor: 200000, netAfterMinor: 150000, differenceAfterMinor: -12000 };
+    expect(u1PreviewHasBusinessEvidence(commandType, match, request)).toBe(true);
+    for (const change of [{ amountMinor: 40000 }, { netAfterMinor: 170000 }, { differenceAfterMinor: 12000 },
+      { externalPaymentBillId: "other" }, { originalPaymentFactId: "other" }, { refundReference: "other" }, { payment: effect.payment }]) {
+      expect(u1PreviewHasBusinessEvidence(commandType, { ...match, ...change }, request)).toBe(false);
+    }
+    expect(u1PreviewHasBusinessEvidence(commandType, effect, request)).toBe(false);
+    const preview: PreviewDto = { previewId: "preview-refund", commandType, effectHash: "a".repeat(64), effect: match, expiresAt: "2026-09-05T10:00:00Z" };
+    const html = renderToStaticMarkup(createElement(EffectSummary, { preview, businessCommand: commandType }));
+    for (const text of ["会员退款明细", "WX-ORIGINAL", "WX-REFUND", "本次匹配退款", "尚差 ¥120.00", "订单净收"]) expect(html).toContain(text);
+    expect(html).not.toContain("本次收款");
+    const receipt: ReceiptDto = { receiptId: "receipt", commandId: "command", commandType, correlationId: "correlation",
+      executionStatus: "EXECUTED", businessCommitted: true, resourceRefs: [match.membershipOrderId], factRefs: ["fact"],
+      committedAt: "2026-09-05T09:00:00Z", result: { operation: match.operation, effectHash: preview.effectHash, membershipOrderId: match.membershipOrderId, paymentFactId: "fact", status: "ACTIVE",
+        refundReference: refund.refundReference, amountMinor: refund.amountMinor, netAfterMinor: 150000, differenceAfterMinor: -12000 } };
+    expect(receiptHasCommandEvidence(commandType, receipt, request, match, preview.effectHash)).toBe(true);
+    expect(receiptHasCommandEvidence(commandType, receipt, request, match, "b".repeat(64))).toBe(false);
+    const saved = transitionPersistedCommandRecovery(undefined, {
+      subjectId: "operator", scopeId: "property:property_green", request: { commandType, title: "匹配会员退款", description: "", input: request }
+    }, { state: "CONFIRMING", previewId: preview.previewId, confirmationKey: "confirm-match", effectHash: preview.effectHash });
+    expect(saved.recovery).toMatchObject({ membershipRefund: true, effectHash: preview.effectHash });
+    expect(JSON.stringify(saved.recovery)).not.toContain("WX-REFUND");
+    const recovered = recoveryCommandRequest(saved.recovery!);
+    expect(receiptHasCommandEvidence(commandType, receipt, recovered.input, undefined, recovered.recoveryEffectHash)).toBe(true);
+    expect(receiptHasCommandEvidence(commandType, { ...receipt, result: { ...receipt.result, netAfterMinor: 90000 } }, request, match, preview.effectHash)).toBe(false);
+    expect(receiptHasCommandEvidence(commandType, { ...receipt, factRefs: [] }, request, match, preview.effectHash)).toBe(false);
+  });
+
   it("shows one clear collection review for an underpaid active membership", () => {
     const preview: PreviewDto = {
       previewId: "preview_membership_payment",

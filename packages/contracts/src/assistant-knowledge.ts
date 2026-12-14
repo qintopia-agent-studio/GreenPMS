@@ -13,7 +13,7 @@ export interface AssistantKnowledgeTopic {
   sources: readonly string[];
   content: string;
 }
-export const assistantKnowledgeRevision = "2026-12-14.1";
+export const assistantKnowledgeRevision = "2026-12-15.1";
 export const assistantKnowledgeBaseline = "1.9.1";
 
 export const assistantKnowledgeTopics: readonly AssistantKnowledgeTopic[] = [
@@ -173,14 +173,14 @@ C以后取消，不会自动恢复B已用的400元；应在C按符合条件的�
 管理员可删除无业务或已办卡但从未核销的误建会员。先取消预订；误录收款须额外确认，追加冲销并作废未用权益，保留历史。历史核销、住宿转会员等禁止关联会阻止删除；实际收款退回须办理退款。`
   },
   {
-    id: "membership-sale", title: "会员订单、收款、生效、更正与空白订单取消", commands: ["CREATE_MEMBERSHIP_ORDER", "RECORD_MEMBERSHIP_PAYMENT", "CORRECT_MEMBERSHIP_PAYMENT", "ACTIVATE_MEMBERSHIP_ORDER", "CANCEL_MEMBERSHIP_ORDER"],
+    id: "membership-sale", title: "会员订单、收款、匹配退款、生效、更正与空白订单取消", commands: ["CREATE_MEMBERSHIP_ORDER", "RECORD_MEMBERSHIP_PAYMENT", "RECORD_REFUND", "CORRECT_MEMBERSHIP_PAYMENT", "ACTIVATE_MEMBERSHIP_ORDER", "CANCEL_MEMBERSHIP_ORDER"],
     sources: ["docs/implementation/spec-private-bath-shared-membership.md", "docs/implementation/spec-cancel-empty-membership-order.md", "docs/implementation/spec-step-2b-membership-orders.md", "apps/web/src/pages/MembersPage.tsx", "docs/implementation/spec-payment-allocation-retained-funds.md"],
-    content: `会员档案建单，按本店在售规格核对权益、房型、价格和期限；调价填原因。企微收款核对归属，会员收款整笔独占，不参与住宿多单分配。
-原通用会员2800元、共享30间夜和一年期限按订单快照保留；新办核对本店在售产品，不自动转换旧会员。
-至少一笔有效收款后另办生效。建档、建单或收款均未生效。差额按页面核对，不自动改价或结清。
-原卡用完且已退房可续购，仅预订冻结时不能续购生效。保留原合同和消费记录，新卡从生效日独立计期。调价不改变发放数量。
-会员档案点“取消订单”，填原因核对确认。仅待生效、从未有任何收款记录、无合同权益可取消。收款已冲销为零也不属于空白订单。“已取消”保留订单、原因、操作人和时间，隐藏差额及收款/生效，不影响其他正常订单及核销。不能用删除会员或撤销错卡代替。
-错记收款用“更正企微收款”，原记录及更正历史保留。会员退费尚无通用功能，不能用住宿退款或留存冒充。`
+    content: `会员档案建单，核对在售产品房型、权益、价格、期限，调价填原因。企微收款整笔独占。原通用会员2800元、共享30间夜和一年期限按快照，不自动转换旧会员。
+净收为正另办生效，差额不自动改价或结清。
+有会员收款和退款登记权限，点原收款下“匹配退款”，核对单号、金额、净收及差额。仅整笔匹配已成功且未占用的原单退款。净收扣除已匹配退款，不再次退款、不改权益或升级规则。升级转入款不可匹配。
+原卡用完且已退房可续购，仅预订冻结时不能续购生效。保留原合同和消费记录，新卡独立计期。调价不改变发放数量。
+待生效、从未有任何收款记录且无合同权益才可“取消订单”，填原因确认。收款已冲销为零也不属于空白订单。取消留痕，不影响其他正常订单及核销，不能用删除会员或撤销错卡代替。
+错款用“更正企微收款”，已匹配退款的原款不可更正。无通用会员退费，勿用住宿退款或留存代替。`
   },
   {
     id: "member-stay", title: "会员住宿覆盖、余额与临时其他整间房", commands: ["CORRECT_MEMBER_ENTITLEMENT_BALANCE"],
