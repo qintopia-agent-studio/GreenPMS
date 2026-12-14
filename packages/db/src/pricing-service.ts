@@ -249,14 +249,14 @@ type TemporaryOtherRoomSourceRow = {
   allowed_room_type_codes: string[] | null;
   allowed_inventory_kind: "ROOM" | "BED";
   entitlement_unit_kind: "ROOM_NIGHT" | "BED_NIGHT";
-  membership_status: "DRAFT" | "ACTIVE" | "VOIDED";
+  membership_status: "DRAFT" | "ACTIVE" | "EXHAUSTED" | "VOIDED";
   contract_id: string;
-  contract_status: "ACTIVE" | "EXPIRED" | "VOIDED";
+  contract_status: "ACTIVE" | "EXPIRED" | "EXHAUSTED" | "VOIDED";
   valid_from: string;
   valid_until: string;
   lot_id: string;
   lot_unit_kind: "ROOM_NIGHT" | "BED_NIGHT";
-  lot_status: "ACTIVE" | "VOIDED";
+  lot_status: "ACTIVE" | "EXHAUSTED" | "VOIDED";
   expires_on: string;
   total_units: number;
   ledger_delta: string;

@@ -1,3 +1,4 @@
+import { exhaustedMembership } from "./membership-renewal.ts";
 import { addMembershipValidity } from "@qintopia/domain";
 import { buildMembershipCatalogEffect, requireMembershipProduct } from "../membership-catalog.ts";
 import { buildChannelFundsEffect, channelOperatingSummary, externalChannel } from "../channel-operating.ts";
@@ -1171,13 +1172,13 @@ async function buildRawCommandEffect(db: DbExecutor, commandType: CommandType, r
       .where("membership_orders.property_id", "=", propertyId)
       .executeTakeFirst();
     if (!order) throw new DomainError("NOT_FOUND", "会员订单不存在", 404);
-    if (order.status !== "DRAFT" && order.status !== "ACTIVE") {
+    if (order.status === "VOIDED") {
       throw new DomainError("AGGREGATE_VERSION_CONFLICT", "已作废的会员订单不能再收款", 409);
     }
     const paymentState = await membershipPaymentState(db, order.id);
 
     if (commandType === "RECORD_MEMBERSHIP_PAYMENT") {
-      if (order.status === "ACTIVE" && paymentState.total >= order.agreed_price_minor) {
+      if (order.status !== "DRAFT" && paymentState.total >= order.agreed_price_minor) {
         throw new DomainError("AGGREGATE_VERSION_CONFLICT", "该会员订单已经足额或多收，不能继续登记收款", 409);
       }
       const amountMinor = requireInteger(input, "amountMinor", { min: 1 });
@@ -1248,35 +1249,12 @@ async function buildRawCommandEffect(db: DbExecutor, commandType: CommandType, r
     if (paymentState.total <= 0 || !paymentState.facts.some((fact) => fact.fact_type === "COLLECTION" && !paymentState.facts.some((candidate) => candidate.reverses_fact_id === fact.fact_id))) {
       throw new DomainError("VALIDATION_ERROR", "会员订单至少登记一笔有效企微收款后才能生效");
     }
-    const [activeOrders, activeContracts, activeLots] = await Promise.all([
-      db.selectFrom("membership_orders").select("id")
-        .where("property_id", "=", propertyId)
-        .where("member_id", "=", order.member_id)
-        .where("status", "=", "ACTIVE")
-        .orderBy("id")
-        .execute(),
-      db.selectFrom("member_contracts").select("id")
-        .where("property_id", "=", propertyId)
-        .where("member_id", "=", order.member_id)
-        .where("status", "=", "ACTIVE")
-        .orderBy("id")
-        .execute(),
-      db.selectFrom("entitlement_lots")
-        .innerJoin("member_contracts", "member_contracts.id", "entitlement_lots.contract_id")
-        .select("entitlement_lots.id")
-        .where("member_contracts.property_id", "=", propertyId)
-        .where("member_contracts.member_id", "=", order.member_id)
-        .where("entitlement_lots.status", "=", "ACTIVE")
-        .orderBy("entitlement_lots.id")
-        .execute()
-    ]);
-    if (activeOrders.length > 0 || activeContracts.length > 0 || activeLots.length > 0) {
-      throw new DomainError("ENTITLEMENT_CONFLICT", "该会员已有生效中的会员记录，不能再次激活会员订单", 409);
-    }
+    const previous = await exhaustedMembership(db, propertyId, order.member_id);
     const validFrom = await propertyLocalToday(db, propertyId);
     const validUntil = addMembershipValidity(validFrom, order.validity_period);
     return finalize(propertyId, {
       operation: "ACTIVATE_MEMBERSHIP_ORDER",
+      ...(previous ? { exhaustedMembership: previous } : {}),
       membershipOrderId: order.id,
       memberName: order.member_name,
       productName: order.product_name,

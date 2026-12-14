@@ -13,7 +13,7 @@ export interface AssistantKnowledgeTopic {
   sources: readonly string[];
   content: string;
 }
-export const assistantKnowledgeRevision = "2026-12-09.2";
+export const assistantKnowledgeRevision = "2026-12-14.1";
 export const assistantKnowledgeBaseline = "1.9.1";
 
 export const assistantKnowledgeTopics: readonly AssistantKnowledgeTopic[] = [
@@ -178,7 +178,8 @@ C以后取消，不会自动恢复B已用的400元；应在C按符合条件的�
     content: `会员档案建单，按本店在售规格核对权益、房型、价格和期限；调价填原因。企微收款核对归属，会员收款整笔独占，不参与住宿多单分配。
 原通用会员2800元、共享30间夜和一年期限按订单快照保留；新办核对本店在售产品，不自动转换旧会员。
 至少一笔有效收款后另办生效。建档、建单或收款均未生效。差额按页面核对，不自动改价或结清。
-误建空白单在会员档案对应订单点“取消订单”、填原因并核对确认。仅待生效、从未有任何收款记录、未关联合同或权益可取消；收款已冲销为零也不属于空白订单。取消保留订单、原因、操作人与时间，显示“已取消”，隐藏差额及收款/生效操作，不影响其他正常订单及核销。不能用删除会员或“撤销错误办卡并重新升级”代替取消草稿。
+原卡用完且已退房可续购，仅预订冻结时不能续购生效。保留原合同和消费记录，新卡从生效日独立计期。调价不改变发放数量。
+会员档案点“取消订单”，填原因核对确认。仅待生效、从未有任何收款记录、无合同权益可取消。收款已冲销为零也不属于空白订单。“已取消”保留订单、原因、操作人和时间，隐藏差额及收款/生效，不影响其他正常订单及核销。不能用删除会员或撤销错卡代替。
 错记收款用“更正企微收款”，原记录及更正历史保留。会员退费尚无通用功能，不能用住宿退款或留存冒充。`
   },
   {
@@ -201,7 +202,7 @@ C以后取消，不会自动恢复B已用的400元；应在C按符合条件的�
     id: "historical-corrections", title: "历史补录、住客及住宿安排纠错", commands: ["CORRECT_ORDER_OCCUPANT", "CORRECT_HISTORICAL_STAY_ARRANGEMENTS", "CORRECT_MEMBERSHIP_EFFECTIVE_DATE", "BACKFILL_HISTORICAL_MEMBERSHIP", "VOID_ERRONEOUS_MEMBERSHIP_AND_RECONVERT_STAY"],
     sources: ["docs/implementation/spec-private-bath-shared-membership.md", "待开发项/QinTopia-PMS-在住升级会员与历史补录-实施规格.md", "待开发项/QinTopia-PMS-运营主管受控纠错与房态异常修复-实施规格.md", "apps/web/src/pages/MembersPage.tsx", "apps/web/src/pages/OrdersPage.tsx"],
     content: `补录用于补进真实漏记业务，不是改写已有订单。已完成住宿与当前在住住宿按房态页提供的“补录住宿”入口办理，录入真实历史日期并核对价格、权益及资金依据。已完成补录不再补办入住/退房、不算当前在住；跨今天的在住补录直接形成实际在住记录。已有订单漏记收款在原订单补记，不重复建单。确实漏记退房的逾期在住订单按页面补记退房；错误预订的完成住宿需填写真实依据、核对完整履约与权益影响，不能对所有历史订单普遍补办入住/退房。
-住客、历史住宿安排、会员生效日期、历史会员补录或误办会员转回住宿等纠错，使用当前页面已开放且有权限的“修改会员记录”或对应订单更正入口，填原因并查看只读核对、影响范围后确认。不能因为按钮不见就用普通新建流程代替受控纠错。
+更正住客、历史住宿安排、会员生效日期、补录会员或误办会员转回住宿，用有权限的“修改会员记录”或订单更正入口，填原因、核对影响后确认。无入口不能用新建代替纠错。
 本版保留审计和关联关系，不指导SQL改数、删除原始事实或绕过库存/权益检查；未来计划或关闭的入口不当成当前功能。`
   },
   {

@@ -14,6 +14,16 @@ const render = (summary: MembershipOrderSummaryDto, canCancel = true) => renderT
   createElement(MembershipOrdersPanel, { view: { membershipProducts: [], membershipOrders: [summary] } as never,
     disabled: false, canCreate: true, canRecordPayment: true, canCorrectPayment: true, canActivate: true, canCancel,
     onCreate() {}, onPayment() {}, onCorrect() {}, onActivate() {}, onCancel() {} })));
+it("续购后旧单保留发放记录和补收入口，不再提供生效或取消", () => {
+  const html = render({ ...empty, order: { ...empty.order, status: "EXHAUSTED",
+    valid_from: "2026-10-11", valid_until: "2027-10-11", contract_id: "old", entitlement_lot_id: "old-lot" } });
+  expect(html).toContain("权益已用完");
+  expect(html).toContain('data-testid="membership-activation-summary"');
+  expect(html).toContain('data-testid="record-membership-payment"');
+  expect(html).not.toContain('data-testid="activate-membership-order"');
+  expect(html).not.toContain('data-testid="cancel-membership-order"');
+});
+
 describe("空白会员订单取消", () => {
   it("仅向有权限人员展示空白草稿取消入口", () => {
     expect(render(empty)).toContain('data-testid="cancel-membership-order"');

@@ -5,7 +5,7 @@ import "./member-center.css";
 import { memberRequest, root } from "./member-request";
 import { bookingAnchor, MemberBookingPanel } from "./MemberBookings";
 const unitName = (unit: MemberNightUnit) => unit === "ROOM_NIGHT" ? "间夜" : "床夜";
-const statusNames = { ACTIVE: "生效中", PENDING: "待生效", EXPIRED: "已到期", VOIDED: "已作废", CANCELLED: "已取消" };
+const statusNames = { ACTIVE: "生效中", PENDING: "待生效", EXPIRED: "已到期", EXHAUSTED: "权益已用完", VOIDED: "已作废", CANCELLED: "已取消" };
 const wxBrowser = () => /MicroMessenger/i.test(navigator.userAgent);
 const errorText = (error: unknown) => error instanceof Error ? error.message : "请稍后再试。";
 

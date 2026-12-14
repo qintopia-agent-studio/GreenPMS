@@ -263,7 +263,7 @@ export function isEntitlementLotActive(
   contract: Pick<MemberContractDto, "status" | "valid_from" | "valid_until"> | undefined,
   lotExpiresOn: string,
   asOfDate: string,
-  lotStatus: "ACTIVE" | "VOIDED" = "ACTIVE"
+  lotStatus: "ACTIVE" | "EXHAUSTED" | "VOIDED" = "ACTIVE"
 ): boolean {
   return lotStatus === "ACTIVE"
     && contract?.status === "ACTIVE"
@@ -479,7 +479,7 @@ function MemberList({ members, selectedMemberId, onSelect }: {
   selectedMemberId: string;
   onSelect: (memberId: string) => void;
 }) {
-  const labels = { ACTIVE: "有效", EXPIRED: "已到期", PENDING: "待生效", VOIDED: "已作废", CANCELLED: "已取消" };
+  const labels = { ACTIVE: "有效", EXPIRED: "已到期", PENDING: "待生效", EXHAUSTED: "权益已用完", VOIDED: "已作废", CANCELLED: "已取消" };
   return <section className="member-list-panel" aria-labelledby="member-list-heading">
     <div className="section-title-row">
       <h2 id="member-list-heading">会员列表</h2>
@@ -1041,7 +1041,7 @@ function MemberEntitlementsPanel({ view, disabled, targetContractId, canCorrect,
         const voided = lot.status === "VOIDED" || contract?.status === "VOIDED" || order.status === "VOIDED";
         const targeted = lot.contract_id === targetContractId;
         return <article key={lot.id} className="member-entitlement-lot" data-testid={targeted ? "member-entitlement-target" : "member-entitlement-lot"} {...(targeted ? { ref: targetArticleRef, tabIndex: -1, "aria-current": "true" as const } : {})}>
-          <div className="member-entitlement-heading"><div>{targeted ? <span className="section-kicker">当前住宿使用</span> : null}<h3>{order.product_name}</h3><p>{voided ? "已作废" : active ? "有效" : "已失效"}</p></div><strong>{available} {unit}</strong></div>
+          <div className="member-entitlement-heading"><div>{targeted ? <span className="section-kicker">当前住宿使用</span> : null}<h3>{order.product_name}</h3><p>{voided ? "已作废" : order.status === "EXHAUSTED" ? "权益已用完" : active ? "有效" : "已失效"}</p></div><strong>{available} {unit}</strong></div>
           <dl>
             <div><dt>会员类型</dt><dd>{order.product_name}</dd></div>
             <div><dt>有效期</dt><dd>{contract ? `${formatDate(contract.valid_from)} 至 ${formatDate(contract.valid_until)}` : `至 ${formatDate(lot.expires_on)}`}</dd></div>
@@ -1124,7 +1124,7 @@ export function MembershipOrdersPanel({ view, disabled, targetMembershipOrderId,
         return <article className="membership-order-item" key={order.id} data-testid={targeted ? "membership-order-target" : "membership-order-item"} data-membership-order-id={order.id} {...(targeted ? { ref: targetOrderRef, tabIndex: -1, "aria-current": "true" as const } : {})}>
           <div className="membership-order-heading">
             <div>{targeted ? <span className="section-kicker">当前住宿升级</span> : null}<h3>{order.product_name}</h3><p>{entitlementLabel(order.entitlement_unit_kind, order.entitlement_units)} · {order.allowed_inventory_kind === "ROOM" ? "按房使用" : "按床使用"}</p></div>
-            <span className={`membership-status membership-status-${order.status.toLowerCase()}`}>{order.status === "ACTIVE" ? "已生效" : order.status === "VOIDED" ? cancelled ? "已取消" : "已作废" : "待生效"}</span>
+            <span className={`membership-status membership-status-${order.status.toLowerCase()}`}>{order.status === "EXHAUSTED" ? "权益已用完" : order.status === "ACTIVE" ? "已生效" : order.status === "VOIDED" ? cancelled ? "已取消" : "已作废" : "待生效"}</span>
           </div>
           <dl className="membership-order-pricing">
             <div><dt>标价</dt><dd>{formatMinor(order.listed_price_minor, order.currency)}</dd></div>
@@ -1142,7 +1142,7 @@ export function MembershipOrdersPanel({ view, disabled, targetMembershipOrderId,
             <small>仅提示差额，不代表自动到账、结清或改价。</small>
           </div> : null}
           {cancelled && summary.cancellation ? <div className="membership-cancellation-summary" data-testid="membership-cancellation-summary"><p><strong>取消原因：</strong>{summary.cancellation.reason}</p><p className="muted">{summary.cancellation.actor_display_name} · {formatDateTime(summary.cancellation.created_at)}</p></div> : null}
-          {order.status === "ACTIVE" ? <div className="membership-activation-summary" data-testid="membership-activation-summary"><BadgeCheck aria-hidden="true" size={18} /><div><strong>{formatDate(order.valid_from ?? undefined)} 至 {formatDate(order.valid_until ?? undefined)}</strong><span>已发放 {entitlementLabel(order.entitlement_unit_kind, order.entitlement_units)}</span></div></div> : null}
+          {order.status === "ACTIVE" || order.status === "EXHAUSTED" ? <div className="membership-activation-summary" data-testid="membership-activation-summary"><BadgeCheck aria-hidden="true" size={18} /><div><strong>{formatDate(order.valid_from ?? undefined)} 至 {formatDate(order.valid_until ?? undefined)}</strong><span>已发放 {entitlementLabel(order.entitlement_unit_kind, order.entitlement_units)}</span></div></div> : null}
           <section className="membership-payments" aria-label={`${order.product_name}收款记录`}>
             <div className="membership-subheading"><h4>收款记录</h4><span>{activeCollections.length} 笔有效收款</span></div>
             {!paymentFacts.length ? <p className="membership-empty-line">尚无收款记录</p> : <ol>

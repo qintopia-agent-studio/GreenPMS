@@ -81,6 +81,34 @@ beforeEach(async () => {
 afterEach(async () => { await app?.close(); await db?.destroy(); });
 
 describe("daily membership operations through the public API", () => {
+  it("keeps the original dates and issues a separate term when renewing a depleted card", async () => {
+    const memberId = await createMember("renewal");
+    const activate = async (key: string) => {
+      const membershipOrderId = await createMembershipOrder(memberId, key);
+      await execute("RECORD_MEMBERSHIP_PAYMENT", {
+        membershipOrderId, amountMinor: 162000, transactionReference: "WX-" + key
+      }, key + "-payment");
+      return (await execute("ACTIVATE_MEMBERSHIP_ORDER", { membershipOrderId }, key + "-activation")).result!;
+    };
+    const original = await clock("2026-10-11", () => activate("old-card"));
+    await clock("2026-11-20", async () => {
+      await execute("CORRECT_MEMBER_ENTITLEMENT_BALANCE", {
+        entitlementLotId: original.entitlementLotId, expectedAvailableBalance: 30,
+        targetAvailableBalance: 0, adjustmentReason: "核对后原卡已用完"
+      }, "renew-empty");
+      const renewed = await activate("new-card");
+      expect(renewed).toMatchObject({ exhaustedOrderId: original.membershipOrderId,
+        validFrom: "2026-11-20", validUntil: "2027-11-20", entitlementUnits: 30 });
+      const view = await memberView(memberId);
+      expect(view.membershipOrders.find(item => item.order.id === original.membershipOrderId)).toMatchObject({
+        order: { status: "EXHAUSTED", valid_from: "2026-10-11", valid_until: "2027-10-11" }, paymentTotalMinor: 162000
+      });
+      expect(view.contracts.map(c => c.status).sort()).toEqual(["ACTIVE", "EXHAUSTED"]);
+      expect(view.lots.map(l => l.status).sort()).toEqual(["ACTIVE", "EXHAUSTED"]);
+      expect(view.availableBalance.ROOM_NIGHT).toBe(30);
+    });
+  });
+
   it("creates a member, corrects payments append-only, activates once, and corrects the available balance", async () => {
     await clock("2026-11-06", async () => {
       const memberId = await createMember("daily-member");

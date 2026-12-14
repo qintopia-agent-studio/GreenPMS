@@ -140,7 +140,7 @@ export interface MemberContractDto {
   property_id: string;
   member_id: string | null;
   member_name: string;
-  status: "ACTIVE" | "EXPIRED" | "VOIDED";
+  status: "ACTIVE" | "EXPIRED" | "EXHAUSTED" | "VOIDED";
   valid_from: string;
   valid_until: string;
   version: number;
@@ -185,7 +185,7 @@ export interface EntitlementLotDto {
   unit_kind: "ROOM_NIGHT" | "BED_NIGHT";
   total_units: number;
   expires_on: string;
-  status: "ACTIVE" | "VOIDED";
+  status: "ACTIVE" | "EXHAUSTED" | "VOIDED";
   version: number;
   created_at: string;
 }
@@ -261,7 +261,7 @@ export interface MembershipOrderDto {
   allowed_room_type_code: string;
   allowed_room_type_codes?: string[] | null;
   allowed_inventory_kind: "ROOM" | "BED";
-  status: "DRAFT" | "ACTIVE" | "VOIDED";
+  status: "DRAFT" | "ACTIVE" | "EXHAUSTED" | "VOIDED";
   activated_at: string | null;
   valid_from: string | null;
   valid_until: string | null;
@@ -412,7 +412,7 @@ export interface MemberSummaryDto {
     entitlements: Array<{
       orderId: string;
       productName: string;
-      status: "ACTIVE" | "EXPIRED" | "PENDING" | "VOIDED" | "CANCELLED";
+      status: "ACTIVE" | "EXPIRED" | "PENDING" | "EXHAUSTED" | "VOIDED" | "CANCELLED";
       unitKind: "ROOM_NIGHT" | "BED_NIGHT";
       availableUnits: number | null;
       expiresOn: string | null;

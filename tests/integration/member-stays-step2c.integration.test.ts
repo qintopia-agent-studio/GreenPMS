@@ -1,7 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { AuthPrincipal, CommandEnvelope, ReceiptDto } from "@qintopia/contracts";
-import { confirmCommandPreview, createCommandPreview, getMemberView, memberCenterView, propertyLocalToday, type Database } from "@qintopia/db";
-import type { Kysely } from "kysely";
+import { runtimeDatabaseUrlForTesting } from "../helpers/runtime-database.ts";
+import { createDatabase, withPropertyClockForTesting, confirmCommandPreview, createCommandPreview, getMemberView, memberCenterView, propertyLocalToday, type Database } from "@qintopia/db";
+import { sql, type Kysely } from "kysely";
 import { createQuoteForTesting } from "../../packages/db/src/pricing-service.ts";
 import { demo } from "../../packages/db/src/seed.ts";
 import { authScope } from "../helpers/auth-principals.ts";
@@ -198,6 +199,73 @@ afterEach(async () => {
 });
 
 describe("step 2C member balances and stays", () => {
+  it("renews only after final consumption, preserves history and serializes competing paid drafts", async () => {
+    const memberId = "member_renewal";
+    const propertyId = demo.propertyId;
+    const today = await propertyLocalToday(db, propertyId);
+    await createMember(memberId);
+    const old = await activateProduct(memberId, products.sharedSingle, "old-card");
+    await confirm({ commandType: "CORRECT_MEMBER_ENTITLEMENT_BALANCE", input: {
+      propertyId, entitlementLotId: old.lotId, expectedAvailableBalance: 30, targetAvailableBalance: 1, adjustmentReason: "测试最后一晚"
+    } }, "last-night");
+    const drafts: CommandEnvelope[] = [];
+    for (const prefix of ["first", "second"]) {
+      const order = await confirm({ commandType: "CREATE_MEMBERSHIP_ORDER", input: {
+        propertyId, memberId, membershipProductId: products.sharedSingle, agreedPriceMinor: 60000, priceAdjustmentReason: "单笔特价"
+      } }, prefix);
+      const membershipOrderId = order.result!.membershipOrderId as string;
+      await confirm({ commandType: "RECORD_MEMBERSHIP_PAYMENT", input: {
+        propertyId, membershipOrderId, amountMinor: 60000, transactionReference: "renew-" + prefix
+      } }, prefix + "-payment");
+      drafts.push({ commandType: "ACTIVATE_MEMBERSHIP_ORDER", input: { propertyId, membershipOrderId } });
+    }
+    await expect(preview(drafts[0]!, "positive")).rejects.toMatchObject({ code: "ENTITLEMENT_CONFLICT" });
+    const quote = await memberQuote(memberId, await unitId("D01"), today, shiftDate(today, 1));
+    const stay = await createStay(quote.quoteId, "last");
+    await expect(preview(drafts[0]!, "held")).rejects.toThrow(/冻结/);
+    await confirm({ commandType: "CHECK_IN", input: { propertyId, orderId: stay.result!.orderId } }, "consume");
+    await expect(preview(drafts[0]!, "in-house")).rejects.toThrow(/先办理退房/);
+    const tomorrow = shiftDate(today, 1);
+    await withPropertyClockForTesting(new Date(`${tomorrow}T04:00:00Z`), async () => {
+      const checkout = await confirm({ commandType: "CHECK_OUT", input: { propertyId, orderId: stay.result!.orderId } }, "checkout");
+      expect(checkout.businessCommitted).toBe(true);
+    });
+    const before = await memberCenterView(db, propertyId, memberId);
+    const owner = db;
+    db = createDatabase(runtimeDatabaseUrlForTesting(databaseUrl));
+    try {
+      await expect(db.updateTable("membership_orders").set({ status: "EXHAUSTED", version: sql`version + 1` })
+        .where("id", "=", old.membershipOrderId).execute()).rejects.toMatchObject({ code: "23514" });
+      await withPropertyClockForTesting(new Date(`${tomorrow}T04:00:00Z`), async () => {
+        const prepared = await Promise.all(drafts.map((draft, i) => preview(draft, "renew-" + i)));
+        const results = await Promise.all(prepared.map(({ preview: plan }, i) =>
+          confirmCommandPreview(db, principal, plan.previewId, {
+            propertyId, commandType: "ACTIVATE_MEMBERSHIP_ORDER", confirmation: true,
+            expectedEffectHash: plan.effectHash, reason: { code: "RENEW", note: "确认续购" }
+          }, metadata("confirm-renew-" + i))));
+        expect(results.filter(r => r.businessCommitted)).toHaveLength(1);
+        expect(results.find(r => r.businessCommitted)?.result).toMatchObject({
+          exhaustedOrderId: old.membershipOrderId, validFrom: tomorrow, entitlementUnits: 30
+        });
+        const after = await memberCenterView(db, propertyId, memberId);
+        expect(after.history).toEqual(before.history);
+        expect(after.cards.map(c => c.status).sort()).toEqual(["ACTIVE", "EXHAUSTED", "PENDING"]);
+        expect(after.cards.find(c => c.status === "EXHAUSTED")).toMatchObject({ available: 0, startsOn: today, reminderDates: [] });
+        expect(after.cards.find(c => c.status === "ACTIVE")?.available).toBe(30);
+        const supplement = await confirm({ commandType: "RECORD_MEMBERSHIP_PAYMENT", input: {
+          propertyId, membershipOrderId: old.membershipOrderId, amountMinor: 161999, transactionReference: "old-card-balance"
+        } }, "old-card-balance");
+        expect(supplement.businessCommitted).toBe(true);
+        const next = await memberQuote(memberId, await unitId("D04"), shiftDate(today, 2), shiftDate(today, 3));
+        expect((await createStay(next.quoteId, "new-card")).businessCommitted).toBe(true);
+        expect((await getMemberView(db, propertyId, memberId)).availableBalance.ROOM_NIGHT).toBe(29);
+      });
+    } finally {
+      await db.destroy();
+      db = owner;
+    }
+  });
+
   it("shares one thirty-night lot across private standard and king stays and releases cancelled holds", async () => {
     const memberId = "member_shared_private_bath";
     await createMember(memberId);

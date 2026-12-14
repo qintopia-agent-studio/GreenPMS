@@ -3,7 +3,7 @@ export function memberFacingLabel(label: string, fallback = "住宿会员权益"
   return /[¥￥]|人民币|(?:CNY|RMB)\s*[\d.,]+|[\d零〇一二两三四五六七八九十百千万.,]+\s*(?:元|块钱|RMB|CNY)/i.test(label) ? fallback : label;
 }
 
-export type MemberCardStatus = "ACTIVE" | "PENDING" | "EXPIRED" | "VOIDED" | "CANCELLED";
+export type MemberCardStatus = "ACTIVE" | "PENDING" | "EXPIRED" | "EXHAUSTED" | "VOIDED" | "CANCELLED";
 export type MemberNightUnit = "ROOM_NIGHT" | "BED_NIGHT";
 export function mainlandMemberPhone(input: string): string | undefined {
   const number = input.replace(/[\s()-]/g, "").replace(/^(?:\+86|0086|86)/, "");
