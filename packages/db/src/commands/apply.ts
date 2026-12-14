@@ -1,3 +1,4 @@
+import { exhaustedMembership } from "./membership-renewal.ts";
 import { pendingMemberBooking, decideMemberBooking } from "../wechat-member-bookings.ts";
 import { applyMembershipCatalogEffect } from "../membership-catalog.ts";
 import { applyChannelFunds, externalChannel, recordChannelRevision } from "../channel-operating.ts";
@@ -750,7 +751,7 @@ export async function applyCommand(trx: Transaction<Database>, options: {
     const factId = newId("membership_payment");
     const membershipOrderId = requireString(effect, "membershipOrderId");
     const status = requireString(effect, "status");
-    if (status !== "DRAFT" && status !== "ACTIVE") {
+    if (status !== "DRAFT" && status !== "ACTIVE" && status !== "EXHAUSTED") {
       throw new DomainError("INTERNAL_ERROR", "Membership payment effect has an invalid order status", 500);
     }
     await trx.insertInto("membership_payment_facts").values({
@@ -858,30 +859,9 @@ export async function applyCommand(trx: Transaction<Database>, options: {
     if ((entitlementUnitKind !== "ROOM_NIGHT" && entitlementUnitKind !== "BED_NIGHT") || !Number.isInteger(entitlementUnits) || (entitlementUnits as number) <= 0) {
       throw new DomainError("INTERNAL_ERROR", "Invalid activation entitlement", 500);
     }
-    const [activeOrders, activeContracts, activeLots] = await Promise.all([
-      trx.selectFrom("membership_orders").select("id")
-        .where("property_id", "=", propertyId)
-        .where("member_id", "=", order.member_id)
-        .where("status", "=", "ACTIVE")
-        .orderBy("id")
-        .execute(),
-      trx.selectFrom("member_contracts").select("id")
-        .where("property_id", "=", propertyId)
-        .where("member_id", "=", order.member_id)
-        .where("status", "=", "ACTIVE")
-        .orderBy("id")
-        .execute(),
-      trx.selectFrom("entitlement_lots")
-        .innerJoin("member_contracts", "member_contracts.id", "entitlement_lots.contract_id")
-        .select("entitlement_lots.id")
-        .where("member_contracts.property_id", "=", propertyId)
-        .where("member_contracts.member_id", "=", order.member_id)
-        .where("entitlement_lots.status", "=", "ACTIVE")
-        .orderBy("entitlement_lots.id")
-        .execute()
-    ]);
-    if (activeOrders.length > 0 || activeContracts.length > 0 || activeLots.length > 0) {
-      throw new DomainError("ENTITLEMENT_CONFLICT", "该会员已有有效会员链，不能再次激活会员订单", 409);
+    const previous = await exhaustedMembership(trx, propertyId, order.member_id);
+    if (previous?.orderId !== (effect.exhaustedMembership as { orderId: string } | undefined)?.orderId) {
+      throw new DomainError("AGGREGATE_VERSION_CONFLICT", "原会员权益已变化，请重新核对", 409);
     }
     await trx.insertInto("member_contracts").values({
       id: contractId,
@@ -914,9 +894,20 @@ export async function applyCommand(trx: Transaction<Database>, options: {
       updated_at: activatedAt
     }).where("id", "=", membershipOrderId).where("status", "=", "DRAFT").returning("id").executeTakeFirst();
     if (!updated) throw new DomainError("AGGREGATE_VERSION_CONFLICT", "会员订单已经生效", 409);
+    if (previous) {
+      for (const [table, id, version] of [
+        ["membership_orders", previous.orderId, previous.orderVersion],
+        ["member_contracts", previous.contractId, previous.contractVersion],
+        ["entitlement_lots", previous.lotId, previous.lotVersion]
+      ] as const) {
+        const changed = await trx.updateTable(table).set({ status: "EXHAUSTED", version: version + 1 })
+          .where("id", "=", id).where("version", "=", version).where("status", "=", "ACTIVE").returning("id").executeTakeFirst();
+        if (!changed) throw new DomainError("AGGREGATE_VERSION_CONFLICT", "原会员权益已变化，请重新核对", 409);
+      }
+    }
     return {
-      persistedResult: { membershipOrderId, status: "ACTIVE", contractId, entitlementLotId: lotId, validFrom, validUntil, entitlementUnits },
-      resourceRefs: [membershipOrderId, contractId, lotId],
+      persistedResult: { membershipOrderId, ...(previous ? { exhaustedOrderId: previous.orderId } : {}), status: "ACTIVE", contractId, entitlementLotId: lotId, validFrom, validUntil, entitlementUnits },
+      resourceRefs: [membershipOrderId, contractId, lotId, ...(previous ? [previous.orderId, previous.contractId, previous.lotId] : [])],
       factRefs: []
     };
   }

@@ -115,7 +115,8 @@ export const currentMigrationNames = [
   "088_historical_admin_reconciliation.sql",
   "089_standalone_allocation_release.sql",
   "090_token_lodging_release.sql",
-  "091_order_only_reversal_late_match.sql"
+  "091_order_only_reversal_late_match.sql",
+  "092_exhausted_membership_renewal.sql"
 ] as const;
 
 export function databaseUrl(): string {
@@ -819,7 +820,7 @@ export async function databaseReady(
           ), false)
           AND COALESCE((
             SELECT encode(sha256(convert_to(procedure_row.prosrc, 'UTF8')), 'hex') =
-                '226dfeeabfaa1fe8923c327e8cce680d174fba7df84bc90908d69cbdc48b6ff3'
+                '877765706797c2712c2b3714cdb9857bc03cf2228f3f2527b93882e0c8a10db2'
               AND procedure_row.proowner = database_owner.datdba
               AND procedure_row.prolang = (SELECT oid FROM pg_language WHERE lanname = 'plpgsql')
               AND NOT procedure_row.prosecdef
@@ -854,6 +855,13 @@ export async function databaseReady(
               ON trigger.tgrelid = to_regclass(expected.table_name)
               AND trigger.tgname = expected.trigger_name
           ), false)
+          AND (SELECT count(*) = 3
+            FROM (VALUES ('membership_orders'), ('member_contracts'), ('entitlement_lots')) AS expected(table_name)
+            JOIN pg_trigger t ON t.tgrelid = to_regclass(expected.table_name)
+              AND t.tgname = expected.table_name || '_reject_exhausted_insert'
+            WHERE t.tgenabled IN ('O','A') AND NOT t.tgisinternal AND pg_get_triggerdef(t.oid, false) = format(
+              'CREATE TRIGGER %s_reject_exhausted_insert BEFORE INSERT ON public.%s FOR EACH ROW WHEN ((new.status = ''EXHAUSTED''::text)) EXECUTE FUNCTION qintopia_guard_runtime_membership_projection_update_050()',
+              expected.table_name, expected.table_name))
           AND COALESCE((
             SELECT encode(sha256(convert_to(procedure_row.prosrc, 'UTF8')), 'hex') =
                 'fa752d37272a7baf8a435b8175fb98849a6d28cab61b1229b3b58d50b90f2430'
@@ -1148,7 +1156,7 @@ export async function databaseReady(
         ) AS function_bodies_ready,
         COALESCE((
           SELECT encode(sha256(convert_to(procedure_row.prosrc, 'UTF8')), 'hex') =
-              '3bb869dbdb04acce2e7e29594a965b6ed1cc00484e4d5cc7373eb5065d1a1d12'
+              'afc02b87ccc7766aa71543baae8252bf85fdddbb5a7eaa6a1d26b62d0dba9876'
             AND procedure_row.proowner = (
               SELECT database_row.datdba
               FROM pg_database AS database_row
@@ -2772,13 +2780,13 @@ export async function databaseReady(
           ('subject_command_grants', 'subject_command_grants_human_exact_check', 'c',
             'CHECK ((command_type = ANY (ARRAY[''CREATE_MEMBER''::text, ''CREATE_MEMBERSHIP_ORDER''::text, ''RECORD_MEMBERSHIP_PAYMENT''::text, ''CORRECT_MEMBERSHIP_PAYMENT''::text, ''ACTIVATE_MEMBERSHIP_ORDER''::text, ''CANCEL_MEMBERSHIP_ORDER''::text, ''CREATE_ORDER''::text, ''CORRECT_ORDER_OCCUPANT''::text, ''RELEASE_REVERSED_LODGING_ALLOCATION''::text, ''MANAGE_MEMBERSHIP_CATALOG''::text, ''MANAGE_ROOM_CATALOG''::text, ''MANAGE_ORDER_OCCUPANTS''::text, ''CORRECT_HISTORICAL_STAY_ARRANGEMENTS''::text, ''CORRECT_MEMBER_PROFILE''::text, ''CORRECT_MEMBERSHIP_EFFECTIVE_DATE''::text, ''BACKFILL_HISTORICAL_MEMBERSHIP''::text, ''VOID_ERRONEOUS_MEMBERSHIP_AND_RECONVERT_STAY''::text, ''RESCHEDULE_STAY''::text, ''EXTEND_STAY''::text, ''SHORTEN_STAY''::text, ''MOVE_UNIT''::text, ''REPRICE_ORDER''::text, ''CANCEL_ORDER''::text, ''MARK_NO_SHOW''::text, ''REVOKE_CHECK_IN''::text, ''LOCK_MAINTENANCE''::text, ''RELEASE_MAINTENANCE''::text, ''COMPLETE_CLEANING''::text, ''RECORD_COLLECTION''::text, ''RETAIN_ORDER_FUNDS''::text, ''APPLY_RETAINED_FUNDS''::text, ''RELEASE_RETAINED_FUNDS''::text, ''REFUND_RETAINED_FUNDS''::text, ''RECORD_REFUND''::text, ''REVERSE_FACT''::text, ''CONVERT_STAY_COLLECTIONS_TO_MEMBERSHIP''::text, ''CHECK_IN''::text, ''CHECK_OUT''::text, ''REVOKE_CHECK_OUT''::text, ''COMPLETE_STAY''::text, ''CORRECT_MEMBER_ENTITLEMENT_BALANCE''::text, ''ISSUE_TOKEN''::text, ''ROTATE_TOKEN''::text, ''REVOKE_TOKEN''::text, ''PLACE_INTERNAL_USE''::text, ''RELEASE_INTERNAL_USE''::text, ''BACKFILL_COMPLETED_STAY''::text])))'),
           ('membership_orders', 'membership_orders_status_check', 'c',
-            'CHECK ((status = ANY (ARRAY[''DRAFT''::text, ''ACTIVE''::text, ''VOIDED''::text])))'),
+            'CHECK ((status = ANY (ARRAY[''DRAFT''::text, ''ACTIVE''::text, ''VOIDED''::text, ''EXHAUSTED''::text])))'),
           ('membership_orders', 'membership_orders_lifecycle_state_check', 'c',
-            'CHECK ((((status = ANY (ARRAY[''DRAFT''::text, ''VOIDED''::text])) AND (activated_at IS NULL) AND (valid_from IS NULL) AND (valid_until IS NULL) AND (contract_id IS NULL) AND (entitlement_lot_id IS NULL) AND (activated_by_command_id IS NULL)) OR ((status = ANY (ARRAY[''ACTIVE''::text, ''VOIDED''::text])) AND (activated_at IS NOT NULL) AND (valid_from IS NOT NULL) AND (valid_until IS NOT NULL) AND (contract_id IS NOT NULL) AND (entitlement_lot_id IS NOT NULL) AND (activated_by_command_id IS NOT NULL))))'),
+            'CHECK ((((status = ANY (ARRAY[''DRAFT''::text, ''VOIDED''::text])) AND (activated_at IS NULL) AND (valid_from IS NULL) AND (valid_until IS NULL) AND (contract_id IS NULL) AND (entitlement_lot_id IS NULL) AND (activated_by_command_id IS NULL)) OR ((status = ANY (ARRAY[''ACTIVE''::text, ''VOIDED''::text, ''EXHAUSTED''::text])) AND (activated_at IS NOT NULL) AND (valid_from IS NOT NULL) AND (valid_until IS NOT NULL) AND (contract_id IS NOT NULL) AND (entitlement_lot_id IS NOT NULL) AND (activated_by_command_id IS NOT NULL))))'),
           ('member_contracts', 'member_contracts_status_check', 'c',
-            'CHECK ((status = ANY (ARRAY[''ACTIVE''::text, ''EXPIRED''::text, ''VOIDED''::text])))'),
+            'CHECK ((status = ANY (ARRAY[''ACTIVE''::text, ''EXPIRED''::text, ''VOIDED''::text, ''EXHAUSTED''::text])))'),
           ('entitlement_lots', 'entitlement_lots_status_check', 'c',
-            'CHECK ((status = ANY (ARRAY[''ACTIVE''::text, ''VOIDED''::text])))'),
+            'CHECK ((status = ANY (ARRAY[''ACTIVE''::text, ''VOIDED''::text, ''EXHAUSTED''::text])))'),
           ('entitlement_ledger', 'entitlement_ledger_entry_type_check', 'c',
             'CHECK ((entry_type = ANY (ARRAY[''ADJUST''::text, ''HOLD''::text, ''RELEASE''::text, ''CONSUME''::text, ''RESTORE''::text, ''EXPIRE''::text, ''CONVERSION_CONSUME''::text, ''VOID''::text])))')
       )
@@ -3227,7 +3235,7 @@ export async function databaseReady(
                 ('qintopia_validate_coverage_ownership()', 'e6233bbe4a50a4d6a9eea4311030750a57d3ab2f13e862a0125cae7ed7346a01'),
                 ('qintopia_validate_temporary_other_room_create_order()', '164da03059d257973ee957a3465e1fd4c7d8520d54a04d1db043db9cb9d81b50'),
                 ('qintopia_reject_temporary_other_room_lifecycle_amendment()', 'f48371f00b8377485122ef26f988ace3a1cf6a54711e94937f9c74d45c1f6a54'),
-                ('qintopia_protect_temporary_other_room_member_chain()', 'b26f75a93c4f5e0580847d61c267c72db734f1a4dc2ed7fe3590c43ff0798004'),
+                ('qintopia_protect_temporary_other_room_member_chain()', '87e5cdf6bb40d74f6b2f24854fb6f9728c89381733063b0acde21bd74f608ca6'),
                 ('qintopia_reject_temporary_other_room_funds()', '31abb8a611888eb8364029b30dea6050df13da1df75d6615f923238fb912957f')
             ) AS expected(signature, body_hash)
             WHERE NOT COALESCE((

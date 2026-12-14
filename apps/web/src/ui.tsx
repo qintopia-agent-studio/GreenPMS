@@ -2165,7 +2165,7 @@ export function u1PreviewHasBusinessEvidence(
         || effect.membershipOrderId !== input.membershipOrderId
         || !nonblankString(effect.memberName)
         || !nonblankString(effect.productName)
-        || (effect.status !== "DRAFT" && effect.status !== "ACTIVE")
+        || (effect.status !== "DRAFT" && effect.status !== "ACTIVE" && effect.status !== "EXHAUSTED")
         || localDateEpoch(payment.businessDate) === undefined
         || !nonblankString(payment.transactionReference)
         || payment.transactionReference !== input.transactionReference
@@ -3438,7 +3438,7 @@ export function EffectSummary({ preview, fulfillment = false, businessCommand, r
             <dt>更正原因</dt><dd>{scalar(effect.adjustmentReason)}</dd>
           </> : null}
         </dl>
-        {preview.commandType === "ACTIVATE_MEMBERSHIP_ORDER" ? <p className="muted compact">收款差额只作提示。确认生效不会自动改价，也不代表支付平台已对账或结清。</p> : null}
+        {preview.commandType === "ACTIVATE_MEMBERSHIP_ORDER" ? <p className="muted compact">{preview.effect.exhaustedMembership ? "原卡权益已用完，确认后保留原合同和消费记录，新卡从今天起独立计算有效期。" : ""}收款差额只作提示。确认生效不会自动改价，也不代表支付平台已对账或结清。</p> : null}
         {preview.commandType === "CORRECT_MEMBERSHIP_PAYMENT" ? <p className="muted compact">确认后保留原收款，追加一笔冲销和一笔更正后收款。</p> : null}
       </section>
     </div>;

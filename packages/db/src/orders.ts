@@ -448,7 +448,7 @@ export async function loadOrderMembershipConversion(
     || linked.membership_order_member_id !== context.order.member_id
     || linked.membership_order_contract_id !== linked.contract_id
     || linked.membership_order_entitlement_lot_id !== linked.lot_id
-    || linked.membership_order_status !== "ACTIVE"
+    || (linked.membership_order_status !== "ACTIVE" && linked.membership_order_status !== "EXHAUSTED")
     || linked.created_by_command_id !== amendment.command_id
     || linked.activated_by_command_id !== amendment.command_id
     || linked.lot_contract_id !== linked.contract_id

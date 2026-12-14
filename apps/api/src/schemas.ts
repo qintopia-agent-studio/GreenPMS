@@ -1073,7 +1073,7 @@ export const CommandEffectSchema = Type.Union([
       currentCollection: Money,
       differenceAfter: Money
     }),
-    status: Type.Union([Type.Literal("DRAFT"), Type.Literal("ACTIVE")])
+    status: Type.Union([Type.Literal("DRAFT"), Type.Literal("ACTIVE"), Type.Literal("EXHAUSTED")])
   }),
   strictObject({
     operation: Type.Literal("CORRECT_MEMBERSHIP_PAYMENT"),
@@ -1093,6 +1093,10 @@ export const CommandEffectSchema = Type.Union([
   }),
   strictObject({
     operation: Type.Literal("ACTIVATE_MEMBERSHIP_ORDER"),
+    exhaustedMembership: Type.Optional(strictObject({
+      orderId: Id, contractId: Id, lotId: Id,
+      orderVersion: Type.Integer({ minimum: 1 }), contractVersion: Type.Integer({ minimum: 1 }), lotVersion: Type.Integer({ minimum: 1 })
+    })),
     membershipOrderId: Id,
     memberName: ShortText,
     productName: ShortText,
@@ -2021,7 +2025,7 @@ const MembershipOrderCreatedResultSchema = strictObject({
 const MembershipPaymentRecordedResultSchema = strictObject({
   membershipOrderId: Id,
   paymentFactId: Id,
-  status: Type.Union([Type.Literal("DRAFT"), Type.Literal("ACTIVE")])
+  status: Type.Union([Type.Literal("DRAFT"), Type.Literal("ACTIVE"), Type.Literal("EXHAUSTED")])
 });
 const MembershipPaymentCorrectedResultSchema = strictObject({
   membershipOrderId: Id,
@@ -2031,6 +2035,7 @@ const MembershipPaymentCorrectedResultSchema = strictObject({
   status: Type.Literal("DRAFT")
 });
 const MembershipOrderActivatedResultSchema = strictObject({
+  exhaustedOrderId: Type.Optional(Id),
   membershipOrderId: Id,
   status: Type.Literal("ACTIVE"),
   contractId: Id,
@@ -2847,7 +2852,7 @@ const PricingPolicyRowSchema = strictObject({
 });
 const MemberContractRowSchema = strictObject({
   id: Id, property_id: Id, member_id: nullable(Id), member_name: ShortText,
-  status: Type.Union([Type.Literal("ACTIVE"), Type.Literal("EXPIRED"), Type.Literal("VOIDED")]),
+  status: Type.Union([Type.Literal("ACTIVE"), Type.Literal("EXPIRED"), Type.Literal("EXHAUSTED"), Type.Literal("VOIDED")]),
   valid_from: LocalDate, valid_until: LocalDate, version: Type.Integer({ minimum: 1 }), created_at: DateTime
 });
 const MemberRowSchema = strictObject({
@@ -3395,7 +3400,7 @@ export const OrderDetailResponseSchema = strictObject({
 
 const EntitlementLotRowSchema = strictObject({
   id: Id, contract_id: Id, unit_kind: EntitlementUnitKindSchema, total_units: Type.Integer({ minimum: 0 }),
-  expires_on: LocalDate, status: Type.Union([Type.Literal("ACTIVE"), Type.Literal("VOIDED")]),
+  expires_on: LocalDate, status: Type.Union([Type.Literal("ACTIVE"), Type.Literal("EXHAUSTED"), Type.Literal("VOIDED")]),
   version: Type.Integer({ minimum: 1 }), created_at: DateTime
 });
 const MemberExternalReferenceRowSchema = strictObject({
@@ -3436,7 +3441,7 @@ const MembershipOrderRowSchema = strictObject({
   allowed_room_type_code: ShortText,
   allowed_room_type_codes: Type.Optional(Type.Union([Type.Array(ShortText, { minItems: 1, uniqueItems: true }), Type.Null()])),
   allowed_inventory_kind: InventoryUnitKindSchema,
-  status: Type.Union([Type.Literal("DRAFT"), Type.Literal("ACTIVE"), Type.Literal("VOIDED")]),
+  status: Type.Union([Type.Literal("DRAFT"), Type.Literal("ACTIVE"), Type.Literal("EXHAUSTED"), Type.Literal("VOIDED")]),
   activated_at: nullable(DateTime),
   valid_from: nullable(LocalDate),
   valid_until: nullable(LocalDate),
@@ -3602,7 +3607,7 @@ const MemberSummarySchema = strictObject({
     joinedAt: DateTime, asOfDate: LocalDate,
     entitlements: Type.Array(strictObject({
       orderId: Id, productName: Type.String(),
-      status: Type.Union([Type.Literal("ACTIVE"), Type.Literal("EXPIRED"), Type.Literal("PENDING"), Type.Literal("VOIDED"), Type.Literal("CANCELLED")]),
+      status: Type.Union([Type.Literal("ACTIVE"), Type.Literal("EXPIRED"), Type.Literal("PENDING"), Type.Literal("EXHAUSTED"), Type.Literal("VOIDED"), Type.Literal("CANCELLED")]),
       unitKind: Type.Union([Type.Literal("ROOM_NIGHT"), Type.Literal("BED_NIGHT")]),
       availableUnits: nullable(Type.Integer({ minimum: 0 })), expiresOn: nullable(LocalDate)
     }))

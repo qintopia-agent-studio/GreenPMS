@@ -416,7 +416,7 @@ export async function memberDirectoryEntitlements(db: DbExecutor, propertyId: st
     .select(sql<string>`coalesce((select sum(quantity_delta) from entitlement_ledger where lot_id = l.id), 0)::text`.as("ledger_delta"))
     .where("o.property_id", "=", propertyId).where("o.member_id", "in", memberIds)
     .orderBy("l.expires_on", "asc").orderBy("o.created_at", "desc").orderBy("o.id").execute();
-  type Entitlement = { orderId: string; productName: string; status: "ACTIVE" | "EXPIRED" | "PENDING" | "VOIDED" | "CANCELLED";
+  type Entitlement = { orderId: string; productName: string; status: "ACTIVE" | "EXPIRED" | "PENDING" | "EXHAUSTED" | "VOIDED" | "CANCELLED";
     unitKind: "ROOM_NIGHT" | "BED_NIGHT"; availableUnits: number | null; expiresOn: string | null };
   const byMember = new Map<string, Entitlement[]>();
   for (const row of rows) {
@@ -431,6 +431,7 @@ export async function memberDirectoryEntitlements(db: DbExecutor, propertyId: st
       ? (row.expires_on < row.valid_until ? row.expires_on : row.valid_until) : null;
     const status: Entitlement["status"] = row.order_status === "VOIDED" || row.contract_status === "VOIDED" || row.lot_status === "VOIDED"
       ? (hasLot ? "VOIDED" : "CANCELLED") : row.order_status === "DRAFT" ? "PENDING"
+        : row.order_status === "EXHAUSTED" ? "EXHAUSTED"
         : row.contract_status === "EXPIRED" || (expiresOn !== null && expiresOn < asOfDate) ? "EXPIRED"
           : row.valid_from! > asOfDate ? "PENDING" : "ACTIVE";
     const availableUnits = !hasLot ? null : status !== "ACTIVE" ? 0
