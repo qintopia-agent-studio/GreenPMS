@@ -1,4 +1,4 @@
-import type { Transaction } from "kysely";
+import { sql, type Transaction } from "kysely";
 import type { CommunityMembershipEvidence } from "../../domain/src/community-metrics.ts";
 import type { Database } from "./schema.ts";
 import { dashboardMemberUsage, usageKey, type DashboardMemberUsageData } from "./dashboard-member-usage.ts";
@@ -43,7 +43,11 @@ export async function loadDashboardMembership(trx: Transaction<Database>, proper
       .selectAll("c").where("o.property_id", "=", propertyId).where("c.service_date", "in", uniqueDates).execute(),
     trx.selectFrom("entitlement_ledger as l").innerJoin("orders as o", "o.id", "l.order_id")
       .leftJoin("command_executions as e", join => join.onRef("e.id", "=", "l.command_id").on("e.property_id", "=", propertyId))
-      .selectAll("l").select(["e.command_type", "e.state as command_state"])
+      .selectAll("l").select(["e.command_type", "e.state as command_state",
+        sql<string | null>`(SELECT t.membership_order_id FROM stay_collection_membership_transfers t
+          JOIN amendments a ON a.command_id=t.command_id AND a.order_id=t.order_id
+          WHERE t.command_id=l.command_id AND t.order_id=o.id AND a.amendment_type='CONVERT_STAY_COLLECTIONS_TO_MEMBERSHIP'
+            AND a.payload#>>'{existingMembership,membershipOrderId}'=t.membership_order_id)`.as("transfer_card_id")])
       .where("o.property_id", "=", propertyId).where("l.service_date", "in", uniqueDates)
       .where("l.entry_type", "in", ["HOLD", "CONSUME", "CONVERSION_CONSUME", "RESTORE"]).execute()
   ]) : [[], []];

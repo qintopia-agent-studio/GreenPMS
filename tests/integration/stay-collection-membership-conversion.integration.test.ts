@@ -1,7 +1,13 @@
+import { loadDashboardMembership } from "../../packages/db/src/dashboard-membership.ts";
+import { buildServer } from "../../apps/api/src/server.ts";
+import { classifyDashboardMoney } from "../../packages/domain/src/dashboard-metrics.ts";
+import { loadDashboardMoney } from "../../packages/db/src/dashboard-money.ts";
+import { runtimeDatabaseUrlForTesting } from "../helpers/runtime-database.ts";
 import { hasTemporaryOtherRoomMemberChainEvidence } from "../../packages/db/src/orders.ts";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { AuthPrincipal, CommandEnvelope, ReceiptDto } from "@qintopia/contracts";
 import {
+  createDatabase,
   confirmCommandPreview,
   createCommandPreview,
   getOrderView,
@@ -236,7 +242,7 @@ async function createCheckedOutStay(options: {
   const quote = await createQuoteForTesting(db, {
     propertyId: demo.propertyId,
     inventoryUnitId: unitId,
-    stayType: "CUSTOM",
+    stayType: departureDate === shiftDate(arrivalDate, 1) ? "TRANSIENT" : "CUSTOM",
     arrivalDate,
     departureDate,
     pricingPolicyVersionId: demo.publicPricingPolicyId
@@ -3359,4 +3365,99 @@ describe("cross-room upgrade database evidence", () => {
     expect(await db.selectFrom("membership_orders").select("id").where("member_id", "=", memberId).execute()).toHaveLength(1);
     expect(await conversionEntitlementBalance(results.find(r => r.businessCommitted)!.result!.entitlementLotId as string)).toBe(23);
   });
+});
+
+it("repairs a completed stay against a refunded existing card without creating cash, a second card or duplicate usage", async () => {
+  const propertyId = demo.propertyId;
+  const memberId = await createMember("REPAIR-ID", "repair");
+  const membershipOrderId = await createDraftMembershipOrder(memberId, "repair");
+  const stay = await createCheckedOutStay({ prefix: "repair", documentNumber: "REPAIR-ID",
+    departureDate: "2026-09-02", skipCollection: true });
+  const prior = await createCheckedOutStay({ prefix: "old", documentNumber: "OLD-ID",
+    arrivalDate: "2026-09-03", departureDate: "2026-09-04", skipCollection: true });
+  const amount = (await writableOrderView(stay.orderId)).amounts.currentContractAmount.minorUnits;
+  expect(amount).toBeGreaterThan(0);
+  vi.stubEnv("PMS_PAYMENT_ALLOCATION_ENABLED", "true");
+  const admin: AuthPrincipal = { subjectId: demo.administratorSubjectId, credentialId: "session_repair", credentialType: "SESSION",
+    displayName: "合成管理员", ...authScope({credentialType:"SESSION",profile:"administrator"}) };
+  const runtime = createDatabase(runtimeDatabaseUrlForTesting(databaseUrl));
+  const prepare = (env: CommandEnvelope) => createCommandPreview(runtime, admin, env, metadata("repair-preview"));
+  const save = (env: CommandEnvelope, p: Awaited<ReturnType<typeof prepare>>, key = metadata("repair-save")) =>
+    confirmCommandPreview(runtime, admin, p.preview.previewId, { propertyId, commandType: env.commandType, confirmation: true,
+      expectedEffectHash: p.preview.effectHash, reason: { code: "STAY_REPAIR", note: "核对原单收退款后补转" } }, key);
+  const run = async (env: CommandEnvelope) => {
+    const receipt = await save(env, await prepare(env));
+    expect(receipt.businessCommitted, JSON.stringify(receipt.error)).toBe(true);
+    return receipt;
+  };
+  try {
+    await db.insertInto("web_sessions").values({id:admin.credentialId,subject_id:admin.subjectId,secret_hash:"b".repeat(64),
+      expires_at:new Date(Date.now()+3600000),revoked_at:null}).execute();
+    await sql`INSERT INTO external_payment_sources(id,corp_id,enabled,import_since,matching_since,synced_until,baseline_complete)
+      VALUES ('src','corp',true,'2026-01-01','2026-01-01',now(),true)`.execute(db);
+    await sql`INSERT INTO external_payment_accounts VALUES ('src','merchant',${propertyId})`.execute(db);
+    await sql`INSERT INTO external_payment_bills(id,source_id,merchant_id,property_id,kind,reference,original_trade_no,transaction_id,amount_minor,occurred_at,state)
+      VALUES ('paid','src','merchant',${propertyId},'COLLECTION','WX-PAID','trade','WX-PAID',200000,'2026-09-01','SUCCESS'),
+             ('bed','src','merchant',${propertyId},'COLLECTION','WX-BED','bed','WX-BED',${amount},'2026-09-01','SUCCESS'),
+             ('returned','src','merchant',${propertyId},'REFUND','WX-RETURNED','trade','WX-PAID',${38000+amount},'2026-09-02','SUCCESS')`.execute(db);
+    const collect = (orderId: string) => run({commandType:"RECORD_COLLECTION",input:{propertyId,orderId,externalPaymentBillId:"bed",
+      transactionReference:"WX-BED",method:"WECOM",amountMinor:amount,note:"整笔住宿款"}});
+    const wrong = await collect(prior.orderId);
+    await run({commandType:"REVERSE_FACT",input:{propertyId,orderId:prior.orderId,reversesFactId:wrong.factRefs[0],
+      allocationHandling:"ACTUAL_MATCH",note:"已核对原分配错误"}});
+    const collectionFactId = (await collect(stay.orderId)).factRefs[0]!;
+    const paid = await run({commandType:"RECORD_MEMBERSHIP_PAYMENT",input:{propertyId,membershipOrderId,
+      transactionReference:"WX-PAID",amountMinor:200000}});
+    await run({commandType:"ACTIVATE_MEMBERSHIP_ORDER",input:{propertyId,membershipOrderId}});
+    const env = conversionEnvelope({orderId:stay.orderId,memberId,collectionFactId});
+    env.input.existingMembershipOrderId = membershipOrderId;
+    await expect(preview(env,"token")).rejects.toThrow(/管理员/);
+    await expect(prepare(env)).rejects.toThrow(/补转需/);
+    await run({commandType:"RECORD_MEMBERSHIP_PAYMENT",input:{propertyId,membershipOrderId,refund:{
+      originalPaymentFactId:paid.factRefs[0],externalPaymentBillId:"returned",refundReference:"WX-RETURNED",amountMinor:38000+amount}}});
+    const card = () => db.selectFrom("membership_orders").selectAll().where("id","=",membershipOrderId).executeTakeFirstOrThrow();
+    const before = await card();
+    const app = await buildServer(createDatabase(runtimeDatabaseUrlForTesting(databaseUrl)));
+    try {
+      const login = async (username: string) => {
+        const res = await app.inject({method:"POST",url:"/api/v1/auth/login",payload:{username,password:"demo-pass-2026"}});
+        expect(res.statusCode).toBe(200);
+        return String(res.headers["set-cookie"]).split(";")[0]!;
+      };
+      const post = (cookie: string, key: string, payload: object, path = "") =>
+        app.inject({method:"POST",url:"/api/v1/command-previews"+path,
+          headers:{cookie,"idempotency-key":key,"x-correlation-id":key},payload});
+      expect((await post(await login("operator"),"staff-repair",env)).statusCode).toBe(403);
+      const cookie = await login("admin");
+      const response = await post(cookie,"admin-repair",env);
+      expect(response.statusCode,response.body).toBe(200);
+      const p = response.json<Awaited<ReturnType<typeof prepare>>>();
+      expect(p.preview.effect).toMatchObject({existingMembership:{membershipOrderId,netBeforeMinor:162000-amount},
+        entitlement:{remainingUnits:29,validFrom:before.valid_from},remainingPayment:null});
+      const other = (await post(cookie,"other-preview",env)).json<typeof p>();
+      const confirm = (prepared: typeof p, key: string) => post(cookie,key,{propertyId,commandType:env.commandType,confirmation:true,
+        expectedEffectHash:prepared.preview.effectHash,reason:{code:"STAY_REPAIR",note:"同人已退房住宿款补转"}},
+        "/" + prepared.preview.previewId + "/confirm");
+      const attempts = [[p, "admin-confirm"], [other, "other-confirm"]] as const;
+      const responses = await Promise.all(attempts.map(([prepared,key]) => confirm(prepared,key)));
+      expect(responses.map(r=>r.statusCode).sort(), responses.map(r=>r.body).join()).toEqual([200,409]);
+      const index = responses.findIndex(r => r.statusCode === 200);
+      const receipt = responses[index]!.json<ReceiptDto>();
+      expect(receipt.businessCommitted, JSON.stringify(receipt.error)).toBe(true);
+      const [winner, key] = attempts[index]!;
+      expect((await confirm(winner,key)).json<ReceiptDto>().receiptId).toBe(receipt.receiptId);
+      const money = await runtime.transaction().execute(trx => loadDashboardMoney(trx, propertyId, "Asia/Shanghai","2026-01-01","2099-01-01"));
+      expect(money.filter(row => row.linkedTransfer).map(classifyDashboardMoney)).toEqual(["INTERNAL","INTERNAL"]);
+    } finally { await app.close(); }
+    expect(await card()).toEqual(before);
+    const evidence = await runtime.transaction().execute(trx => loadDashboardMembership(trx, propertyId, ["2026-09-01"], "2026-09-04"));
+    expect(evidence({id:"guest",role:"PRIMARY"},{id:stay.orderId})["2026-09-01"]).toMatchObject({status:"CONFIRMED",memberId});
+    expect(await databaseReady(runtime, { staffProfileManifestName: "demo", identity: "runtime" })).toBe(true);
+    expect((await writableOrderView(stay.orderId)).membershipConversion).toMatchObject({ membershipOrderId });
+    await expect(prepare(env)).rejects.toThrow();
+    const payments = await db.selectFrom("membership_payment_facts").selectAll().where("membership_order_id","=",membershipOrderId).execute();
+    expect(payments.map(p=>p.net_effect_minor).reduce((a,b)=>a+b,0)).toBe(162000);
+    expect(await db.selectFrom("entitlement_ledger").select(["quantity_delta","service_date"]).where("order_id","=",stay.orderId).execute())
+      .toEqual([{quantity_delta:-1,service_date:"2026-09-01"}]);
+  } finally { vi.unstubAllEnvs(); await runtime.destroy(); }
 });

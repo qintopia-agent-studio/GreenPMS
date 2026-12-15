@@ -192,15 +192,16 @@ C以后取消，不会自动恢复B已用的400元；应在C按符合条件的�
   },
   {
     id: "membership-conversion", title: "在住升级会员与收款转会员", commands: ["CONVERT_STAY_COLLECTIONS_TO_MEMBERSHIP"],
-    sources: ["docs/implementation/spec-private-bath-shared-membership.md", "待开发项/QinTopia-PMS-在住升级会员与历史补录-实施规格.md", "待开发项/spec-cross-room-membership-upgrade.md", "待开发项/spec-8-6-wecom-net-transfer-after-refunds.md", "docs/implementation/spec-payment-allocation-retained-funds.md"],
-    content: `符合条件的在住订单详情点“升级会员”：按主住人手机号匹配；缺手机号先更正，缺档案先建档。核对产品、净收款、转入额、成交价、真实补收及核销，按最终预览确认。
-住宿房段全部属于所选在售产品的适用房型时按普通匹配升级，无需确认临时安置；原通用产品对应独卫标间／独卫大床。
-跨房型升级保留实际房间，不是要求先换房；适用在住、完整区间连续的整房时间线及整房会员。若涉及范围外且发生过房型变更，须明确勾选“前期临时安置”并填原因，核对整房各段连续、目标会员房型至少出现一段、无床位混用且权益充足。例外仅限本次完整时间线，不改变以后适用房型；跨房型升级后延长、换房和历史房间安排纠错被阻止，不能自动套用普通会员续住说明。
-住宿款转会员是资金归属转换，不是再次收款。全部合格企微净款一次转入，成交价不得低于转入额；差额需真实新企微收款凭证，零转入不造零元收款。历史收退款保留；拆分收款或内部划转来源禁止转会员，不把已留存、已退款或已转出的款项重复转入。升级后按服务端核对金额权益，不用重价或部分撤销伪造完整撤销。`
+    sources: ["docs/implementation/spec-step-2b-membership-orders.md", "docs/implementation/spec-private-bath-shared-membership.md", "待开发项/QinTopia-PMS-在住升级会员与历史补录-实施规格.md", "待开发项/spec-cross-room-membership-upgrade.md", "待开发项/spec-8-6-wecom-net-transfer-after-refunds.md", "docs/implementation/spec-payment-allocation-retained-funds.md"],
+    content: `在住详情点“升级会员”，按主住人手机号匹配，缺号先更正，缺档先建档。核对产品、转入、成交价、补收及核销，按最终预览确认。
+房段全部属于所选在售产品的适用房型时按普通匹配升级，无需确认临时安置。
+跨房型保留实际房间，不是要求先换房。限在住、连续的整房时间线及整房会员。超范围且发生过房型变更须确认“前期临时安置”并填原因，目标会员房型至少出现一段，不混床位，权益充足。仅限本次日期房段。跨房型升级后延长、换房和历史房间安排纠错被阻止，不能自动套用普通会员续住说明。
+原卡生效未用、已匹配退款，同店同人同房型一晚已退房企微整款恰补差额，请网页登录的管理员通过专项接口核对补转，需升级、会员收款及退款权限。住宿归零，按原服务日核销一晚，原卡期限不变，不重复收款或开卡。
+转入全部合格企微净款，保留历史，成交价不得低于转入额，差额须真实新收款凭证。零转入不造流水，转入不是再次收款。拆分收款或内部划转来源禁止转会员，禁转留存、已退或已转款，不用重价或部分撤销代替完整撤销。`
   },
   {
     id: "historical-corrections", title: "历史补录、住客及住宿安排纠错", commands: ["CORRECT_ORDER_OCCUPANT", "CORRECT_HISTORICAL_STAY_ARRANGEMENTS", "CORRECT_MEMBERSHIP_EFFECTIVE_DATE", "BACKFILL_HISTORICAL_MEMBERSHIP", "VOID_ERRONEOUS_MEMBERSHIP_AND_RECONVERT_STAY"],
-    sources: ["docs/implementation/spec-private-bath-shared-membership.md", "待开发项/QinTopia-PMS-在住升级会员与历史补录-实施规格.md", "待开发项/QinTopia-PMS-运营主管受控纠错与房态异常修复-实施规格.md", "apps/web/src/pages/MembersPage.tsx", "apps/web/src/pages/OrdersPage.tsx"],
+    sources: ["docs/implementation/spec-step-2b-membership-orders.md", "docs/implementation/spec-private-bath-shared-membership.md", "待开发项/QinTopia-PMS-在住升级会员与历史补录-实施规格.md", "待开发项/QinTopia-PMS-运营主管受控纠错与房态异常修复-实施规格.md", "apps/web/src/pages/MembersPage.tsx", "apps/web/src/pages/OrdersPage.tsx"],
     content: `补录用于补进真实漏记业务，不是改写已有订单。已完成住宿与当前在住住宿按房态页提供的“补录住宿”入口办理，录入真实历史日期并核对价格、权益及资金依据。已完成补录不再补办入住/退房、不算当前在住；跨今天的在住补录直接形成实际在住记录。已有订单漏记收款在原订单补记，不重复建单。确实漏记退房的逾期在住订单按页面补记退房；错误预订的完成住宿需填写真实依据、核对完整履约与权益影响，不能对所有历史订单普遍补办入住/退房。
 更正住客、历史住宿安排、会员生效日期、补录会员或误办会员转回住宿，用有权限的“修改会员记录”或订单更正入口，填原因、核对影响后确认。无入口不能用新建代替纠错。
 本版保留审计和关联关系，不指导SQL改数、删除原始事实或绕过库存/权益检查；未来计划或关闭的入口不当成当前功能。`

@@ -585,6 +585,7 @@ export const CommandEnvelopeSchema = Type.Union([
     memberId: Id,
     membershipProductId: Id,
     collectionFactIds: Type.Array(Id),
+    existingMembershipOrderId: Type.Optional(Id),
     agreedPriceMinor: MembershipAgreedPriceAmount,
     priceAdjustmentReason: Type.Optional(Note),
     remainingPaymentTransactionReference: Type.Optional(ShortText),
@@ -1463,6 +1464,9 @@ export const CommandEffectSchema = Type.Union([
     matchedBillId: Type.Optional(Id), matchedReference: Type.Optional(ShortText), releaseExternalPaymentAllocation: Type.Optional(Type.Boolean()), releaseAllocationId: Type.Optional(Id), reversesFactId: Id, amountMinor: PositiveAmount, netEffectMinor: SafeInteger, currency: Type.String({ minLength: 3, maxLength: 3 }), note: Note, channelOperating: Type.Optional(Type.Boolean()), businessDate: Type.Optional(LocalDate), contractBeforeMinor:Type.Optional(NonNegativeAmount),contractTargetMinor:Type.Optional(NonNegativeAmount) }),
   strictObject({
     operation: Type.Literal("CONVERT_STAY_COLLECTIONS_TO_MEMBERSHIP"),
+    existingMembership: Type.Optional(strictObject({
+      membershipOrderId: Id, contractId: Id, entitlementLotId: Id, netBeforeMinor: Type.Integer({ minimum: 1 })
+    })),
     crossRoomUpgrade: Type.Optional(strictObject({
       kind: Type.Union([Type.Literal("TEMPORARY_OTHER_ROOM_UPGRADE"), Type.Literal("TEMPORARY_ROOM_SEQUENCE_UPGRADE")]),
       reason: Type.String({ minLength: 1, maxLength: 200 }),
