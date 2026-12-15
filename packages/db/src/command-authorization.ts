@@ -76,6 +76,7 @@ export type CommandAuthorizationLockScope = {
   relatedSubjectIds?: readonly string[];
   relatedTokenIds?: readonly string[];
   tokenLifecycleConstraint?: CommandAuthorizationTokenLifecycleConstraint;
+  existingMembershipRepair?: boolean;
 };
 
 type SecurityAuditPrincipal = Pick<AuthPrincipal, "subjectId" | "credentialId" | "credentialType">;
@@ -910,10 +911,10 @@ export async function authorizeCommandAccess(
     correlationId: options.correlationId
   };
 
-  if (commandType === "MANAGE_ROOM_CATALOG" || commandType === "MANAGE_MEMBERSHIP_CATALOG") {
+  if (options.existingMembershipRepair || commandType === "MANAGE_ROOM_CATALOG" || commandType === "MANAGE_MEMBERSHIP_CATALOG") {
     const admin = await trx.selectFrom("staff_profile_assignments").select("profile")
       .where("subject_id", "=", principal.subjectId).where("property_id", "=", options.propertyId).where("profile", "=", "ADMIN").executeTakeFirst();
-    if (!admin || principal.credentialType !== "SESSION") deny({ ...auditContext, denialReason: "ADMIN_SESSION_REQUIRED", message: "仅管理员登录后可维护产品目录" });
+    if (!admin || principal.credentialType !== "SESSION") deny({ ...auditContext, denialReason: "ADMIN_SESSION_REQUIRED", message: options.existingMembershipRepair ? "仅管理员登录后可补转住宿款" : "仅管理员登录后可维护产品目录" });
   }
 
   if (tokenLifecycle && options.mode === "EXECUTE") {

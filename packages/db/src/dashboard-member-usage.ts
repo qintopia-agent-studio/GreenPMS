@@ -11,7 +11,7 @@ export interface DashboardMemberUsageData {
   orders: ReadonlyArray<Pick<Row<"orders">, "id" | "member_id" | "member_contract_id">>;
   coverage: ReadonlyArray<Pick<Row<"coverage_items">, "id" | "order_id" | "contract_id" | "lot_id" | "service_date" | "status">>;
   ledger: ReadonlyArray<Pick<Row<"entitlement_ledger">, "fact_id" | "order_id" | "lot_id" | "service_date" | "coverage_id" | "entry_type" | "quantity_delta" | "command_id"> & {
-    command_type?: string | null; command_state?: string | null;
+    command_type?: string | null; command_state?: string | null; transfer_card_id?: string | null;
   }>;
 }
 export const usageKey = (orderId: string, date: string) => `${orderId}:${date}`;
@@ -37,7 +37,7 @@ export function dashboardMemberUsage(data: DashboardMemberUsageData): ReadonlyMa
     }
     result.set(key, evidence);
   }
-  function owner(orderId: string, lotId: string, contractId?: string, historicalConversion?: string): CommunityMembershipEvidence {
+  function owner(orderId: string, lotId: string, contractId?: string, historicalConversion?: string, transferCard?: string | null): CommunityMembershipEvidence {
     const order = orders.get(orderId), lot = lots.get(lotId), contract = lot ? contracts.get(lot.contract_id) : undefined;
     const memberId = contract?.member_id ?? order?.member_id ?? null;
     const membership = contract?.membership_order_id ? membershipOrders.get(contract.membership_order_id) : undefined;
@@ -47,7 +47,8 @@ export function dashboardMemberUsage(data: DashboardMemberUsageData): ReadonlyMa
       || (historicalConversion && order.member_contract_id && order.member_contract_id !== contract.id)
       || (contract.membership_order_id && (!membership || membership.member_id !== memberId
         || membership.contract_id !== contract.id || membership.entitlement_lot_id !== lot.id))
-      || (historicalConversion && (!membership || membership.created_by_command_id !== historicalConversion || membership.activated_by_command_id !== historicalConversion))) {
+      || (historicalConversion && (!membership || (membership.id !== transferCard
+        && (membership.created_by_command_id !== historicalConversion || membership.activated_by_command_id !== historicalConversion))))) {
       return unknown(memberId, "权益使用与住宿订单、会员合同或权益批次的关联不完整，需核对原业务记录。");
     }
     if (contract.status === "VOIDED" || lot.status === "VOIDED" || membership?.status === "VOIDED" || membership?.status === "DRAFT") {
@@ -78,7 +79,7 @@ export function dashboardMemberUsage(data: DashboardMemberUsageData): ReadonlyMa
     const validCommand = fact.quantity_delta === -1 && fact.command_id && fact.command_state === "APPLIED"
       && ["CONVERT_STAY_COLLECTIONS_TO_MEMBERSHIP", "VOID_ERRONEOUS_MEMBERSHIP_AND_RECONVERT_STAY"].includes(fact.command_type ?? "");
     add(fact.order_id, fact.service_date, validCommand
-      ? owner(fact.order_id, fact.lot_id, undefined, fact.command_id!)
+      ? owner(fact.order_id, fact.lot_id, undefined, fact.command_id!, fact.transfer_card_id)
       : unknown(orders.get(fact.order_id)?.member_id ?? null, "历史转换核销缺少已提交的受控业务命令，需核对原业务记录。"));
   }
   return result;

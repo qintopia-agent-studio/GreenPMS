@@ -42,7 +42,13 @@ export async function paymentAllocationSchemaFingerprint(db: Kysely<Database>): 
 export async function paymentAllocationReady(db: Kysely<Database>): Promise<boolean> {
   const installed = await db.selectFrom("schema_migrations").select("name")
     .where("name","=","089_standalone_allocation_release.sql").executeTakeFirst();
-  const expected = installed ? postingFingerprints : earlierFingerprints;
+  const repaired = await db.selectFrom("schema_migrations").select("name")
+    .where("name", "=", "094_existing_membership_stay_repair.sql").executeTakeFirst();
+  // 094 on isolated PostgreSQL 17 and 18, respectively.
+  const expected = repaired ? [
+    "d245b76affb1fe0dff443624277b1109fe1ec21e1a386e7963e61f24bab52091",
+    "3e14b4fdc62221925e34759fa50acf6301fec8056b286e66701eba6d35e8a114"
+  ] : installed ? postingFingerprints : earlierFingerprints;
   if (!expected.includes(await paymentAllocationSchemaFingerprint(db))) return false;
   const row = (await sql<{ ready: boolean }>`SELECT
     NOT EXISTS(SELECT 1 FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace

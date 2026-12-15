@@ -444,6 +444,12 @@ export async function lockCommandResources(trx: Transaction<Database>, commandTy
     const orderId = requireString(input, "orderId");
     const memberId = requireString(input, "memberId");
     await lockMemberEntitlementIdentity(trx, memberId);
+    if (input.existingMembershipOrderId !== undefined) {
+      const id = requireString(input, "existingMembershipOrderId");
+      await sql`SELECT m.id FROM membership_orders m JOIN member_contracts c ON c.id=m.contract_id
+        JOIN entitlement_lots l ON l.id=m.entitlement_lot_id
+        WHERE m.id=${id} AND m.property_id=${propertyId} AND m.member_id=${memberId} FOR UPDATE OF m,c,l`.execute(trx);
+    }
     await loadLockedOrderContextForProperty(trx, propertyId, orderId);
     await trx.selectFrom("membership_products").select("id")
       .where("id", "=", requireString(input, "membershipProductId"))
@@ -1502,6 +1508,8 @@ export async function applyCommand(trx: Transaction<Database>, options: {
     }
     const validFrom = requireString(entitlement, "validFrom");
     const validUntil = requireString(entitlement, "validUntil");
+    const existing = effect.existingMembership === undefined ? null : nestedObject(effect, "existingMembership");
+    const priorNet = existing ? requireInteger(existing, "netBeforeMinor", { min: 1 }) : 0;
     const remainingPayment = effect.remainingPayment === null ? null : nestedObject(effect, "remainingPayment");
     const remainingPaymentAmount = remainingPayment ? moneyMinor(remainingPayment.amount, "remainingPayment.amount") : null;
     if (listedPrice.currency !== agreedPrice.currency
@@ -1510,7 +1518,7 @@ export async function applyCommand(trx: Transaction<Database>, options: {
       || pricing.currency !== agreedPrice.currency
       || transferCollections.some((item) => item.amount.currency !== agreedPrice.currency)
       || (remainingPaymentAmount && remainingPaymentAmount.currency !== agreedPrice.currency)
-      || agreedPrice.minorUnits - transferTotal.minorUnits !== (remainingPaymentAmount?.minorUnits ?? 0)
+      || agreedPrice.minorUnits - transferTotal.minorUnits - priorNet !== (remainingPaymentAmount?.minorUnits ?? 0)
       || adjustment.minorUnits !== agreedPrice.minorUnits - listedPrice.minorUnits) {
       throw new DomainError("INTERNAL_ERROR", "Stay collection conversion money summary is inconsistent", 500);
     }
@@ -1518,8 +1526,8 @@ export async function applyCommand(trx: Transaction<Database>, options: {
       throw new DomainError("INTERNAL_ERROR", "Stay collection conversion requires a positive membership agreed price", 500);
     }
 
-    const membershipOrderId = newId("membership_order");
-    await trx.insertInto("membership_orders").values({
+    const membershipOrderId = existing ? requireString(existing, "membershipOrderId") : newId("membership_order");
+    if (!existing) await trx.insertInto("membership_orders").values({
       id: membershipOrderId,
       property_id: propertyId,
       member_id: requireString(member, "memberId"),
@@ -1629,40 +1637,42 @@ export async function applyCommand(trx: Transaction<Database>, options: {
       membershipPaymentFactIds.push(remainingPaymentFactId);
     }
 
-    const contractId = newId("contract");
-    const lotId = newId("lot");
-    const activatedAt = new Date();
-    await trx.insertInto("member_contracts").values({
-      id: contractId,
-      property_id: propertyId,
-      member_id: requireString(member, "memberId"),
-      member_name: requireString(member, "fullName"),
-      status: "ACTIVE",
-      valid_from: validFrom,
-      valid_until: validUntil,
-      version: 1,
-      membership_order_id: membershipOrderId
-    }).execute();
-    await trx.insertInto("entitlement_lots").values({
-      id: lotId,
-      contract_id: contractId,
-      unit_kind: entitlementUnitKind,
-      total_units: entitlementUnits as number,
-      expires_on: validUntil,
-      version: 1
-    }).execute();
-    const updatedMembershipOrder = await trx.updateTable("membership_orders").set({
-      status: "ACTIVE",
-      activated_at: activatedAt,
-      valid_from: validFrom,
-      valid_until: validUntil,
-      contract_id: contractId,
-      entitlement_lot_id: lotId,
-      version: sql`version + 1`,
-      activated_by_command_id: options.commandId,
-      updated_at: activatedAt
-    }).where("id", "=", membershipOrderId).where("status", "=", "DRAFT").returning("id").executeTakeFirst();
-    if (!updatedMembershipOrder) throw new DomainError("AGGREGATE_VERSION_CONFLICT", "会员订单已经生效", 409);
+    const contractId = existing ? requireString(existing, "contractId") : newId("contract");
+    const lotId = existing ? requireString(existing, "entitlementLotId") : newId("lot");
+    if (!existing) {
+      const activatedAt = new Date();
+      await trx.insertInto("member_contracts").values({
+        id: contractId,
+        property_id: propertyId,
+        member_id: requireString(member, "memberId"),
+        member_name: requireString(member, "fullName"),
+        status: "ACTIVE",
+        valid_from: validFrom,
+        valid_until: validUntil,
+        version: 1,
+        membership_order_id: membershipOrderId
+      }).execute();
+      await trx.insertInto("entitlement_lots").values({
+        id: lotId,
+        contract_id: contractId,
+        unit_kind: entitlementUnitKind,
+        total_units: entitlementUnits as number,
+        expires_on: validUntil,
+        version: 1
+      }).execute();
+      const updatedMembershipOrder = await trx.updateTable("membership_orders").set({
+        status: "ACTIVE",
+        activated_at: activatedAt,
+        valid_from: validFrom,
+        valid_until: validUntil,
+        contract_id: contractId,
+        entitlement_lot_id: lotId,
+        version: sql`version + 1`,
+        activated_by_command_id: options.commandId,
+        updated_at: activatedAt
+      }).where("id", "=", membershipOrderId).where("status", "=", "DRAFT").returning("id").executeTakeFirst();
+      if (!updatedMembershipOrder) throw new DomainError("AGGREGATE_VERSION_CONFLICT", "会员订单已经生效", 409);
+    }
 
     const amendmentId = await appendAmendment(trx, {
       orderId,

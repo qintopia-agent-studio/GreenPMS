@@ -5,6 +5,7 @@ import type { Database } from "./schema.ts";
 export async function membershipScopeReady(db: Kysely<Database>): Promise<boolean> {
   const result = await sql<{ ready: boolean }>`
     WITH expected(signature, body_hash, language, volatility) AS (VALUES
+      ('qintopia_stay_repair_eligible(text,text,text)', '7892674ccd9e745ab748f4c016914f0a9eb196e0cf289732aebf5a6dc717e9c5', 'sql', 's'),
       ('qintopia_membership_scope_valid(text,text[])', '080ba287e99d0d0415b8d6405c02e53b2d27de30cb59a558231a90549acebc5a', 'sql', 'i'),
       ('qintopia_membership_room_matches(text,text[],text)', '266257ce3053d6d8182f576873ddc8ad91127264897a34e849f9c2d13238c78e', 'sql', 'i'),
       ('qintopia_guard_membership_scope_snapshot()', '031553b9a9aadfb03c6447a6d14f81dbb3ee50ea3214595458a34741763cee94', 'plpgsql', 'v'),
@@ -13,7 +14,7 @@ export async function membershipScopeReady(db: Kysely<Database>): Promise<boolea
       ('qintopia_validate_coverage_ownership()', 'e6233bbe4a50a4d6a9eea4311030750a57d3ab2f13e862a0125cae7ed7346a01'),
       ('qintopia_assert_stage11_move_combination(text)', '91cd98d47fc862dd91c8454a57ca497771d780f6bb7d9928fcceac6b908409b4'),
       ('qintopia_assert_stage11_date_change_combination(text)', 'ee528fb0a5ce5573c558f1ee05e8d3399b1d9bc35a0ded529ae020bacd891ebb'),
-      ('qintopia_validate_conversion_consume_entitlement_fact()', '9da328e757d777ad7c36611a87a68d231d5f6fd6690f35c9d376d6517867dcaf'),
+      ('qintopia_validate_conversion_consume_entitlement_fact()', '162fbd7e66441adbf9f1457a92fe5f87681af532465011503aef7fb7550885f2'),
       ('qintopia_assert_stage13_stay_conversion_command_v033(text)', '36297eb71b15c6ca4ff887805d94112246492e5c6fd718fd6903315a33f759d3'),
       ('qintopia_assert_converted_stay_fulfillment_command(text)', '1ee7afb83a223322b49218cd666d45c0c24c14b887244232c5566119434e0304'),
       ('qintopia_validate_membership_effective_date_correction()', '9f2db7a819fa544de1dabf48f1abe8ac078866cf036ebcc39d91c28171e75b3b'),

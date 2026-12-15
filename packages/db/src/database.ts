@@ -117,7 +117,8 @@ export const currentMigrationNames = [
   "090_token_lodging_release.sql",
   "091_order_only_reversal_late_match.sql",
   "092_exhausted_membership_renewal.sql",
-  "093_membership_refund_matching.sql"
+  "093_membership_refund_matching.sql",
+  "094_existing_membership_stay_repair.sql"
 ] as const;
 
 export function databaseUrl(): string {
@@ -2061,13 +2062,13 @@ export async function databaseReady(
             SELECT 1
             FROM (
               VALUES
-                ('qintopia_assert_stage13_stay_conversion_command(text)', '9f9d7311054a9c99b68999dcd799cd662996d0496573cdd783fc747ca1466459'),
+                ('qintopia_assert_stage13_stay_conversion_command(text)', 'ffc4b3bb6db8bb8af6b4386dc044b4a1273cc896768390e93546c525e86d3d51'),
                 ('qintopia_assert_stage13_stay_conversion_command_v033(text)', '36297eb71b15c6ca4ff887805d94112246492e5c6fd718fd6903315a33f759d3'),
-                ('qintopia_reject_lodging_funds_after_membership_transfer()', 'db65662dcfcffcde84fb0abc91d54a7a1b2b720b4cd42a8b34375f9499943d5e'),
+                ('qintopia_reject_lodging_funds_after_membership_transfer()', '4e0b8a1b138139e576d1a15b60a28fe2853884011493d8493868abcbf76a2766'),
                 ('qintopia_reject_membership_funds_after_stay_transfer()', '94efb540ae902ad6edf664b72ec170e1ea54fc3459a5e70af01783b0e484ebb6'),
                 ('qintopia_require_stage13_conversion_reversal_bridge()', '5f73c20a3019cdc3810ae4484eec1a898e700e954c20d6c6a65fe8493b8f5c2e'),
                 ('qintopia_require_transfer_membership_payment_bridge()', '1993430b9a865fa9ab62a4c88dab76e30dc0defc753016726bb1e21ed4920af2'),
-                ('qintopia_validate_conversion_consume_entitlement_fact()', '9da328e757d777ad7c36611a87a68d231d5f6fd6690f35c9d376d6517867dcaf'),
+                ('qintopia_validate_conversion_consume_entitlement_fact()', '162fbd7e66441adbf9f1457a92fe5f87681af532465011503aef7fb7550885f2'),
                 ('qintopia_validate_membership_payment_fact()', '3566f9e5d9a628c48b36d2c48f7b6fc66fe375bbb76877b0f7f4a94b00503808'),
                 ('qintopia_validate_stage13_stay_conversion_child()', '4d0ef7b2821a7286c2e6bb87fa936b1e6c6fc194e759acf09afe0645d36095b0'),
                 ('qintopia_validate_stage13_stay_conversion_execution()', '2b83d1f0c739a4bdc65e3114d0f6ddbcca1ac80a02ede73d687705da946d3f56'),
@@ -2463,7 +2464,7 @@ export async function databaseReady(
           ('qintopia_validate_admin_membership_revision_child()', '58a217a4eb30feffb736fead84256e37de4d210b39348b6390f46abf49dd26d7', 'plpgsql', 'v', false),
           ('qintopia_require_admin_membership_correction_fact()', 'c7484c911d850ac81555ad14c1d242f9ac623a940b895923a2a3bc1dbf92aac8', 'plpgsql', 'v', false),
           ('qintopia_protect_member_identity()', 'a2ea59a8607705290117afd133d0fe02dcb871235b692ec0ae7c007af8f0e042', 'plpgsql', 'v', false),
-          ('qintopia_protect_order_identity()', '4d4499b14cc8c2aa14f4c8e85b18ddcb8b22e90ad7bae6a001b2f97d658cc0e9', 'plpgsql', 'v', false)
+          ('qintopia_protect_order_identity()', '2cce4854f288405cbf36c1aa43bf330ddda702b3dee175ad3a92f166b3b105f3', 'plpgsql', 'v', false)
       ),
       expected_runtime_table_privileges(table_name, can_select, can_insert) AS (
         VALUES
@@ -3023,8 +3024,8 @@ export async function databaseReady(
                 ('qintopia_validate_coverage_lifecycle_state()', '5442a3840f8204eefb8a465ed5297634add72877de279ff371a8800bbd421596'),
                 ('qintopia_assert_stage11_move_combination(text)', '91cd98d47fc862dd91c8454a57ca497771d780f6bb7d9928fcceac6b908409b4'),
                 ('qintopia_preserve_stage11_consumed_coverage()', '7152466eed2e839a9be9e38464e0fef91d5e615246f21dd372c7d487295dde58'),
-                ('qintopia_validate_conversion_consume_entitlement_fact()', '9da328e757d777ad7c36611a87a68d231d5f6fd6690f35c9d376d6517867dcaf'),
-                ('qintopia_reject_lodging_funds_after_membership_transfer()', 'db65662dcfcffcde84fb0abc91d54a7a1b2b720b4cd42a8b34375f9499943d5e'),
+                ('qintopia_validate_conversion_consume_entitlement_fact()', '162fbd7e66441adbf9f1457a92fe5f87681af532465011503aef7fb7550885f2'),
+                ('qintopia_reject_lodging_funds_after_membership_transfer()', '4e0b8a1b138139e576d1a15b60a28fe2853884011493d8493868abcbf76a2766'),
                 ('qintopia_reject_membership_funds_after_stay_transfer()', '94efb540ae902ad6edf664b72ec170e1ea54fc3459a5e70af01783b0e484ebb6'),
                 ('qintopia_assert_stage13_stay_conversion_command_v033(text)', '36297eb71b15c6ca4ff887805d94112246492e5c6fd718fd6903315a33f759d3'),
                 ('qintopia_assert_converted_stay_fulfillment_command(text)', '1ee7afb83a223322b49218cd666d45c0c24c14b887244232c5566119434e0304'),

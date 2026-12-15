@@ -414,6 +414,33 @@ export async function loadOrderMembershipConversion(
       contractId: context.order.member_contract_id
     });
   }
+  // Repairs bind to the transfer, without rewriting sale or activation history.
+  if (amendments.length === 1 && amendments[0]?.amendment_type === "CONVERT_STAY_COLLECTIONS_TO_MEMBERSHIP"
+    && linked.execution_command_type === "CREATE_MEMBERSHIP_ORDER" && linked.execution_state === "APPLIED"
+    && context.order.status === "CHECKED_OUT" && linked.contract_member_id === context.order.member_id
+    && linked.membership_order_member_id === context.order.member_id
+    && linked.membership_order_contract_id === linked.contract_id && linked.lot_contract_id === linked.contract_id
+    && linked.membership_order_property_id === context.order.property_id && linked.contract_property_id === context.order.property_id
+    && ["ACTIVE", "EXHAUSTED"].includes(linked.membership_order_status)) {
+    const repair = await db.selectFrom("stay_collection_membership_transfers as t")
+      .innerJoin("command_executions as e", "e.id", "t.command_id")
+      .innerJoin("amendments as a", "a.command_id", "t.command_id")
+      .innerJoin("entitlement_ledger as l", "l.command_id", "t.command_id")
+      .select("t.command_id").where("a.id", "=", amendments[0].id)
+      .where("e.state", "=", "APPLIED").where("e.command_type", "=", "CONVERT_STAY_COLLECTIONS_TO_MEMBERSHIP")
+      .where("t.membership_order_id", "=", linked.membership_order_id).where("t.order_id", "=", context.order.id)
+      .where("l.lot_id", "=", linked.lot_id).where("l.order_id", "=", context.order.id)
+      .where("l.entry_type", "=", "CONVERSION_CONSUME").where("l.service_date", "=", context.order.arrival_date)
+      .where(sql<boolean>`a.payload#>>'{existingMembership,membershipOrderId}'=t.membership_order_id`).executeTakeFirst();
+    if (repair) return {
+      amendmentId: amendments[0].id, membershipOrderId: linked.membership_order_id,
+      memberId: linked.membership_order_member_id, contractId: linked.contract_id, entitlementLotId: linked.lot_id,
+      commandId: repair.command_id, allowedInventoryKind: linked.allowed_inventory_kind,
+      allowedRoomTypeCode: linked.allowed_room_type_code,
+      ...(linked.allowed_room_type_codes ? { allowedRoomTypeCodes: linked.allowed_room_type_codes } : {}),
+      entitlementUnitKind: linked.entitlement_unit_kind
+    };
+  }
   const matchingAmendments = amendments.filter((candidate) => {
     return candidate.command_id === linked.created_by_command_id
       && candidate.amendment_type === linked.execution_command_type;

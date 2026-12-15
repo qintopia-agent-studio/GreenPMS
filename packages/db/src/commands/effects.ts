@@ -1917,13 +1917,15 @@ async function buildRawCommandEffect(db: DbExecutor, commandType: CommandType, r
   }
 
   if (commandType === "CONVERT_STAY_COLLECTIONS_TO_MEMBERSHIP") {
+    const existingId = input.existingMembershipOrderId === undefined ? null : requireString(input, "existingMembershipOrderId");
     const restricted = (await sql<{blocked: boolean}>`SELECT EXISTS(
       SELECT 1 FROM collection_facts f LEFT JOIN external_payment_allocations a ON a.collection_fact_id=f.fact_id
       LEFT JOIN external_payment_bills b ON b.id=COALESCE(f.external_payment_bill_id,a.bill_id)
       WHERE f.order_id=${orderId} AND (f.fact_type IN ('REALLOCATION_IN','REALLOCATION_OUT')
         OR EXISTS(SELECT 1 FROM retained_funds l WHERE l.source_fact_id=f.fact_id)
         OR (a.id IS NOT NULL AND (a.amount_minor<>b.amount_minor OR
-          (SELECT count(*) FROM external_payment_allocations x WHERE x.bill_id=a.bill_id)>1)))) blocked`.execute(db)).rows[0]?.blocked;
+          (SELECT count(*) FROM external_payment_allocations x WHERE x.bill_id=a.bill_id
+            AND (${existingId === null} OR NOT EXISTS (SELECT FROM external_payment_allocation_releases rel WHERE rel.allocation_id=x.id)))>1)))) blocked`.execute(db)).rows[0]?.blocked;
     if (restricted) throw new DomainError("VALIDATION_ERROR", "拆分分配或客户留存款暂不支持转会员");
     const existingOrderConversion = await db.selectFrom("amendments")
       .select("id")
@@ -2140,7 +2142,40 @@ async function buildRawCommandEffect(db: DbExecutor, commandType: CommandType, r
     if (agreedPriceMinor < transferTotalMinor) {
       throw new DomainError("VALIDATION_ERROR", "会员成交价不能低于本次用于升级的住宿收款合计");
     }
-    const remainingMinor = agreedPriceMinor - transferTotalMinor;
+    let existingMembership;
+    if (existingId !== null) {
+      requirePaymentAllocationEnabled();
+      if (input.remainingPaymentTransactionReference !== undefined || input.remainingPaymentNote !== undefined
+        || input.priceAdjustmentReason !== undefined || input.temporaryOtherRoomReason !== undefined) {
+        throw new DomainError("VALIDATION_ERROR", "补转不能同时登记新收款、调价或跨房型");
+      }
+      if (lockPayments) {
+        await sql`SELECT b.id FROM external_payment_bills b WHERE b.id IN (
+          SELECT a.bill_id FROM external_payment_allocations a JOIN collection_facts f ON f.fact_id=a.collection_fact_id
+          WHERE f.order_id=${orderId}
+          UNION ALL
+          SELECT x.bill_id FROM external_payment_matches x JOIN membership_payment_facts p ON p.fact_id=x.membership_payment_fact_id
+          WHERE p.membership_order_id=${existingId}
+        ) ORDER BY b.id FOR UPDATE OF b`.execute(db);
+      }
+      const card = await db.selectFrom("membership_orders").selectAll()
+        .where("id", "=", existingId).where("property_id", "=", propertyId).where("member_id", "=", memberId).executeTakeFirst();
+      if (!card?.contract_id || !card.entitlement_lot_id || !card.valid_from || !card.valid_until
+        || card.valid_until < businessDate || card.valid_from > businessDate || card.product_id !== product.id
+        || card.product_version !== product.version || card.agreed_price_minor !== agreedPriceMinor
+        || card.entitlement_units !== product.entitlement_units || serviceDates.length !== 1
+        || oldAmountSummary.currentContractAmount.minorUnits !== transferTotalMinor
+        || !(await sql<{ ok: boolean }>`SELECT qintopia_stay_repair_eligible(${orderId},${existingId},NULL) ok`.execute(db)).rows[0]?.ok) {
+        throw new DomainError("ENTITLEMENT_CONFLICT", "补转需同一会员未使用的生效订单，已匹配退款，且一晚已退房的整笔住宿款恰好补足差额", 409);
+      }
+      const state = await membershipPaymentState(db, existingId);
+      if (state.total + transferTotalMinor !== agreedPriceMinor) throw new DomainError("AGGREGATE_VERSION_CONFLICT", "会员净收已变化", 409);
+      baseBasis.existingOrderVersion = card.version;
+      baseBasis.paymentFactsHash = state.hash;
+      existingMembership = { membershipOrderId: card.id, contractId: card.contract_id,
+        entitlementLotId: card.entitlement_lot_id, netBeforeMinor: state.total, validFrom: card.valid_from, validUntil: card.valid_until };
+    }
+    const remainingMinor = agreedPriceMinor - transferTotalMinor - (existingMembership?.netBeforeMinor ?? 0);
     const remainingPaymentTransactionReference = optionalString(input, "remainingPaymentTransactionReference");
     if (remainingMinor > 0 && !remainingPaymentTransactionReference) {
       throw new DomainError("VALIDATION_ERROR", "会员成交价高于转入住宿收款时，必须填写差额企业微信交易单号");
@@ -2161,12 +2196,16 @@ async function buildRawCommandEffect(db: DbExecutor, commandType: CommandType, r
       transactionReference: requireTransactionReference(remainingPaymentTransactionReference),
       note: remainingPaymentNote
     } : null;
-    const validFrom = businessDate;
-    const validUntil = addMembershipValidity(validFrom, product.validity_period);
+    const validFrom = existingMembership?.validFrom ?? businessDate;
+    const validUntil = existingMembership?.validUntil ?? addMembershipValidity(validFrom, product.validity_period);
     const entitlementUnits = product.entitlement_units;
     const remainingUnits = entitlementUnits - serviceDates.length;
     return finalize(propertyId, {
       operation: "CONVERT_STAY_COLLECTIONS_TO_MEMBERSHIP",
+      ...(existingMembership ? { existingMembership: {
+        membershipOrderId: existingMembership.membershipOrderId, contractId: existingMembership.contractId,
+        entitlementLotId: existingMembership.entitlementLotId, netBeforeMinor: existingMembership.netBeforeMinor
+      } } : {}),
       ...(crossRoomUpgrade ? { crossRoomUpgrade } : {}),
       orderId,
       stayId: context.stay.id,

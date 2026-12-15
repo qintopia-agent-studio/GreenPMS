@@ -1611,6 +1611,13 @@ export async function createCommandPreview(db: Kysely<Database>, principal: Auth
       mode: "EXECUTE",
       ...(tokenLifecycleConstraint ? { tokenLifecycleConstraint } : {})
     });
+    if (normalizedEnvelope.commandType === "CONVERT_STAY_COLLECTIONS_TO_MEMBERSHIP" && normalizedEnvelope.input.existingMembershipOrderId !== undefined) {
+      for (const capability of ["RECORD_MEMBERSHIP_PAYMENT", "RECORD_REFUND"] as const) {
+        await authorizeCommandAccess(db, trx, principal, { propertyId: requestedPropertyId, commandType: capability,
+          stage: "PREVIEW", idempotencyKey: headers.idempotencyKey, correlationId: headers.correlationId,
+          mode: "EXECUTE", existingMembershipRepair: true });
+      }
+    }
     if (normalizedEnvelope.commandType === "RECORD_MEMBERSHIP_PAYMENT" && normalizedEnvelope.input.refund !== undefined) {
       await authorizeCommandAccess(db, trx, principal, { propertyId: requestedPropertyId, commandType: "RECORD_REFUND",
         stage: "PREVIEW", idempotencyKey: headers.idempotencyKey, correlationId: headers.correlationId, mode: "EXECUTE" });
@@ -1842,6 +1849,13 @@ export async function confirmCommandPreview(db: Kysely<Database>, principal: Aut
           ...(lockedTokenLifecycleConstraint ? { tokenLifecycleConstraint: lockedTokenLifecycleConstraint } : {})
         });
         const preflightEffect = asRecord(previewIdentity.effect);
+        if (commandType === "CONVERT_STAY_COLLECTIONS_TO_MEMBERSHIP" && normalizedInput.existingMembershipOrderId !== undefined) {
+          for (const capability of ["RECORD_MEMBERSHIP_PAYMENT", "RECORD_REFUND"] as const) {
+            await authorizeCommandAccess(db, trx, principal, { propertyId: propertyId, commandType: capability,
+              stage: "CONFIRM", idempotencyKey: headers.idempotencyKey, correlationId: headers.correlationId,
+              mode: "EXECUTE", existingMembershipRepair: true });
+          }
+        }
         if (commandType === "RECORD_MEMBERSHIP_PAYMENT" && normalizedInput.refund !== undefined) {
           await authorizeCommandAccess(db, trx, principal, { propertyId, commandType: "RECORD_REFUND",
             stage: "CONFIRM", idempotencyKey: headers.idempotencyKey, correlationId: headers.correlationId, mode: "EXECUTE" });
