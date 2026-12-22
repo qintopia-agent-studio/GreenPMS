@@ -13,7 +13,7 @@ export interface AssistantKnowledgeTopic {
   sources: readonly string[];
   content: string;
 }
-export const assistantKnowledgeRevision = "2026-12-15.1";
+export const assistantKnowledgeRevision = "2026-12-22.1";
 export const assistantKnowledgeBaseline = "1.9.1";
 
 export const assistantKnowledgeTopics: readonly AssistantKnowledgeTopic[] = [
@@ -191,13 +191,13 @@ C以后取消，不会自动恢复B已用的400元；应在C按符合条件的�
 临时安排其他整间房：房态选空整房、建单选会员，勾选临时安排并填原因；唯一有效整房权益须覆盖全部日期，每晚扣原权益1间夜，只占实际房间，不加差价、不改未来适用房型。余额不足不回退现金补差，不用于床位与整房互换、不新增审批。`
   },
   {
-    id: "membership-conversion", title: "在住升级会员与收款转会员", commands: ["CONVERT_STAY_COLLECTIONS_TO_MEMBERSHIP"],
+    id: "membership-conversion", title: "住宿升级会员", commands: ["CONVERT_STAY_COLLECTIONS_TO_MEMBERSHIP"],
     sources: ["docs/implementation/spec-step-2b-membership-orders.md", "docs/implementation/spec-private-bath-shared-membership.md", "待开发项/QinTopia-PMS-在住升级会员与历史补录-实施规格.md", "待开发项/spec-cross-room-membership-upgrade.md", "待开发项/spec-8-6-wecom-net-transfer-after-refunds.md", "docs/implementation/spec-payment-allocation-retained-funds.md"],
-    content: `在住详情点“升级会员”，按主住人手机号匹配，缺号先更正，缺档先建档。核对产品、转入、成交价、补收及核销，按最终预览确认。
+    content: `房态或订单详情点“升级会员”（企微普通在住或已退房）。主住人缺手机号先更正，缺档先建档，返回本单按最终预览确认。普通升级按产品期限从住宿首晚起算，核销全部服务日。差额选真实企微新流水，按办理营业日登记。过期重载，不符找管理员；结果未知先查回执，勿重复办理或收款。
 房段全部属于所选在售产品的适用房型时按普通匹配升级，无需确认临时安置。
-跨房型保留实际房间，不是要求先换房。限在住、连续的整房时间线及整房会员。超范围且发生过房型变更须确认“前期临时安置”并填原因，目标会员房型至少出现一段，不混床位，权益充足。仅限本次日期房段。跨房型升级后延长、换房和历史房间安排纠错被阻止，不能自动套用普通会员续住说明。
-原卡生效未用、已匹配退款，同店同人同房型一晚已退房企微整款恰补差额，请网页登录的管理员通过专项接口核对补转，需升级、会员收款及退款权限。住宿归零，按原服务日核销一晚，原卡期限不变，不重复收款或开卡。
-转入全部合格企微净款，保留历史，成交价不得低于转入额，差额须真实新收款凭证。零转入不造流水，转入不是再次收款。拆分收款或内部划转来源禁止转会员，禁转留存、已退或已转款，不用重价或部分撤销代替完整撤销。`
+跨房型保留实际房间，不是要求先换房。限本次在住连续的整房时间线及整房会员，权益须足。超范围且发生过房型变更须确认“前期临时安置”并填原因，目标会员房型至少出现一段。跨房型升级后延长、换房和历史房间安排纠错被阻止，不能自动套用普通会员续住说明。
+原卡生效未用、已匹配退款，同店同人同房型一晚已退房企微整款恰补差额，网页管理员通过专项接口核对补转（需升级、会员收退款权限）。住宿归零，按原服务日核销一晚，原卡期限不变，不重复收款或开卡。
+转入全部合格企微净款，保留历史，成交价不低于转入额。零转入不造流水，转入不是再次收款。拆分收款或内部划转来源禁止转会员，禁转留存、已退或已转款，不用重价或部分撤销代替完整撤销。`
   },
   {
     id: "historical-corrections", title: "历史补录、住客及住宿安排纠错", commands: ["CORRECT_ORDER_OCCUPANT", "CORRECT_HISTORICAL_STAY_ARRANGEMENTS", "CORRECT_MEMBERSHIP_EFFECTIVE_DATE", "BACKFILL_HISTORICAL_MEMBERSHIP", "VOID_ERRONEOUS_MEMBERSHIP_AND_RECONVERT_STAY"],

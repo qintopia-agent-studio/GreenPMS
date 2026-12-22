@@ -1,5 +1,6 @@
 import { loadDashboardMembership } from "../../packages/db/src/dashboard-membership.ts";
 import { buildServer } from "../../apps/api/src/server.ts";
+import { conversionReceiptHasEvidence, u1PreviewHasBusinessEvidence } from "../../apps/web/src/ui.tsx";
 import { classifyDashboardMoney } from "../../packages/domain/src/dashboard-metrics.ts";
 import { loadDashboardMoney } from "../../packages/db/src/dashboard-money.ts";
 import { runtimeDatabaseUrlForTesting } from "../helpers/runtime-database.ts";
@@ -242,7 +243,6 @@ async function createCheckedOutStay(options: {
   const quote = await createQuoteForTesting(db, {
     propertyId: demo.propertyId,
     inventoryUnitId: unitId,
-    stayType: departureDate === shiftDate(arrivalDate, 1) ? "TRANSIENT" : "CUSTOM",
     arrivalDate,
     departureDate,
     pricingPolicyVersionId: demo.publicPricingPolicyId
@@ -617,6 +617,89 @@ afterEach(async () => {
 });
 
 describe("4.7 stay collection conversion to membership", () => {
+  it("allows upgrade on the expiry date but refuses expired issuance without writes", async () => {
+    const prefix = "expiry-boundary";
+    const documentNumber = "STAGE47-EXPIRY";
+    const memberId = await createMember(documentNumber, prefix);
+    const stay = await createCheckedOutStay({ prefix, documentNumber });
+    const envelope = conversionEnvelope({ ...stay, memberId, remainingPaymentTransactionReference: "WX-EXPIRY-TEST" });
+    const before = await conversionRollbackSnapshot(stay.orderId, memberId);
+    const prepared = await withPropertyClockForTesting(new Date("2027-09-01T04:00:00Z"), () => preview(envelope, prefix));
+    expect(prepared.preview.effect.entitlement).toMatchObject({ validUntil: "2027-09-01", remainingUnits: 23 });
+    await withPropertyClockForTesting(new Date("2027-09-02T04:00:00Z"), async () => {
+      await expect(preview(envelope, prefix)).rejects.toThrow("会员有效期已过");
+      await expect(confirmPrepared(envelope, prepared, prefix)).resolves.toMatchObject({
+        businessCommitted: false, executionStatus: "NOT_EXECUTED", error: { code: "PREVIEW_STALE", details: { causeCode: "ENTITLEMENT_CONFLICT" } }
+      });
+    });
+    expect(await conversionRollbackSnapshot(stay.orderId, memberId)).toEqual(before);
+  });
+
+  it("rejects the thirtieth night beyond a one-month term despite sufficient units", async () => {
+    const admin: AuthPrincipal = { subjectId: demo.administratorSubjectId, credentialId: "session_short_term", credentialType: "SESSION", displayName: "合成管理员", ...authScope({credentialType:"SESSION",profile:"administrator"}) };
+    await db.insertInto("web_sessions").values({id:admin.credentialId,subject_id:admin.subjectId,secret_hash:"a".repeat(64),expires_at:new Date("2030-01-01"),revoked_at:null}).execute();
+    const configured = await createCommandPreview(db, admin, { commandType: "MANAGE_MEMBERSHIP_CATALOG", input: {
+      propertyId: demo.propertyId, expectedRoomCatalogVersion: 0, action: "CREATE", specification: {
+        name: "模拟月卡", listPriceMinor: 162000, entitlementUnits: 30, validityPeriod: "P1M", allowedRoomTypeCodes: ["private_bath_standard"]
+      } } }, metadata("short-term-preview"));
+    const created = await confirmCommandPreview(db, admin, configured.preview.previewId, { propertyId: demo.propertyId,
+      commandType: "MANAGE_MEMBERSHIP_CATALOG", confirmation: true, expectedEffectHash: configured.preview.effectHash,
+      reason: { code: "MEMBERSHIP_CATALOG_CHANGE", note: "合成月卡" } }, metadata("short-term-confirm"));
+    expect(created.businessCommitted).toBe(true);
+    const membershipProductId = (configured.preview.effect.after as { current: { productId: string } }).current.productId;
+    const unit = await db.selectFrom("inventory_units").select("id").where("room_type_code", "=", "private_bath_standard").where("active", "=", true).where("kind", "=", "ROOM").executeTakeFirstOrThrow();
+    const prefix = "short-term";
+    const documentNumber = "STAGE47-SHORT-TERM";
+    const memberId = await createMember(documentNumber, prefix);
+    const stay = await createCheckedOutStay({ prefix, documentNumber, unitId: unit.id, skipCheckOut: true,
+      arrivalDate: "2027-02-01", departureDate: "2027-03-03" });
+    const envelope = conversionEnvelope({ ...stay, memberId, membershipProductId, remainingPaymentTransactionReference: "WX-MONTHLY-TEST" });
+    const before = await conversionRollbackSnapshot(stay.orderId, memberId);
+    await withPropertyClockForTesting(new Date("2027-02-02T04:00:00Z"), async () => {
+      await expect(preview(envelope, prefix)).rejects.toThrow("会员有效期不能覆盖全部住宿夜");
+    });
+    expect(await conversionRollbackSnapshot(stay.orderId, memberId)).toEqual(before);
+  });
+
+  it("reviews and confirms two nights from the 17th without backdating the 18th's 820 payment", async () => {
+    const prefix = "first-night";
+    const documentNumber = "STAGE47-FIRST-NIGHT";
+    const memberId = await createMember(documentNumber, prefix);
+    const stay = await createCheckedOutStay({ prefix, documentNumber, skipCheckOut: true,
+      arrivalDate: "2026-12-17", departureDate: "2026-12-19", collectionAmountMinor: 11_600 });
+    const envelope = conversionEnvelope({ ...stay, memberId, agreedPriceMinor: 93_600,
+      priceAdjustmentReason: "测试年卡价", remainingPaymentTransactionReference: "WX-FIRST-NIGHT-820" });
+    await withPropertyClockForTesting(new Date("2026-12-18T04:00:00Z"), async () => {
+      const prepared = await preview(envelope, prefix);
+      const { effect, effectHash } = prepared.preview;
+      expect(effect).toMatchObject({ product: { validityPeriod: "P1Y" }, transfer: { total: { minorUnits: 11_600 } },
+        remainingPayment: { amount: { minorUnits: 82_000 } }, entitlement: { consumedUnits: 2, remainingUnits: 28,
+          serviceDates: ["2026-12-17", "2026-12-18"], validFrom: "2026-12-17", validUntil: "2027-12-17" } });
+      expect(u1PreviewHasBusinessEvidence("CONVERT_STAY_COLLECTIONS_TO_MEMBERSHIP", effect, envelope.input)).toBe(true);
+      const beforeActivation = Date.now();
+      const receipt = await confirmPrepared(envelope, prepared, prefix);
+      expect(receipt.businessCommitted, JSON.stringify(receipt.error)).toBe(true);
+      expect(conversionReceiptHasEvidence(receipt, envelope.input, effect, effectHash)).toBe(true);
+      const result = receipt.result!;
+      const membershipOrderId = String(result.membershipOrderId);
+      const { activated_at } = await db.selectFrom("membership_orders").select("activated_at").where("id", "=", membershipOrderId).executeTakeFirstOrThrow();
+      expect(activated_at!.getTime()).toBeGreaterThanOrEqual(beforeActivation);
+      expect(activated_at!.getTime()).toBeLessThanOrEqual(Date.now());
+      const source = await db.selectFrom("collection_facts as f").innerJoin("orders as o", "o.id", "f.order_id")
+        .innerJoin("properties as p", "p.id", "o.property_id").select(sql<string>`(f.created_at AT TIME ZONE p.timezone)::date`.as("business_date"))
+        .where("f.fact_id", "=", stay.collectionFactId).executeTakeFirstOrThrow();
+      expect(await db.selectFrom("membership_payment_facts").select(["amount_minor", "business_date"]).where("membership_order_id", "=", membershipOrderId)
+        .where("source_collection_fact_id", "=", stay.collectionFactId).execute()).toEqual([{ amount_minor: 11_600, business_date: source.business_date }]);
+      expect(await db.selectFrom("membership_orders").select(["valid_from", "valid_until"]).where("id", "=", membershipOrderId)
+        .executeTakeFirstOrThrow()).toEqual({ valid_from: "2026-12-17", valid_until: "2027-12-17" });
+      expect(await db.selectFrom("membership_payment_facts").select(["amount_minor", "business_date"]).where("membership_order_id", "=", membershipOrderId)
+        .where("transaction_reference", "=", "WX-FIRST-NIGHT-820").execute()).toEqual([{ amount_minor: 82_000, business_date: "2026-12-18" }]);
+      expect(await conversionEntitlementBalance(String(result.entitlementLotId))).toBe(28);
+      expect(await db.selectFrom("entitlement_ledger").select("service_date").where("lot_id", "=", String(result.entitlementLotId))
+        .orderBy("service_date").execute()).toEqual([{ service_date: "2026-12-17" }, { service_date: "2026-12-18" }]);
+    });
+  });
+
   it("converts a completed ordinary WeCom stay collection into one active membership order", async () => {
     const memberId = await createMember("STAGE47-GOLD-ID", "gold");
     const stay = await createCheckedOutStay({
@@ -662,6 +745,7 @@ describe("4.7 stay collection conversion to membership", () => {
 
     const receipt = await confirmPrepared(envelope, prepared, "gold-conversion");
     expect(receipt.businessCommitted).toBe(true);
+    expect(conversionReceiptHasEvidence(receipt, envelope.input, prepared.preview.effect, prepared.preview.effectHash)).toBe(true);
     const result = receipt.result!;
     expect(result).toMatchObject({
       status: "ACTIVE",
@@ -2128,9 +2212,9 @@ describe("4.7 stay collection conversion to membership", () => {
         .select("valid_from")
         .where("id", "=", converted.contractId)
         .executeTakeFirstOrThrow();
-      expect(contract.valid_from).toBe("2026-09-02");
+      expect(contract.valid_from).toBe(stayDates.arrival);
       expect(coverage.filter((item) => item.service_date < contract.valid_from)
-        .map((item) => item.service_date)).toEqual(["2026-09-01"]);
+        .map((item) => item.service_date)).toEqual([]);
       expect(converted.receipt.result).toMatchObject({
         conversionCoverageIds: coverage.map((item) => item.id)
       });
@@ -2197,14 +2281,18 @@ describe("4.7 stay collection conversion to membership", () => {
         constraint: "coverage_conversion_consumed_insert"
       });
 
-      await expect(db.insertInto("coverage_items").values({
+      await expect(db.transaction().execute(async trx => {
+        // 模拟旧版次日生效合同，确保测试命中有效期约束，而不是房晚重复约束。
+        await trx.updateTable("member_contracts").set({ valid_from: shiftDate(stayDates.arrival, 1) }).where("id", "=", source.contract_id).execute();
+        await trx.insertInto("coverage_items").values({
         ...source,
         id: "coverage_pre_validity_held_guard",
         service_date: stayDates.arrival,
         status: "HELD",
         created_at: new Date(),
         updated_at: new Date()
-      }).execute()).rejects.toMatchObject({
+        }).execute();
+      })).rejects.toMatchObject({
         code: "23514",
         constraint: "coverage_items_entitlement_valid"
       });
@@ -2655,7 +2743,9 @@ describe("4.7 stay collection conversion to membership", () => {
         .select("current_revision_id")
         .where("id", "=", converted.stay.orderId)
         .executeTakeFirstOrThrow();
-      await expect(db.insertInto("coverage_items").values({
+      await expect(db.transaction().execute(async trx => {
+        await trx.updateTable("member_contracts").set({ valid_from: shiftDate(stayDates.arrival, 1) }).where("id", "=", converted.contractId).execute();
+        await trx.insertInto("coverage_items").values({
         ...originalCoverage[0]!,
         id: "coverage_extend_pre_validity_guard",
         held_by_revision_id: extendedOrder.current_revision_id!,
@@ -2663,7 +2753,8 @@ describe("4.7 stay collection conversion to membership", () => {
         status: "HELD",
         created_at: new Date(),
         updated_at: new Date()
-      }).execute()).rejects.toMatchObject({
+        }).execute();
+      })).rejects.toMatchObject({
         code: "23514",
         constraint: "coverage_items_entitlement_valid"
       });

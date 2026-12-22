@@ -63,7 +63,7 @@ function stayMembershipUpgradeDisabledReason(action: OrderViewDto["allowedAction
   if (action.disabledReason === "NO_TRANSFERABLE_COLLECTION") {
     return "当前订单的企微住宿净收款无法安全全量转入；非企微、普通冲销、损坏或混合资金请先核对。";
   }
-  return action.disabledReason || "当前订单暂不能升级会员。";
+  return `${action.disabledReason || "当前订单暂不能升级会员。"} 请在订单详情核对入住状态、渠道和权限；如已办理，请查看原回执。`;
 }
 
 const fulfillmentStateLabels: Record<OrderViewDto["fulfillment"]["state"], string> = {
@@ -470,7 +470,9 @@ export function RoomStatusOrderContext({
               {actionLabels[stayMembershipUpgradeAction.code]}
               {stayMembershipUpgradeAction.enabled ? <ArrowRight aria-hidden="true" size={16} /> : null}
             </button>
-            {!stayMembershipUpgradeAction.enabled ? <p className="room-status-context-note" role="status">{stayMembershipUpgradeDisabledReason(stayMembershipUpgradeAction)}</p> : null}
+            <p className="room-status-context-note" role="status">{stayMembershipUpgradeAction.enabled
+              ? "进入订单详情核对升级。缺主住人手机号先更正资料，缺会员档案先建档，再返回本单继续。"
+              : stayMembershipUpgradeDisabledReason(stayMembershipUpgradeAction)}</p>
           </li> : null}
         </ul> : null}
       </section>

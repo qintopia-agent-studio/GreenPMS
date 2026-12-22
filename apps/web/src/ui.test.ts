@@ -3060,6 +3060,7 @@ describe("stay collection upgrade membership evidence", () => {
       name: "公卫单人间会员",
       entitlementUnitKind: "ROOM_NIGHT",
       entitlementUnits: 30,
+      validityPeriod: "P1Y",
       allowedRoomTypeCode: "SHARED_BATH_SINGLE",
       allowedInventoryKind: "ROOM"
     },
@@ -3097,8 +3098,8 @@ describe("stay collection upgrade membership evidence", () => {
       consumedUnits: 7,
       remainingUnits: 23,
       serviceDates: ["2026-07-26", "2026-07-27", "2026-07-28", "2026-07-29", "2026-07-30", "2026-07-31", "2026-08-01"],
-      validFrom: "2026-08-02",
-      validUntil: "2026-09-01"
+      validFrom: "2026-07-26",
+      validUntil: "2027-07-26"
     },
     before: {
       currentContractAmount: money(59_000),

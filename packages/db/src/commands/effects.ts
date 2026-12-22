@@ -2196,8 +2196,14 @@ async function buildRawCommandEffect(db: DbExecutor, commandType: CommandType, r
       transactionReference: requireTransactionReference(remainingPaymentTransactionReference),
       note: remainingPaymentNote
     } : null;
-    const validFrom = existingMembership?.validFrom ?? businessDate;
+    const validFrom = existingMembership?.validFrom ?? serviceDates[0]!;
     const validUntil = existingMembership?.validUntil ?? addMembershipValidity(validFrom, product.validity_period);
+    if (!existingMembership && validUntil < businessDate) {
+      throw new DomainError("ENTITLEMENT_CONFLICT", "从住宿首晚起算的会员有效期已过，请核对住宿日期并选择期限足够的产品", 409);
+    }
+    if (!existingMembership && serviceDates.some(date => date < validFrom || date > validUntil)) {
+      throw new DomainError("ENTITLEMENT_CONFLICT", "会员有效期不能覆盖全部住宿夜，请核对住宿日期并选择期限足够的产品", 409);
+    }
     const entitlementUnits = product.entitlement_units;
     const remainingUnits = entitlementUnits - serviceDates.length;
     return finalize(propertyId, {
