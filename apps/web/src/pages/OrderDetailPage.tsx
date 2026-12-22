@@ -1170,9 +1170,9 @@ function StayCollectionConversionDialog({ view, members, membershipProducts, uni
     .filter((fact) => fact.fact_type === "COLLECTION")
     .map((fact) => fact.transaction_reference)
     .filter((value): value is string => Boolean(value)));
-  const disabledReason = !primaryPhone ? "主要住宿人缺少手机号，不能升级会员。"
-    : matchedMembers.length === 0 ? "没有找到手机号一致的会员，请先创建或核对会员档案。"
-      : eligibleProducts.length === 0 ? "当前住宿房型没有匹配的会员产品。"
+  const disabledReason = !primaryPhone ? "主要住宿人缺少手机号，请回到订单的住宿人区域更正资料后继续核对。"
+    : matchedMembers.length === 0 ? "没有找到手机号一致的会员，请到会员档案核对或建档后再返回本单。"
+      : eligibleProducts.length === 0 ? "当前住宿房型没有匹配的会员产品，请联系管理员核对在售产品。"
         : fundsState.disabledReason;
 
   useEffect(() => {
@@ -1294,10 +1294,16 @@ function StayCollectionConversionDialog({ view, members, membershipProducts, uni
               ? "本订单企业微信住宿收款均已退款，升级会员将按会员成交价全额收取差额。"
             : "没有可用于升级会员的企业微信住宿收款。"}</span>}
         </div>
-        <label>会员成交价（元）<input type="number" min="1" max="21474836" step="1" inputMode="numeric" value={agreedPriceYuan} onChange={(event) => { setAgreedPriceYuan(event.target.value); setValidationError(undefined); }} required disabled={Boolean(disabledReason)} /></label>
+        <label>会员成交价（元）<input type="number" min="1" max="21474836" step="1" inputMode="numeric" value={agreedPriceYuan} onChange={(event) => {
+          setAgreedPriceYuan(event.target.value);
+          setRemainingPaymentTransactionReference("");
+          setRemainingPaymentNote("");
+          setValidationError(undefined);
+        }} required disabled={Boolean(disabledReason)} /></label>
         <div className="form-calculated-field"><span>差额企微收款</span><strong>{remainingMinor === undefined ? "-" : formatMinor(Math.max(0, remainingMinor), view.amounts.netRecordedCollection.currency)}</strong></div>
         {selectedProduct && agreedPriceMinor !== undefined && agreedPriceMinor !== selectedProduct.list_price_minor ? <label className="span-two">调价原因<textarea rows={2} value={priceAdjustmentReason} onChange={(event) => { setPriceAdjustmentReason(event.target.value); setValidationError(undefined); }} required maxLength={1000} /></label> : null}
         {remainingMinor !== undefined && remainingMinor > 0 ? <>
+          {!remainingPaymentTransactionReference ? <p className="span-two" role="status">差额尚未匹配。请在下方选择金额一致的真实企微流水后点“下一步”，已收款不要重复收取。</p> : null}
           <ExternalPaymentPicker propertyId={view.order.property_id} value={remainingPaymentTransactionReference} amountMinor={remainingMinor} label="选择差额企业微信收款" testId="conversion-remaining-payment-reference" onChange={reference => { setRemainingPaymentTransactionReference(reference); setValidationError(undefined); }} />
           <label className="span-two">差额收款备注（选填）<textarea rows={2} value={remainingPaymentNote} onChange={(event) => setRemainingPaymentNote(event.target.value)} maxLength={1000} /></label>
         </> : null}
@@ -1944,6 +1950,7 @@ function ScopedOrderDetailPage() {
         setCommandNotice("主要住宿人缺少手机号，请先在住宿人区域更正资料。");
         return;
       }
+      setCommandNotice("主要住宿人缺少手机号，请在更正资料中补齐，保存后继续核对升级。");
       setPendingStayMembershipUpgrade({
         action: "STAY_MEMBERSHIP_UPGRADE",
         orderId: entry.orderId,

@@ -1,4 +1,5 @@
 import { exhaustedMembership } from "./membership-renewal.ts";
+import { propertyLocalToday } from "../members.ts";
 import { pendingMemberBooking, decideMemberBooking } from "../wechat-member-bookings.ts";
 import { applyMembershipCatalogEffect } from "../membership-catalog.ts";
 import { applyChannelFunds, externalChannel, recordChannelRevision } from "../channel-operating.ts";
@@ -1632,7 +1633,7 @@ export async function applyCommand(trx: Transaction<Database>, options: {
         reverses_fact_id: null,
         note: typeof remainingPayment.note === "string" ? remainingPayment.note : "",
         command_id: options.commandId,
-        business_date: validFrom
+        business_date: await propertyLocalToday(trx, propertyId)
       }).execute();
       membershipPaymentFactIds.push(remainingPaymentFactId);
     }

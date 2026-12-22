@@ -1,4 +1,5 @@
 import { isExternalBookingChannel } from "./channel-amount";
+import { addMembershipValidity } from "../../../packages/domain/src/dates.ts";
 import { isRefundReconciliationInput, isValidRefundReconciliationInput, refundReconciliationPreviewHasEvidence, refundReconciliationReceiptHasEvidence, type RefundReconciliationInput } from "./wecomRefundReconciliation";
 import { createContext, Fragment, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { AlertCircle, Check, ChevronRight, CircleHelp, Clock3, LoaderCircle, RefreshCw, X } from "lucide-react";
@@ -1732,7 +1733,8 @@ export function conversionPreviewHasEvidence(
     || !entitlement || !before || !decision || !pricing
     || !hasExactKeys(primaryOccupant, ["fullName", "nickname", "phone"])
     || !hasExactKeys(member, ["memberId", "fullName", "phone"])
-    || !hasExactKeys(product, ["productId", "code", "version", "name", "entitlementUnitKind", "entitlementUnits", "allowedRoomTypeCode", "allowedInventoryKind", ...(Object.hasOwn(product, "allowedRoomTypeCodes") ? ["allowedRoomTypeCodes"] : [])])
+    || !hasExactKeys(product, ["productId", "code", "version", "name", "entitlementUnitKind", "entitlementUnits", "validityPeriod", "allowedRoomTypeCode", "allowedInventoryKind", ...(Object.hasOwn(product, "allowedRoomTypeCodes") ? ["allowedRoomTypeCodes"] : [])])
+    || typeof product.validityPeriod !== "string"
     || !hasExactKeys(transfer, ["collections", "total"])
     || !hasExactKeys(membershipPricing, ["listedPrice", "agreedPrice", "adjustment", "adjustmentReason"])
     || !hasExactKeys(entitlement, ["entitlementUnitKind", "entitlementUnits", "consumedUnits", "remainingUnits", "serviceDates", "validFrom", "validUntil"])
@@ -1749,6 +1751,7 @@ export function conversionPreviewHasEvidence(
     || (product.allowedRoomTypeCodes !== undefined && (!exactNonblankStringList(product.allowedRoomTypeCodes)?.length || !(product.allowedRoomTypeCodes as string[]).includes(String(product.allowedRoomTypeCode))))
     || (product.allowedInventoryKind !== "ROOM" && product.allowedInventoryKind !== "BED")
     || (product.entitlementUnitKind !== "ROOM_NIGHT" && product.entitlementUnitKind !== "BED_NIGHT")
+    || (product.allowedInventoryKind === "ROOM") !== (product.entitlementUnitKind === "ROOM_NIGHT")
     || product.entitlementUnitKind !== entitlement.entitlementUnitKind
     || !Number.isSafeInteger(product.version) || Number(product.version) < 1
     || !Number.isSafeInteger(product.entitlementUnits) || Number(product.entitlementUnits) < 1
@@ -1802,7 +1805,8 @@ export function conversionPreviewHasEvidence(
     if (effect.remainingPayment !== null || inputRemainingReference) return false;
   } else {
     const remainingPayment = isRecord(effect.remainingPayment) ? effect.remainingPayment : undefined;
-    if (!remainingPayment
+    if (!remainingPayment || !inputRemainingReference
+      || transferCollections.some(collection => collection.transactionReference.trim() === inputRemainingReference)
       || !hasExactKeys(remainingPayment, ["amount", "transactionReference", "note"])
       || !moneyMatches(remainingPayment.amount, { currency: agreedPrice.currency, minorUnits: remainingMinor })
       || remainingPayment.transactionReference !== inputRemainingReference
@@ -1817,7 +1821,14 @@ export function conversionPreviewHasEvidence(
     || Number(entitlement.entitlementUnits) - Number(entitlement.consumedUnits) !== entitlement.remainingUnits
     || localDateEpoch(entitlement.validFrom) === undefined
     || localDateEpoch(entitlement.validUntil) === undefined
-    || Number(localDateEpoch(entitlement.validUntil)) <= Number(localDateEpoch(entitlement.validFrom))) return false;
+    || entitlement.validFrom !== serviceDates[0]
+    || serviceDates.some((date, index) => index > 0 && date !== nextLocalDate(serviceDates[index - 1]!))
+    || serviceDates.at(-1)! > String(entitlement.validUntil)) return false;
+  try {
+    if (addMembershipValidity(serviceDates[0]!, product.validityPeriod) !== entitlement.validUntil) return false;
+  } catch {
+    return false;
+  }
 
   const reason = isRecord(decision.reason) ? decision.reason : undefined;
   return decision.pricingBasis === "MEMBER_ENTITLEMENT"
@@ -2662,6 +2673,10 @@ export function reversalPreviewHasEvidence(effect: Record<string, unknown>, inpu
 
 export function EffectSummary({ preview, fulfillment = false, businessCommand, reasonNote, commandTitle, bookingChannelCode: stableBookingChannelCode, inventoryUnitLabels, orderLifecycleContext, historicalStayCorrectionContexts, commandInput }: { preview: PreviewDto; fulfillment?: boolean; businessCommand?: CommandType; reasonNote?: string; commandTitle?: string; bookingChannelCode?: string | null; inventoryUnitLabels?: Record<string, string>; orderLifecycleContext?: { guestName: string; arrivalDate: string; departureDate: string }; historicalStayCorrectionContexts?: Record<string, { guestName: string }>; commandInput?: Record<string, unknown> }) {
   const effect = preview.effect;
+  if (businessCommand === "CONVERT_STAY_COLLECTIONS_TO_MEMBERSHIP"
+    && (preview.commandType !== businessCommand || (commandInput && !conversionPreviewHasEvidence(effect, commandInput)))) {
+    return <InlineError title="升级会员核对信息不一致" error={new Error("无法核对产品期限、住宿日期、会员或收款。请返回修改后重新核对；仍不一致请联系管理员，不要重复收款。")} />;
+  }
   const unitLabel = (unit: Record<string, unknown>) => inventoryUnitLabels?.[String(unit.id)]
     ?? `${scalar(unit.code)} · ${scalar(unit.name)}`;
   if (preview.commandType === "MANAGE_MEMBERSHIP_CATALOG") {
@@ -2924,6 +2939,9 @@ export function EffectSummary({ preview, fulfillment = false, businessCommand, r
           {primaryOccupant ? <><dt>主要居住人</dt><dd><strong>{primaryOccupantName ?? "未填写姓名"}</strong></dd></> : null}
           {conversionMember ? <><dt>目标会员</dt><dd><strong>{scalar(conversionMember.fullName)}</strong></dd></> : null}
           {product ? <><dt>会员产品</dt><dd>{scalar(product.name)}</dd></> : null}
+          {product && typeof entitlement?.validFrom === "string" && typeof entitlement.validUntil === "string" ? <>
+            <dt>会员有效期（住宿首晚起算）</dt><dd>{formatDate(entitlement.validFrom)} 至 {formatDate(entitlement.validUntil)} · {membershipValidityPeriodLabel(product.validityPeriod)}</dd>
+          </> : null}
           {isRecord(effect.crossRoomUpgrade) ? <><dt>本次临时安排其他整房</dt><dd>{Array.isArray(effect.crossRoomUpgrade.segments)
             ? <>完整房间时间线：{effect.crossRoomUpgrade.segments.map((segment) => isRecord(segment) ? `${inventoryUnitLabels?.[String(segment.inventoryUnitId)] ?? "房间"}（${String(segment.arrivalDate)} 至 ${String(segment.departureDate)}）` : "").join("、")}；全部住宿夜数计入会员权益。</>
             : <>保留{inventoryUnitLabels?.[String(effect.crossRoomUpgrade.actualInventoryUnitId)] ?? "当前房间"}，全部住宿夜数计入会员权益；</>}以后适用房型不变。原因：{scalar(effect.crossRoomUpgrade.reason)}</dd></> : null}
@@ -2937,7 +2955,7 @@ export function EffectSummary({ preview, fulfillment = false, businessCommand, r
           {agreedPrice ? <><dt>会员成交价</dt><dd><strong>{formatMoney(agreedPrice)}</strong></dd></> : null}
           {remainingPayment === null ? <><dt>差额企微收款</dt><dd>无差额</dd></> : null}
           {remainingAmount ? <><dt>差额企微收款</dt><dd><strong>{formatMoney(remainingAmount)}</strong></dd></> : null}
-          {remainingPayment && typeof remainingPayment.transactionReference === "string" ? <><dt>新增差额交易单号</dt><dd>{remainingPayment.transactionReference}</dd></> : null}
+          {remainingPayment && typeof remainingPayment.transactionReference === "string" ? <><dt>新增差额交易单号</dt><dd>{remainingPayment.transactionReference}（按办理营业日登记，不倒记到首晚）</dd></> : null}
           {consumedUnits !== undefined ? <><dt>本次住宿核销</dt><dd>{consumedUnits} {unitLabel}</dd></> : null}
           {remainingUnits !== undefined ? <><dt>预计剩余权益</dt><dd><strong>{remainingUnits} {unitLabel}</strong></dd></> : null}
           <dt>住宿金额</dt><dd><strong>调整为 ¥0.00</strong></dd>
@@ -6811,6 +6829,7 @@ export function CommandDialog({
     && !previewExpired
     && !networkUncertain
     && !confirmationKey
+    && (request.commandType !== "CONVERT_STAY_COLLECTIONS_TO_MEMBERSHIP" || preview.commandType === request.commandType)
     && (!u1CommandType || u1PreviewHasBusinessEvidence(u1CommandType, preview.effect, request.input))
     && (!historicalStayCorrection || historicalStayCorrectionPreviewHasEvidence(preview.effect, request.input))
     && (!reversal || (preview.commandType === request.commandType && reversalPreviewHasEvidence(preview.effect, request.input)))
@@ -7273,14 +7292,17 @@ export function CommandDialog({
       {request.description ? <p className="command-description" data-command-shell-state={u1CommandType ? shellState.phase : undefined}>{request.description}</p> : null}
       <div aria-live="polite" className="sr-status">{busy ? "正在处理" : receipt ? (receipt.businessCommitted ? "操作已完成" : "操作未完成") : ""}</div>
       <InlineError
-        error={error && businessFacing ? new Error(reversal && networkUncertain
+        error={error && businessFacing ? new Error(request.commandType === "CONVERT_STAY_COLLECTIONS_TO_MEMBERSHIP" && networkUncertain
+          ? "升级结果待核对，请先查询原操作回执，不要重复办理或收款。"
+          : reversal && networkUncertain
           ? "暂时无法确认冲销结果，请查询原操作，不要重复提交。"
           : reversal && error instanceof ApiError && (failedNotExecuted || error.code === "FACT_ALREADY_REVERSED")
             ? reversalFailureMessage(error)
           : fulfillment && networkUncertain
           ? "暂时无法确认本次操作结果。请使用下方按钮查询刚才的结果，系统不会重复办理。"
           : commandDialogBusinessErrorMessage(request.commandType, error)) : error}
-        title={reversal && networkUncertain ? "冲销结果待查询" : failedNotExecuted
+        title={request.commandType === "CONVERT_STAY_COLLECTIONS_TO_MEMBERSHIP" && networkUncertain ? "升级结果待查询"
+          : reversal && networkUncertain ? "冲销结果待查询" : failedNotExecuted
           ? "操作未执行"
           : existingMembershipBackfillConflict
             ? "这位会员已有办卡记录"
@@ -7293,7 +7315,7 @@ export function CommandDialog({
         hideTechnicalDetails
       /> : null}
       <InlineError error={writeBlocked && !receipt ? new Error(writeBlockedReason) : undefined} title="写入已暂停" />
-      {previewExpired && !receipt && !(reversal && confirmationKey) ? <div ref={expiryErrorRef} tabIndex={-1} data-testid={u1CommandType ? "command-preview-expired" : undefined}>
+      {previewExpired && !receipt && !(reversal && confirmationKey) && !(request.commandType === "CONVERT_STAY_COLLECTIONS_TO_MEMBERSHIP" && (confirmationKey || networkUncertain)) ? <div ref={expiryErrorRef} tabIndex={-1} data-testid={u1CommandType ? "command-preview-expired" : undefined}>
         <InlineError
           error={new Error(businessFacing ? "本次核对已失效，请重新载入核对信息。" : "Preview 已过期。库存或授权可能已经变化，请关闭后刷新并重新生成 Preview。")}
           title={businessFacing ? "核对已失效" : "Preview 已过期"}
