@@ -118,7 +118,8 @@ export const currentMigrationNames = [
   "091_order_only_reversal_late_match.sql",
   "092_exhausted_membership_renewal.sql",
   "093_membership_refund_matching.sql",
-  "094_existing_membership_stay_repair.sql"
+  "094_existing_membership_stay_repair.sql",
+  "095_membership_upgrade_repair.sql"
 ] as const;
 
 export function databaseUrl(): string {
@@ -822,7 +823,7 @@ export async function databaseReady(
           ), false)
           AND COALESCE((
             SELECT encode(sha256(convert_to(procedure_row.prosrc, 'UTF8')), 'hex') =
-                '877765706797c2712c2b3714cdb9857bc03cf2228f3f2527b93882e0c8a10db2'
+                '90a0acb1ae3fb2d8eaf7ce93170d4723a6d44721fbdcd0f39f3a86e9967f353c'
               AND procedure_row.proowner = database_owner.datdba
               AND procedure_row.prolang = (SELECT oid FROM pg_language WHERE lanname = 'plpgsql')
               AND NOT procedure_row.prosecdef
@@ -1158,7 +1159,7 @@ export async function databaseReady(
         ) AS function_bodies_ready,
         COALESCE((
           SELECT encode(sha256(convert_to(procedure_row.prosrc, 'UTF8')), 'hex') =
-              'afc02b87ccc7766aa71543baae8252bf85fdddbb5a7eaa6a1d26b62d0dba9876'
+              'd4bc615ac10d6940226ca49ad2372746450af88829826070e0f5e689c69df5e3'
             AND procedure_row.proowner = (
               SELECT database_row.datdba
               FROM pg_database AS database_row
@@ -2058,11 +2059,21 @@ export async function databaseReady(
         ) AS trigger_bindings_ready,
         (
           -- Hash complete stored bodies: marker-only checks can be satisfied from dead branches.
-          SELECT NOT EXISTS (
+          SELECT EXISTS (
+            SELECT FROM pg_proc p
+            WHERE p.oid=to_regprocedure('public.qintopia_upgrade_repair_eligible(text,text,text)')
+              AND p.proowner=(SELECT datdba FROM pg_database WHERE datname=current_database())
+              AND p.prolang=(SELECT oid FROM pg_language WHERE lanname='sql')
+              AND NOT p.prosecdef AND p.provolatile='s' AND NOT p.proisstrict
+              AND p.proconfig=ARRAY['search_path=pg_catalog, public']::text[]
+              AND has_function_privilege('qintopia_runtime',p.oid,'EXECUTE')
+              AND NOT has_function_privilege('public',p.oid,'EXECUTE')
+              AND encode(sha256(convert_to(p.prosrc,'UTF8')),'hex')='2a9115bc5313861f3050156ae8bea714d0c8b1b08aa9942c8e0bc7e93a4dab6d'
+          ) AND NOT EXISTS (
             SELECT 1
             FROM (
               VALUES
-                ('qintopia_assert_stage13_stay_conversion_command(text)', 'ffc4b3bb6db8bb8af6b4386dc044b4a1273cc896768390e93546c525e86d3d51'),
+                ('qintopia_assert_stage13_stay_conversion_command(text)', 'f44a2a8d386a7f0f94ac9c7aebcc333d3927510e553a5f9a55b6e49b01f4651d'),
                 ('qintopia_assert_stage13_stay_conversion_command_v033(text)', '36297eb71b15c6ca4ff887805d94112246492e5c6fd718fd6903315a33f759d3'),
                 ('qintopia_reject_lodging_funds_after_membership_transfer()', '4e0b8a1b138139e576d1a15b60a28fe2853884011493d8493868abcbf76a2766'),
                 ('qintopia_reject_membership_funds_after_stay_transfer()', '94efb540ae902ad6edf664b72ec170e1ea54fc3459a5e70af01783b0e484ebb6'),

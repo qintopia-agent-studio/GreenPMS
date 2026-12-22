@@ -1510,6 +1510,11 @@ export async function applyCommand(trx: Transaction<Database>, options: {
     const validFrom = requireString(entitlement, "validFrom");
     const validUntil = requireString(entitlement, "validUntil");
     const existing = effect.existingMembership === undefined ? null : nestedObject(effect, "existingMembership");
+    const repairFromFirstNight = input.repairFromFirstNight === true;
+    if (repairFromFirstNight && (!existing || existing.membershipOrderId !== requireString(input, "existingMembershipOrderId")
+      || validFrom !== serviceDates[0] || effect.remainingPayment !== null || context.order.status !== "CHECKED_OUT")) {
+      throw new DomainError("CONFIRMATION_MISMATCH", "补办升级信息已变化，请重新核对原会员订单和住宿日期", 409);
+    }
     const priorNet = existing ? requireInteger(existing, "netBeforeMinor", { min: 1 }) : 0;
     const remainingPayment = effect.remainingPayment === null ? null : nestedObject(effect, "remainingPayment");
     const remainingPaymentAmount = remainingPayment ? moneyMinor(remainingPayment.amount, "remainingPayment.amount") : null;
@@ -1685,6 +1690,26 @@ export async function applyCommand(trx: Transaction<Database>, options: {
       payload: effect,
       commandId: options.commandId
     });
+    if (repairFromFirstNight && existing) {
+      const originalFrom = requireString(existing, "originalValidFrom");
+      const originalUntil = requireString(existing, "originalValidUntil");
+      const term = { valid_from: validFrom, valid_until: validUntil, version: sql<number>`version + 1` };
+      const card = await trx.updateTable("membership_orders").set({ ...term, updated_at: new Date() })
+        .where("id", "=", membershipOrderId).where("status", "=", "ACTIVE")
+        .where("contract_id", "=", contractId).where("entitlement_lot_id", "=", lotId)
+        .where("valid_from", "=", originalFrom).where("valid_until", "=", originalUntil)
+        .returning("id").executeTakeFirst();
+      const contract = await trx.updateTable("member_contracts").set(term)
+        .where("id", "=", contractId).where("membership_order_id", "=", membershipOrderId).where("status", "=", "ACTIVE")
+        .where("valid_from", "=", originalFrom).where("valid_until", "=", originalUntil)
+        .returning("id").executeTakeFirst();
+      const lot = await trx.updateTable("entitlement_lots").set({ expires_on: validUntil, version: sql`version + 1` })
+        .where("id", "=", lotId).where("contract_id", "=", contractId).where("status", "=", "ACTIVE")
+        .where("expires_on", "=", originalUntil).returning("id").executeTakeFirst();
+      if (!card || !contract || !lot) {
+        throw new DomainError("AGGREGATE_VERSION_CONFLICT", "原会员订单或权益已变化，请重新核对后补办", 409);
+      }
+    }
     const revisionId = await insertRevision(trx, {
       orderId,
       revisionNo: context.revision.revisionNo + 1,
@@ -1741,7 +1766,7 @@ export async function applyCommand(trx: Transaction<Database>, options: {
       }).execute();
       conversionLedgerFactIds.push(factId);
     }
-    await incrementContractAndLotVersions(trx, contractId, [lotId]);
+    if (!repairFromFirstNight) await incrementContractAndLotVersions(trx, contractId, [lotId]);
     return {
       persistedResult: {
         orderId,

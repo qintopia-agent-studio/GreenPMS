@@ -44,8 +44,13 @@ export async function paymentAllocationReady(db: Kysely<Database>): Promise<bool
     .where("name","=","089_standalone_allocation_release.sql").executeTakeFirst();
   const repaired = await db.selectFrom("schema_migrations").select("name")
     .where("name", "=", "094_existing_membership_stay_repair.sql").executeTakeFirst();
-  // 094 on isolated PostgreSQL 17 and 18, respectively.
-  const expected = repaired ? [
+  const upgraded = await db.selectFrom("schema_migrations").select("name")
+    .where("name", "=", "095_membership_upgrade_repair.sql").executeTakeFirst();
+  // 095 and 094 on isolated PostgreSQL 17 and 18, respectively.
+  const expected = upgraded ? [
+    "4c67c672719340f134ef38498c3c4a56ec483cb821ee2476dbc5cbcba50a9e73",
+    "e7d4279a546f48e5f7376bbc2910d4c2a51df7e483d000218a557673bbbfa244"
+  ] : repaired ? [
     "d245b76affb1fe0dff443624277b1109fe1ec21e1a386e7963e61f24bab52091",
     "3e14b4fdc62221925e34759fa50acf6301fec8056b286e66701eba6d35e8a114"
   ] : installed ? postingFingerprints : earlierFingerprints;

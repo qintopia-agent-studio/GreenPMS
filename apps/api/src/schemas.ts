@@ -586,6 +586,7 @@ export const CommandEnvelopeSchema = Type.Union([
     membershipProductId: Id,
     collectionFactIds: Type.Array(Id),
     existingMembershipOrderId: Type.Optional(Id),
+    repairFromFirstNight: Type.Optional(Type.Literal(true)),
     agreedPriceMinor: MembershipAgreedPriceAmount,
     priceAdjustmentReason: Type.Optional(Note),
     remainingPaymentTransactionReference: Type.Optional(ShortText),
@@ -1465,7 +1466,8 @@ export const CommandEffectSchema = Type.Union([
   strictObject({
     operation: Type.Literal("CONVERT_STAY_COLLECTIONS_TO_MEMBERSHIP"),
     existingMembership: Type.Optional(strictObject({
-      membershipOrderId: Id, contractId: Id, entitlementLotId: Id, netBeforeMinor: Type.Integer({ minimum: 1 })
+      membershipOrderId: Id, contractId: Id, entitlementLotId: Id, netBeforeMinor: Type.Integer({ minimum: 1 }),
+      originalValidFrom: Type.Optional(LocalDate), originalValidUntil: Type.Optional(LocalDate)
     })),
     crossRoomUpgrade: Type.Optional(strictObject({
       kind: Type.Union([Type.Literal("TEMPORARY_OTHER_ROOM_UPGRADE"), Type.Literal("TEMPORARY_ROOM_SEQUENCE_UPGRADE")]),
@@ -2910,6 +2912,7 @@ export const MembershipProductRowSchema = strictObject({
 export const MetaResponseSchema = strictObject({
   reversedAllocationReviewProperties: Type.Optional(Type.Array(Id)),
   memberNotificationAdminProperties: Type.Optional(Type.Array(Type.String())),
+  membershipRepairAdminProperties: Type.Optional(Type.Array(Id)),
   wechatMemberPropertyId: Type.Optional(Type.String()),
   properties: Type.Array(PropertyRowSchema),
   inventoryUnits: Type.Array(InventoryUnitRowSchema),

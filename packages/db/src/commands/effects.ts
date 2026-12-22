@@ -1918,6 +1918,10 @@ async function buildRawCommandEffect(db: DbExecutor, commandType: CommandType, r
 
   if (commandType === "CONVERT_STAY_COLLECTIONS_TO_MEMBERSHIP") {
     const existingId = input.existingMembershipOrderId === undefined ? null : requireString(input, "existingMembershipOrderId");
+    const repairFromFirstNight = input.repairFromFirstNight === true;
+    if (input.repairFromFirstNight !== undefined && (!repairFromFirstNight || !existingId)) {
+      throw new DomainError("VALIDATION_ERROR", "补办升级须指定原会员订单并确认从住宿首晚起算");
+    }
     const restricted = (await sql<{blocked: boolean}>`SELECT EXISTS(
       SELECT 1 FROM collection_facts f LEFT JOIN external_payment_allocations a ON a.collection_fact_id=f.fact_id
       LEFT JOIN external_payment_bills b ON b.id=COALESCE(f.external_payment_bill_id,a.bill_id)
@@ -1978,7 +1982,7 @@ async function buildRawCommandEffect(db: DbExecutor, commandType: CommandType, r
         .where("member_id", "=", memberId)
         .orderBy("property_id")
         .execute(),
-      requireMembershipProduct(db, propertyId, membershipProductId)
+      requireMembershipProduct(db, propertyId, membershipProductId, repairFromFirstNight)
     ]);
     if (!member) throw new DomainError("NOT_FOUND", "当前门店未找到该会员", 404);
     if (memberPropertyLinks.length !== 1 || memberPropertyLinks[0]?.property_id !== propertyId) {
@@ -2160,13 +2164,21 @@ async function buildRawCommandEffect(db: DbExecutor, commandType: CommandType, r
       }
       const card = await db.selectFrom("membership_orders").selectAll()
         .where("id", "=", existingId).where("property_id", "=", propertyId).where("member_id", "=", memberId).executeTakeFirst();
+      const eligibility = repairFromFirstNight
+        ? sql<boolean>`qintopia_upgrade_repair_eligible(${orderId},${existingId},NULL::text)`
+        : sql<boolean>`qintopia_stay_repair_eligible(${orderId},${existingId},NULL)`;
       if (!card?.contract_id || !card.entitlement_lot_id || !card.valid_from || !card.valid_until
         || card.valid_until < businessDate || card.valid_from > businessDate || card.product_id !== product.id
         || card.product_version !== product.version || card.agreed_price_minor !== agreedPriceMinor
-        || card.entitlement_units !== product.entitlement_units || serviceDates.length !== 1
+        || card.entitlement_units !== product.entitlement_units
+        || (repairFromFirstNight ? context.order.status !== "CHECKED_OUT" || runs.length !== 1
+          || card.validity_period !== product.validity_period || card.valid_from < serviceDates[0]!
+          || orderedCollections.length !== 1 || allOrderFunds.length !== 1 : serviceDates.length !== 1)
         || oldAmountSummary.currentContractAmount.minorUnits !== transferTotalMinor
-        || !(await sql<{ ok: boolean }>`SELECT qintopia_stay_repair_eligible(${orderId},${existingId},NULL) ok`.execute(db)).rows[0]?.ok) {
-        throw new DomainError("ENTITLEMENT_CONFLICT", "补转需同一会员未使用的生效订单，已匹配退款，且一晚已退房的整笔住宿款恰好补足差额", 409);
+        || !(await sql<{ ok: boolean }>`SELECT ${eligibility} ok`.execute(db)).rows[0]?.ok) {
+        throw new DomainError("ENTITLEMENT_CONFLICT", repairFromFirstNight
+          ? "请核对原卡未调价、未使用，住宿已退房且与会员本人及房型一致，双方收款无退款，整笔住宿款恰好补足差额"
+          : "补转需同一会员未使用的生效订单，已匹配退款，且一晚已退房的整笔住宿款恰好补足差额", 409);
       }
       const state = await membershipPaymentState(db, existingId);
       if (state.total + transferTotalMinor !== agreedPriceMinor) throw new DomainError("AGGREGATE_VERSION_CONFLICT", "会员净收已变化", 409);
@@ -2196,12 +2208,13 @@ async function buildRawCommandEffect(db: DbExecutor, commandType: CommandType, r
       transactionReference: requireTransactionReference(remainingPaymentTransactionReference),
       note: remainingPaymentNote
     } : null;
-    const validFrom = existingMembership?.validFrom ?? serviceDates[0]!;
-    const validUntil = existingMembership?.validUntil ?? addMembershipValidity(validFrom, product.validity_period);
-    if (!existingMembership && validUntil < businessDate) {
+    const preservedTerm = repairFromFirstNight ? undefined : existingMembership;
+    const validFrom = preservedTerm?.validFrom ?? serviceDates[0]!;
+    const validUntil = preservedTerm?.validUntil ?? addMembershipValidity(validFrom, product.validity_period);
+    if (!preservedTerm && validUntil < businessDate) {
       throw new DomainError("ENTITLEMENT_CONFLICT", "从住宿首晚起算的会员有效期已过，请核对住宿日期并选择期限足够的产品", 409);
     }
-    if (!existingMembership && serviceDates.some(date => date < validFrom || date > validUntil)) {
+    if (!preservedTerm && serviceDates.some(date => date < validFrom || date > validUntil)) {
       throw new DomainError("ENTITLEMENT_CONFLICT", "会员有效期不能覆盖全部住宿夜，请核对住宿日期并选择期限足够的产品", 409);
     }
     const entitlementUnits = product.entitlement_units;
@@ -2210,7 +2223,8 @@ async function buildRawCommandEffect(db: DbExecutor, commandType: CommandType, r
       operation: "CONVERT_STAY_COLLECTIONS_TO_MEMBERSHIP",
       ...(existingMembership ? { existingMembership: {
         membershipOrderId: existingMembership.membershipOrderId, contractId: existingMembership.contractId,
-        entitlementLotId: existingMembership.entitlementLotId, netBeforeMinor: existingMembership.netBeforeMinor
+        entitlementLotId: existingMembership.entitlementLotId, netBeforeMinor: existingMembership.netBeforeMinor,
+        ...(repairFromFirstNight ? { originalValidFrom: existingMembership.validFrom, originalValidUntil: existingMembership.validUntil } : {})
       } } : {}),
       ...(crossRoomUpgrade ? { crossRoomUpgrade } : {}),
       orderId,
