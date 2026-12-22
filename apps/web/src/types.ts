@@ -434,6 +434,7 @@ export interface MemberSummaryDto {
 export interface MetaDto {
   reversedAllocationReviewProperties?: string[];
   memberNotificationAdminProperties?: string[];
+  membershipRepairAdminProperties?: string[];
   wechatMemberPropertyId?: string;
   properties: PropertyDto[];
   inventoryUnits: InventoryUnitDto[];

@@ -2,13 +2,88 @@ import { describe, expect, it } from "vitest";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { MemoryRouter } from "react-router-dom";
-import type { MemberSummaryDto, MembershipOrderSummaryDto, OrderRowDto } from "../types";
+import type { MemberSummaryDto, MemberViewDto, MembershipOrderSummaryDto, OrderRowDto, OrderViewDto, PrincipalDto } from "../types";
+import { isUnusedMembershipWithGap, mayRepairMembership, MembershipRepairDialog, membershipRepairRequest } from "./MembersPage";
 import { availableMemberCorrectionCommandTypes, continueStayUpgradeAfterMemberCreated, currentOrFirstCandidateId, effectiveMemberId, eligibleMembershipReconversionStays, formalEntitlementLotIds, isEntitlementLotActive, ledgerEntryDisplayQuantity, ledgerEntryLabel, ledgerOrderHref, reconversionCandidatesFromRows, memberCorrectionCommandTypes, memberDeepLinkSelection, memberLedgerDisplayItems, MemberCorrectionDialog, MemberCorrectionHistoryPanel, MemberProfile, MembershipOrdersPanel, normalizeMemberQuery, parseEntitlementBalance, parseMemberDeepLink, parseStayUpgradeMemberCreationIntent, shouldClearMemberSearchAfterCommit, stayUpgradeMemberCreationAutoOpenBlockedNotice, stayUpgradeMemberCreationShouldOpen, stayUpgradeMemberCreationState, stayUpgradeOrderHref, targetEntitlementContractId, targetMembershipOrderDeepLinkId, yuanInputToMinor } from "./MembersPage";
 
 const members = [
   { member: { id: "member_first" } },
   { member: { id: "member_second" } }
 ] as MemberSummaryDto[];
+
+describe("补办会员升级", () => {
+  const summary = {
+    order: { id: "card", property_id: "store", member_id: "person", product_id: "quad", product_name: "公卫四人间会员",
+      entitlement_lot_id: "lot", contract_id: "contract", entitlement_units: 30, allowed_room_type_code: "quad",
+      status: "ACTIVE", listed_price_minor: 93600, agreed_price_minor: 93600, price_adjustment_minor: 0, currency: "CNY" },
+    paymentFacts: [{ fact_id: "direct", fact_type: "COLLECTION", source_type: "DIRECT_WECOM", amount_minor: 82000, currency: "CNY", business_date: "2026-12-18" }],
+    paymentTotalMinor: 82000, paymentDifferenceMinor: -11600
+  } as MembershipOrderSummaryDto;
+  const view = {
+    member: { id: "person", full_name: "模拟会员", phone: "13800000000", identity_card_number: null },
+    contracts: [{ id: "contract", status: "ACTIVE", valid_from: "2026-12-18", valid_until: "2027-12-18" }],
+    lots: [{ id: "lot", contract_id: "contract", status: "ACTIVE", expires_on: "2027-12-18" }],
+    lotBalances: [{ lotId: "lot", availableUnits: 30 }], ledger: [], balanceAsOfDate: "2026-12-22", membershipOrders: [summary]
+  } as unknown as MemberViewDto;
+  const primary = { role: "PRIMARY", fullName: "模拟会员", phone: "13800000000", documentNumber: null, nickname: null };
+  const order = { id: "stay", property_id: "store", version: 8, status: "CHECKED_OUT", stay_status: "COMPLETED", booking_channel_code: "WECOM",
+    member_id: null, member_contract_id: null, current_contract_amount_minor: 11600, currency: "CNY", current_unit_room_type_code: "quad",
+    current_unit_code: "101-A", current_primary_guest: primary, arrival_date: "2026-12-17", departure_date: "2026-12-19" } as unknown as OrderRowDto;
+  const candidate = reconversionCandidatesFromRows([order])[0]!;
+  const detail = { order, occupants: [primary], stay: { status: "COMPLETED" }, effectiveArrangement: { intervals: [{}] },
+    amounts: { netRecordedCollection: { minorUnits: 11600 } }, collectionFacts: [{ fact_id: "payment", order_id: "stay", fact_type: "COLLECTION",
+      method: "WECOM", amount_minor: 11600, net_effect_minor: 11600, transaction_reference: "WX-116", currency: "CNY" }] } as unknown as OrderViewDto;
+
+  it("仅本店网页登录管理员同时持有三项权限时显示入口", () => {
+    const actions = ["RECORD_MEMBERSHIP_PAYMENT", "RECORD_REFUND", "CONVERT_STAY_COLLECTIONS_TO_MEMBERSHIP"] as const;
+    const principal: PrincipalDto = { subjectId: "admin", displayName: "模拟管理员", credentialType: "SESSION", propertyAccess: { store: "WRITE" },
+      propertyCommandGrants: { store: [...actions] }, allowedActions: { store: [...actions] } };
+    expect(mayRepairMembership(principal, "store", ["store"])).toBe(true);
+    expect(mayRepairMembership(principal, "store", ["other"])).toBe(false);
+    expect(mayRepairMembership({ ...principal, credentialType: "TOKEN" }, "store", ["store"])).toBe(false);
+    for (const skip of actions) expect(mayRepairMembership({ ...principal, allowedActions: { store: actions.filter(item => item !== skip) } }, "store", ["store"])).toBe(false);
+    const render = (permitted: boolean) => renderToStaticMarkup(createElement(MemoryRouter, null, createElement(MembershipOrdersPanel, {
+      view, disabled: false, canCreate: false, canRecordPayment: true, canCorrectPayment: false, canActivate: false,
+      onCreate() {}, onPayment() {}, onCorrect() {}, onActivate() {}, ...(permitted ? { onRepair() {} } : {})
+    })));
+    expect(render(true)).toContain("补办会员升级");
+    expect(render(false)).not.toContain("补办会员升级");
+  });
+
+  it("已使用后恢复余额、调价、结清或匹配退款均不开放", () => {
+    expect(isUnusedMembershipWithGap(view, summary)).toBe(true);
+    expect(isUnusedMembershipWithGap({ ...view, ledger: [{ lot_id: "lot" } as never] }, summary)).toBe(false);
+    expect(isUnusedMembershipWithGap(view, { ...summary, order: { ...summary.order, price_adjustment_minor: 100 } })).toBe(false);
+    expect(isUnusedMembershipWithGap(view, { ...summary, paymentTotalMinor: 93600, paymentDifferenceMinor: 0 })).toBe(false);
+    expect(isUnusedMembershipWithGap(view, { ...summary, paymentFacts: [{ ...summary.paymentFacts[0]!, fact_type: "REFUND" }] })).toBe(false);
+  });
+
+  it("首屏不自动选单，保留分页和重选能力，仅列房型、门店和金额相符的原单", () => {
+    const render = (draftOrderId: string) => renderToStaticMarkup(createElement(MembershipRepairDialog, {
+      view, summary, stays: [candidate, ...[{ property_id: "other" }, { current_unit_room_type_code: "other" }, { current_contract_amount_minor: 8700 }]
+        .map((change, index) => ({ ...candidate, order: { ...order, ...change, id: `other-${index}` } }))],
+      loading: false, loadError: undefined, hasMore: true, loadMore() {}, disabled: false, draftOrderId, onClose() {}, onSubmit() {}
+    }));
+    const html = render("");
+    expect(html).toContain("101-A");
+    expect(html).toContain("载入更多历史住宿");
+    expect(html).not.toContain("other-");
+    expect(html).toMatch(/<button type="submit"[^>]+disabled/);
+    expect(render("stay")).not.toMatch(/<button type="submit"[^>]+disabled/);
+  });
+
+  it("只预览原卡和同一笔住宿款，拒绝过期选项、身份变化、重复转入和拆款", () => {
+    expect(membershipRepairRequest(view, summary, candidate, detail).input).toEqual({
+      propertyId: "store", orderId: "stay", memberId: "person", existingMembershipOrderId: "card", repairFromFirstNight: true,
+      membershipProductId: "quad", agreedPriceMinor: 93600, collectionFactIds: ["payment"]
+    });
+    for (const change of [{ order: { ...order, version: 9 } }, { occupants: [{ ...detail.occupants[0]!, phone: "13900000000" }] },
+      { collectionFacts: [...detail.collectionFacts, ...detail.collectionFacts] }, { collectionFacts: [{ ...detail.collectionFacts[0]!, amount_minor: 11500 }] },
+      { membershipConversion: {} as never }]) {
+      expect(() => membershipRepairRequest(view, summary, candidate, { ...detail, ...change })).toThrow();
+    }
+  });
+});
 
 describe("member directory state", () => {
   it("derives the correction entry strictly from administrator command grants", () => {
@@ -84,6 +159,7 @@ describe("member directory state", () => {
       current_primary_guest: { fullName: "会员甲", nickname: null, phone: "13800000000", documentNumber: null }
     } as unknown as OrderRowDto;
     expect(reconversionCandidatesFromRows([candidate])).toHaveLength(1);
+    expect(reconversionCandidatesFromRows([{ ...candidate, current_primary_guest: { ...candidate.current_primary_guest, fullName: null, nickname: "甲" } }])[0]?.primaryOccupant.nickname).toBe("甲");
     expect(() => reconversionCandidatesFromRows([candidate, { ...candidate, current_primary_guest: {} }])).toThrow("候选资料不完整");
   });
 

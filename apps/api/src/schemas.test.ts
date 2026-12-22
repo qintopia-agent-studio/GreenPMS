@@ -805,6 +805,13 @@ describe("stay-to-membership conversion command schema", () => {
     }
   };
 
+  it("preserves the explicit first-night repair flag for a selected existing membership", () => {
+    const { remainingPaymentTransactionReference, ...base } = envelope.input;
+    const input = { ...base, collectionFactIds: ["fact_original"], existingMembershipOrderId: "membership_original", repairFromFirstNight: true };
+    expect(Value.Check(CommandEnvelopeSchema, { ...envelope, input })).toBe(true);
+    expect(Value.Check(CommandEnvelopeSchema, { ...envelope, input: { ...input, repairFromFirstNight: false } })).toBe(false);
+  });
+
   it("requires a positive whole-yuan membership price", () => {
     expect(Value.Check(CommandEnvelopeSchema, envelope)).toBe(true);
     expect(Value.Check(CommandEnvelopeSchema, {

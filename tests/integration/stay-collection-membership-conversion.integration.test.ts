@@ -1,6 +1,6 @@
 import { loadDashboardMembership } from "../../packages/db/src/dashboard-membership.ts";
 import { buildServer } from "../../apps/api/src/server.ts";
-import { conversionReceiptHasEvidence, u1PreviewHasBusinessEvidence } from "../../apps/web/src/ui.tsx";
+import { conversionPreviewHasEvidence, conversionReceiptHasEvidence, u1PreviewHasBusinessEvidence } from "../../apps/web/src/ui.tsx";
 import { classifyDashboardMoney } from "../../packages/domain/src/dashboard-metrics.ts";
 import { loadDashboardMoney } from "../../packages/db/src/dashboard-money.ts";
 import { runtimeDatabaseUrlForTesting } from "../helpers/runtime-database.ts";
@@ -3455,6 +3455,151 @@ describe("cross-room upgrade database evidence", () => {
     expect(results.find(r => !r.businessCommitted)?.error?.code).toBe("PREVIEW_STALE");
     expect(await db.selectFrom("membership_orders").select("id").where("member_id", "=", memberId).execute()).toHaveLength(1);
     expect(await conversionEntitlementBalance(results.find(r => r.businessCommitted)!.result!.entitlementLotId as string)).toBe(23);
+  });
+});
+
+async function withFirstNightRepair(check: (fixture: {
+  env: CommandEnvelope;
+  snapshot: () => ReturnType<typeof conversionRollbackSnapshot>;
+  prepare: () => ReturnType<typeof createCommandPreview>;
+  save: (p: Awaited<ReturnType<typeof createCommandPreview>>, key: ReturnType<typeof metadata>) => Promise<ReceiptDto>;
+}) => Promise<void>, options: { correctedPhone?: string; activationDay?: string; directAmount?: number } = {}) {
+  const propertyId = demo.propertyId;
+  const prefix = "two-night-repair";
+  const directAmount = options.directAmount ?? 82_000;
+  const documentNumber = "SIM-REPAIR-2";
+  const membershipProductId = "membership_product_shared_bath_quad_v1";
+  const { orderId } = await createCheckedOutStay({ prefix, documentNumber, unitId: demo.bedAId,
+    guestPhone: fixturePhone("prior-phone"), arrivalDate: "2026-12-17", departureDate: "2026-12-19",
+    skipCheckOut: true, skipCollection: true });
+  const memberId = await createMember(documentNumber, prefix);
+  const admin: AuthPrincipal = { subjectId: demo.administratorSubjectId, credentialId: "session_first_night",
+    credentialType: "SESSION", displayName: "模拟管理员", ...authScope({ credentialType: "SESSION", profile: "administrator" }) };
+  await db.insertInto("web_sessions").values({ id: admin.credentialId, subject_id: admin.subjectId,
+    secret_hash: "c".repeat(64), expires_at: new Date(Date.now() + 3600000), revoked_at: null }).execute();
+  await sql`INSERT INTO external_payment_sources(id,corp_id,enabled,import_since,matching_since,synced_until,baseline_complete)
+    VALUES ('src','corp',true,'2026-01-01','2026-01-01',now(),true)`.execute(db);
+  await sql`INSERT INTO external_payment_accounts VALUES ('src','merchant',${propertyId})`.execute(db);
+  await sql`INSERT INTO external_payment_bills(id,source_id,merchant_id,property_id,kind,reference,original_trade_no,transaction_id,amount_minor,occurred_at,state,external_user_id)
+    VALUES ('stay','src','merchant',${propertyId},'COLLECTION','WX-116','stay-trade','WX-116',11600,'2026-12-17T04:00Z','SUCCESS','sim-user'),
+           ('card','src','merchant',${propertyId},'COLLECTION','WX-820','card-trade','WX-820',${directAmount},'2026-12-18T04:00Z','SUCCESS','sim-user')`.execute(db);
+  const runtime = createDatabase(runtimeDatabaseUrlForTesting(databaseUrl));
+  vi.stubEnv("PMS_PAYMENT_ALLOCATION_ENABLED", "true");
+  const prepare = (env: CommandEnvelope) => createCommandPreview(runtime, admin, env, metadata("repair-preview"));
+  const save = (env: CommandEnvelope, p: Awaited<ReturnType<typeof prepare>>, key = metadata("repair-save")) =>
+    confirmCommandPreview(runtime, admin, p.preview.previewId, { propertyId, commandType: env.commandType, confirmation: true,
+      expectedEffectHash: p.preview.effectHash, reason: { code: "STAY_REPAIR", note: "核对原住宿及会员收款" } }, key);
+  const run = async (env: CommandEnvelope) => {
+    const receipt = await save(env, await prepare(env));
+    expect(receipt.businessCommitted, JSON.stringify(receipt.error)).toBe(true);
+    return receipt;
+  };
+  try {
+    const collection = await run({ commandType: "RECORD_COLLECTION", input: { propertyId, orderId, externalPaymentBillId: "stay",
+      transactionReference: "WX-116", method: "WECOM", amountMinor: 11_600, note: "两晚住宿" } });
+    const membershipOrderId = await withPropertyClockForTesting(new Date("2026-12-18T06:00Z"), async () => {
+      const draft = await run({ commandType: "CREATE_MEMBERSHIP_ORDER", input: { propertyId, memberId, membershipProductId, agreedPriceMinor: 93_600 } });
+      const id = String(draft.result!.membershipOrderId);
+      const [guest] = (await writableOrderView(orderId)).occupants;
+      const expectedPriorSnapshot = { fullName: guest!.fullName, nickname: guest!.nickname, phone: guest!.phone, documentNumber: guest!.documentNumber };
+      await run({ commandType: "CORRECT_ORDER_OCCUPANT", input: { propertyId, orderId, occupantId: guest!.id, expectedPriorSnapshot,
+        correctedSnapshot: { ...expectedPriorSnapshot, phone: options.correctedPhone ?? fixturePhone(prefix) } } });
+      await run({ commandType: "RECORD_MEMBERSHIP_PAYMENT", input: { propertyId, membershipOrderId: id, transactionReference: "WX-820", amountMinor: directAmount } });
+      await withPropertyClockForTesting(new Date(`${options.activationDay ?? "2026-12-18"}T06:00Z`), () =>
+        run({ commandType: "ACTIVATE_MEMBERSHIP_ORDER", input: { propertyId, membershipOrderId: id } }));
+      return id;
+    });
+    await withPropertyClockForTesting(new Date("2026-12-19T05:00Z"), () => run({ commandType: "CHECK_OUT", input: { propertyId, orderId } }));
+    const env = conversionEnvelope({ orderId, memberId, membershipProductId, collectionFactId: collection.factRefs[0]!, agreedPriceMinor: 93_600 });
+    Object.assign(env.input, { existingMembershipOrderId: membershipOrderId, repairFromFirstNight: true });
+    await withPropertyClockForTesting(new Date("2026-12-22T03:00Z"), () => check({ env,
+      snapshot: () => conversionRollbackSnapshot(orderId, memberId), prepare: () => prepare(env), save: (p, key) => save(env, p, key) }));
+  } finally {
+    vi.unstubAllEnvs();
+    await runtime.destroy();
+  }
+}
+
+it("repairs two nights from the first night on the original card once, even with concurrent confirmation and replay", async () => {
+  await withFirstNightRepair(async ({ env, snapshot, prepare, save }) => {
+    const before = await snapshot();
+    const [card] = before.membershipOrders;
+    await expect(preview(env, "repair-token")).rejects.toThrow(/管理员/);
+    const attempts = await Promise.all([prepare(), prepare()]);
+    const { effect, effectHash } = attempts[0].preview;
+    expect(effect).toMatchObject({ existingMembership: { membershipOrderId: card.id, netBeforeMinor: 82_000,
+      originalValidFrom: "2026-12-18", originalValidUntil: "2027-12-18" }, transfer: { total: { minorUnits: 11_600 } },
+      remainingPayment: null, entitlement: { validFrom: "2026-12-17", validUntil: "2027-12-17", consumedUnits: 2,
+        serviceDates: ["2026-12-17", "2026-12-18"], remainingUnits: 28 } });
+    expect(conversionPreviewHasEvidence(effect, env.input)).toBe(true);
+    expect(await snapshot()).toEqual(before);
+    const keys = attempts.map(() => metadata("race"));
+    const receipts = await Promise.all(attempts.map((p, i) => save(p, keys[i]!)));
+    expect(receipts.filter(r => r.businessCommitted), JSON.stringify(receipts.map(r => r.error))).toHaveLength(1);
+    const winner = receipts.findIndex(r => r.businessCommitted);
+    const receipt = receipts[winner]!;
+    expect(conversionReceiptHasEvidence(receipt, env.input, effect, effectHash)).toBe(true);
+    expect((await save(attempts[winner]!, keys[winner]!)).receiptId).toBe(receipt.receiptId);
+    await expect(prepare()).rejects.toThrow();
+    const after = await snapshot();
+    expect(after.membershipOrders[0].version).toBe(card.version + 1);
+    expect(after.contracts[0].version).toBe(before.contracts[0].version + 1);
+    expect(after.lots[0].version).toBe(before.lots[0].version + 1);
+    expect(after.membershipOrders).toEqual([expect.objectContaining({ id: card.id, activated_at: card.activated_at, created_at: card.created_at,
+      status: "ACTIVE", agreed_price_minor: 93_600, valid_from: "2026-12-17", valid_until: "2027-12-17" })]);
+    expect(after.contracts).toEqual([expect.objectContaining({ id: card.contract_id, valid_from: "2026-12-17", valid_until: "2027-12-17" })]);
+    expect(after.lots).toEqual([expect.objectContaining({ id: card.entitlement_lot_id, expires_on: "2027-12-17" })]);
+    expect(after.transfers).toHaveLength(1);
+    expect(after.membershipPayments).toHaveLength(2);
+    expect(after.membershipPayments).toEqual(expect.arrayContaining([before.membershipPayments[0], expect.objectContaining({
+      net_effect_minor: 11_600, source_collection_fact_id: before.collections[0].fact_id })]));
+    expect(before.membershipPayments[0]).toMatchObject({ net_effect_minor: 82_000, business_date: "2026-12-18" });
+    expect(await conversionEntitlementBalance(card.entitlement_lot_id)).toBe(28);
+    expect((await writableOrderView(before.order.id)).amounts.currentContractAmount.minorUnits).toBe(0);
+    expect(await db.selectFrom("entitlement_ledger").select(["service_date", "quantity_delta"]).where("lot_id", "=", card.entitlement_lot_id)
+      .orderBy("service_date").execute()).toEqual([{ service_date: "2026-12-17", quantity_delta: -1 }, { service_date: "2026-12-18", quantity_delta: -1 }]);
+  });
+});
+
+it.each([
+  { label: "corrected phone mismatch", options: { correctedPhone: fixturePhone("another-guest") } },
+  { label: "card predating the stay", options: { activationDay: "2026-12-16" } },
+  { label: "one cent missing", options: { directAmount: 81_999 } }
+])("rejects first night repair with $label before changing the existing card", async ({ options }) => {
+  await withFirstNightRepair(async ({ snapshot, prepare }) => {
+    const before = await snapshot();
+    await expect(prepare()).rejects.toThrow(/手机号|原卡|收款/);
+    expect(await snapshot()).toEqual(before);
+  }, options);
+});
+
+it("rechecks the matched card receipt for refunds between first night preview and confirmation", async () => {
+  await withFirstNightRepair(async ({ snapshot, prepare, save }) => {
+    const before = await snapshot();
+    const prepared = await prepare();
+    await sql`INSERT INTO external_payment_bills(id,source_id,merchant_id,property_id,kind,reference,original_trade_no,transaction_id,amount_minor,occurred_at,state)
+      VALUES ('returned','src','merchant',${demo.propertyId},'REFUND','WX-RETURNED','card-trade','WX-820',100,'2026-12-22T02:00Z','SUCCESS')`.execute(db);
+    expect(await save(prepared, metadata("stale-repair"))).toMatchObject({ businessCommitted: false, executionStatus: "NOT_EXECUTED" });
+    await expect(prepare()).rejects.toThrow(/原卡|退款/);
+    expect(await snapshot()).toEqual(before);
+  });
+});
+
+it("rolls back the first night change, transfer and both nights if commit fails", async () => {
+  await withFirstNightRepair(async ({ snapshot, prepare, save }) => {
+    const before = await snapshot();
+    const prepared = await prepare();
+    await sql`CREATE FUNCTION fail_repair() RETURNS trigger LANGUAGE plpgsql AS $$
+      BEGIN RAISE EXCEPTION 'repair commit failure'; END $$`.execute(db);
+    await sql`CREATE CONSTRAINT TRIGGER fail_repair_at_commit AFTER INSERT ON command_receipts
+      DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION fail_repair()`.execute(db);
+    try {
+      await expect(save(prepared, metadata("failed-repair"))).rejects.toThrow("repair commit failure");
+    } finally {
+      await sql`DROP TRIGGER fail_repair_at_commit ON command_receipts`.execute(db);
+      await sql`DROP FUNCTION fail_repair()`.execute(db);
+    }
+    expect(await snapshot()).toEqual(before);
   });
 });
 

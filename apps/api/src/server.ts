@@ -8,6 +8,7 @@ import { registerWorkbench } from "./workbench.ts";
 import { registerPaymentReconciliation } from './payment-reconciliation.ts';
 import { registerPaymentAllocationEvents } from "./payment-allocation-events.ts";
 import { registerPaymentAllocation } from "./payment-allocation.ts";
+import { paymentAllocationEnabled } from "../../../packages/db/src/payment-allocation.ts";
 import { publicCommandErrorPayload } from "./public-error.ts";
 import { createReceiptSerializerCompiler } from "./receipt-serializer.ts";
 import { registerAssistant } from "./assistant.ts";
@@ -711,7 +712,12 @@ export async function buildServer(db: Kysely<Database>, options: { reconciliatio
       ? await db.selectFrom("staff_profile_assignments").select("property_id").where("subject_id","=",principal.subjectId)
         .where("property_id","in",propertyIds).where("profile","=","ADMIN").execute() : [];
     const reviewProperties = noticeAdmins.filter(row => principal.propertyAccess.get(row.property_id) === "WRITE").map(row => row.property_id);
+    const repairProperties = !paymentAllocationEnabled() ? [] : reviewProperties.filter(id => {
+      const grants = principal.propertyCommandGrants.get(id);
+      return grants?.has("CONVERT_STAY_COLLECTIONS_TO_MEMBERSHIP") && grants.has("RECORD_MEMBERSHIP_PAYMENT") && grants.has("RECORD_REFUND");
+    });
     return { ...(reviewProperties.length ? { reversedAllocationReviewProperties: reviewProperties } : {}),
+      ...(repairProperties.length ? { membershipRepairAdminProperties: repairProperties } : {}),
       ...(noticeAdmins.length ? { memberNotificationAdminProperties: noticeAdmins.map(row => row.property_id) } : {}),
       ...(wechatConfig && propertyIds.includes(wechatConfig.propertyId) ? { wechatMemberPropertyId: wechatConfig.propertyId } : {}),
       properties, inventoryUnits: await projectCatalogUnitNames(db, units), pricingPolicyVersions: policies, members: [], memberContracts: [], membershipProducts };

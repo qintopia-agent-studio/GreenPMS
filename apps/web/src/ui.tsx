@@ -1679,6 +1679,18 @@ export function conversionPreviewHasEvidence(
   effect: Record<string, unknown>,
   input: Record<string, unknown>
 ): boolean {
+  const repair = input.repairFromFirstNight === true;
+  const existing = isRecord(effect.existingMembership) ? effect.existingMembership : undefined;
+  if (repair) {
+    if (!existing || !hasExactKeys(existing, ["membershipOrderId", "contractId", "entitlementLotId", "netBeforeMinor", "originalValidFrom", "originalValidUntil"])
+      || !nonblankString(input.existingMembershipOrderId) || existing.membershipOrderId !== input.existingMembershipOrderId
+      || !nonblankString(existing.contractId) || !nonblankString(existing.entitlementLotId)
+      || !nonblankString(input.memberId) || !nonblankString(input.membershipProductId) || !nonblankString(input.propertyId)
+      || !Number.isSafeInteger(existing.netBeforeMinor) || Number(existing.netBeforeMinor) <= 0
+      || localDateEpoch(existing.originalValidFrom) === undefined || localDateEpoch(existing.originalValidUntil) === undefined
+      || input.remainingPaymentTransactionReference !== undefined || input.remainingPaymentNote !== undefined
+      || input.priceAdjustmentReason !== undefined || input.temporaryOtherRoomReason !== undefined) return false;
+  } else if (input.existingMembershipOrderId !== undefined || input.repairFromFirstNight !== undefined) return false;
   const expectedCollectionIds = exactNonblankStringList(input.collectionFactIds);
   const primaryOccupant = isRecord(effect.primaryOccupant) ? effect.primaryOccupant : undefined;
   const member = isRecord(effect.member) ? effect.member : undefined;
@@ -1725,7 +1737,7 @@ export function conversionPreviewHasEvidence(
     return false;
   }
   if (effect.operation !== "CONVERT_STAY_COLLECTIONS_TO_MEMBERSHIP"
-    || !hasExactKeys(effect, ["operation", "orderId", "stayId", "primaryOccupant", "member", "product", "transfer", "membershipPricing", "remainingPayment", "entitlement", "before", "pricingDecision", "pricing", ...(crossRoom ? ["crossRoomUpgrade"] : [])])
+    || !hasExactKeys(effect, ["operation", "orderId", "stayId", "primaryOccupant", "member", "product", "transfer", "membershipPricing", "remainingPayment", "entitlement", "before", "pricingDecision", "pricing", ...(crossRoom ? ["crossRoomUpgrade"] : []), ...(repair ? ["existingMembership"] : [])])
     || !nonblankString(effect.orderId) || effect.orderId !== input.orderId
     || !nonblankString(effect.stayId)
     || !expectedCollectionIds
@@ -1801,7 +1813,10 @@ export function conversionPreviewHasEvidence(
     ? input.remainingPaymentTransactionReference.trim()
     : "";
   const inputRemainingNote = typeof input.remainingPaymentNote === "string" ? input.remainingPaymentNote.trim() : "";
-  if (remainingMinor === 0) {
+  if (repair) {
+    if (expectedCollectionIds.length !== 1 || transferSum <= 0 || adjustment.minorUnits !== 0 || !moneyMatches(before.currentContractAmount, transfer.total)
+      || existing?.netBeforeMinor !== remainingMinor || effect.remainingPayment !== null) return false;
+  } else if (remainingMinor === 0) {
     if (effect.remainingPayment !== null || inputRemainingReference) return false;
   } else {
     const remainingPayment = isRecord(effect.remainingPayment) ? effect.remainingPayment : undefined;
@@ -1826,6 +1841,7 @@ export function conversionPreviewHasEvidence(
     || serviceDates.at(-1)! > String(entitlement.validUntil)) return false;
   try {
     if (addMembershipValidity(serviceDates[0]!, product.validityPeriod) !== entitlement.validUntil) return false;
+    if (existing && addMembershipValidity(String(existing.originalValidFrom), product.validityPeriod) !== existing.originalValidUntil) return false;
   } catch {
     return false;
   }
@@ -1848,6 +1864,9 @@ export function conversionReceiptHasEvidence(
   previewEffect?: Record<string, unknown>,
   expectedEffectHash?: string
 ): boolean {
+  const repair = input.repairFromFirstNight === true;
+  if (repair ? !nonblankString(input.existingMembershipOrderId) || !isEffectHash(expectedEffectHash)
+    : input.existingMembershipOrderId !== undefined || input.repairFromFirstNight !== undefined) return false;
   const expectedOrderId = nonblankString(input.orderId) ? input.orderId : undefined;
   const expectedMemberId = nonblankString(input.memberId) ? input.memberId : undefined;
   const expectedCollectionIds = exactNonblankStringList(input.collectionFactIds);
@@ -1858,7 +1877,7 @@ export function conversionReceiptHasEvidence(
     && expectedMemberId !== undefined
     && expectedCollectionIds !== undefined
     && expectedAgreedPriceMinor !== undefined;
-  const hasCurrentRecoveryInput = hasExactKeys(input, ["propertyId", "orderId", "memberId"])
+  const hasCurrentRecoveryInput = hasExactKeys(input, ["propertyId", "orderId", "memberId", ...(repair ? ["existingMembershipOrderId", "repairFromFirstNight"] : [])])
     && nonblankString(input.propertyId)
     && expectedOrderId !== undefined
     && expectedMemberId !== undefined
@@ -1904,7 +1923,11 @@ export function conversionReceiptHasEvidence(
     || result.transferredAmount.currency !== result.membershipAgreedPrice.currency
     || result.remainingPaymentAmount.currency !== result.membershipAgreedPrice.currency
     || (hasFullInput && result.membershipAgreedPrice.minorUnits !== expectedAgreedPriceMinor)
-    || result.transferredAmount.minorUnits + result.remainingPaymentAmount.minorUnits !== result.membershipAgreedPrice.minorUnits
+    || (repair ? !currentConversion || result.conversionMode !== "COMPLETED"
+      || result.membershipOrderId !== input.existingMembershipOrderId || result.remainingPaymentAmount.minorUnits !== 0
+      || result.transferredAmount.minorUnits <= 0 || result.transferredAmount.minorUnits >= result.membershipAgreedPrice.minorUnits
+      || (hasFullInput && !previewEffect)
+      : result.transferredAmount.minorUnits + result.remainingPaymentAmount.minorUnits !== result.membershipAgreedPrice.minorUnits)
     || (result.entitlementUnitKind !== "ROOM_NIGHT" && result.entitlementUnitKind !== "BED_NIGHT")
     || !Number.isSafeInteger(result.convertedUnits) || Number(result.convertedUnits) < 1
     || !Number.isSafeInteger(result.remainingUnits) || Number(result.remainingUnits) < 0) return false;
@@ -1916,6 +1939,7 @@ export function conversionReceiptHasEvidence(
   const coverageIds = exactNonblankStringList(result.conversionCoverageIds);
   const ledgerIds = exactNonblankStringList(result.conversionLedgerFactIds);
   if (!sourceIds || !reversalIds || !paymentIds || !transferIds || !coverageIds || !ledgerIds
+    || (repair && sourceIds.length !== 1)
     || (hasFullInput && !evidenceValuesEqual(sourceIds, expectedCollectionIds))
     || reversalIds.length !== sourceIds.length
     || transferIds.length !== sourceIds.length
@@ -1940,6 +1964,9 @@ export function conversionReceiptHasEvidence(
 
   if (previewEffect) {
     if (!conversionPreviewHasEvidence(previewEffect, input)) return false;
+    if (repair && (!isRecord(previewEffect.existingMembership)
+      || previewEffect.existingMembership.contractId !== result.contractId
+      || previewEffect.existingMembership.entitlementLotId !== result.entitlementLotId)) return false;
     const transfer = previewEffect.transfer as Record<string, unknown>;
     const membershipPricing = previewEffect.membershipPricing as Record<string, unknown>;
     const entitlement = previewEffect.entitlement as Record<string, unknown>;
@@ -2900,6 +2927,7 @@ export function EffectSummary({ preview, fulfillment = false, businessCommand, r
   }
 
   if (businessCommand === "CONVERT_STAY_COLLECTIONS_TO_MEMBERSHIP") {
+    const existing = commandInput?.repairFromFirstNight === true && isRecord(effect.existingMembership) ? effect.existingMembership : undefined;
     const conversionMember = isRecord(effect.member) ? effect.member : undefined;
     const primaryOccupant = isRecord(effect.primaryOccupant) ? effect.primaryOccupant : undefined;
     const product = isRecord(effect.product) ? effect.product : undefined;
@@ -2933,12 +2961,17 @@ export function EffectSummary({ preview, fulfillment = false, businessCommand, r
         ? primaryOccupant.nickname
         : undefined;
     return <div className="effect-summary conversion-command-summary" data-testid="command-effect">
-      <section className="effect-section" aria-label="升级会员核对">
+      <section className="effect-section" aria-label={existing ? "补办会员升级核对" : "升级会员核对"}>
+        {existing ? <p>本次只更正原会员订单，不另开卡，不向客人收款或退款。原收款日期和开卡记录保留。</p> : null}
         <dl className="difference-grid">
           {servicePeriod ? <><dt>本次住宿</dt><dd>{servicePeriod}</dd></> : null}
           {primaryOccupant ? <><dt>主要居住人</dt><dd><strong>{primaryOccupantName ?? "未填写姓名"}</strong></dd></> : null}
           {conversionMember ? <><dt>目标会员</dt><dd><strong>{scalar(conversionMember.fullName)}</strong></dd></> : null}
           {product ? <><dt>会员产品</dt><dd>{scalar(product.name)}</dd></> : null}
+          {existing ? <>
+            <dt>原会员订单尾号</dt><dd>{String(existing.membershipOrderId).slice(-8)}</dd>
+            <dt>原会员有效期</dt><dd>{formatDate(String(existing.originalValidFrom))} 至 {formatDate(String(existing.originalValidUntil))}</dd>
+          </> : null}
           {product && typeof entitlement?.validFrom === "string" && typeof entitlement.validUntil === "string" ? <>
             <dt>会员有效期（住宿首晚起算）</dt><dd>{formatDate(entitlement.validFrom)} 至 {formatDate(entitlement.validUntil)} · {membershipValidityPeriodLabel(product.validityPeriod)}</dd>
           </> : null}
@@ -2953,12 +2986,17 @@ export function EffectSummary({ preview, fulfillment = false, businessCommand, r
           })}</ol></dd></> : null}
           {listedPrice ? <><dt>会员标价</dt><dd>{formatMoney(listedPrice)}</dd></> : null}
           {agreedPrice ? <><dt>会员成交价</dt><dd><strong>{formatMoney(agreedPrice)}</strong></dd></> : null}
-          {remainingPayment === null ? <><dt>差额企微收款</dt><dd>无差额</dd></> : null}
+          {existing && agreedPrice && transferTotal ? <>
+            <dt>会员有效收款</dt><dd>{formatMoney({ ...agreedPrice, minorUnits: Number(existing.netBeforeMinor) })} → <strong>{formatMoney(agreedPrice)}</strong></dd>
+            <dt>会员收款差额</dt><dd>{formatMoney(transferTotal)} → ¥0.00</dd>
+            <dt>原可用权益</dt><dd>{scalar(entitlement?.entitlementUnits)} {unitLabel}</dd>
+            <dt>核销日期</dt><dd>{serviceDates.join("、")}</dd>
+          </> : remainingPayment === null ? <><dt>差额企微收款</dt><dd>无差额</dd></> : null}
           {remainingAmount ? <><dt>差额企微收款</dt><dd><strong>{formatMoney(remainingAmount)}</strong></dd></> : null}
           {remainingPayment && typeof remainingPayment.transactionReference === "string" ? <><dt>新增差额交易单号</dt><dd>{remainingPayment.transactionReference}（按办理营业日登记，不倒记到首晚）</dd></> : null}
           {consumedUnits !== undefined ? <><dt>本次住宿核销</dt><dd>{consumedUnits} {unitLabel}</dd></> : null}
           {remainingUnits !== undefined ? <><dt>预计剩余权益</dt><dd><strong>{remainingUnits} {unitLabel}</strong></dd></> : null}
-          <dt>住宿金额</dt><dd><strong>调整为 ¥0.00</strong></dd>
+          <dt>住宿金额</dt><dd>{existing && transferTotal ? `${formatMoney(transferTotal)} → ` : "调整为 "}<strong>¥0.00</strong></dd>
           <dt>住宿收款处理</dt><dd>{transferTotal && transferTotal.minorUnits > 0
             ? "保留收退款记录，将当前住宿净收款作为会员订单已收款来源；住宿订单不再重复计入。"
             : "当前住宿净收款为 ¥0.00；本次不创建住宿收款转入或 0 元收款事实。"}</dd>
@@ -4532,6 +4570,7 @@ const recoveryReferenceKeys = [
   "occupantId",
   "memberId",
   "membershipOrderId",
+  "existingMembershipOrderId",
   "erroneousMembershipOrderId",
   "sourceStayOrderId",
   "correctionOrderId",
@@ -4571,6 +4610,7 @@ function parsedRecoveryTargetRefs(targetRefs: readonly string[]): Record<string,
 function recoveryTargetRefsAreValid(commandType: unknown, targetRefs: readonly string[]): boolean {
   const parsed = parsedRecoveryTargetRefs(targetRefs);
   if (!parsed) return false;
+  if (parsed.existingMembershipOrderId !== undefined && commandType !== "CONVERT_STAY_COLLECTIONS_TO_MEMBERSHIP") return false;
   if (commandType === "MANAGE_ORDER_OCCUPANTS") {
     return nonblankString(parsed.orderId) && Object.keys(parsed).every((key) => key === "orderId" || key === "occupantId");
   }
@@ -4580,8 +4620,7 @@ function recoveryTargetRefsAreValid(commandType: unknown, targetRefs: readonly s
   if (commandType === "CONVERT_STAY_COLLECTIONS_TO_MEMBERSHIP") {
     return typeof parsed.orderId === "string"
       && typeof parsed.memberId === "string"
-      && targetRefs.length === 2
-      && Object.keys(parsed).every((key) => key === "orderId" || key === "memberId");
+      && hasExactKeys(parsed, ["orderId", "memberId", ...(parsed.existingMembershipOrderId ? ["existingMembershipOrderId"] : [])]);
   }
   if (commandType === "CORRECT_HISTORICAL_STAY_ARRANGEMENTS") {
     return targetRefs.length > 0
@@ -6036,6 +6075,10 @@ export function transitionPersistedCommandRecovery(
   if (progress.state === "CONFIRMING") {
     const propertyId = context.request.input.propertyId;
     const targetRefs = recoveryTargetRefs(context.request.input);
+    if (context.request.commandType === "CONVERT_STAY_COLLECTIONS_TO_MEMBERSHIP"
+      && (context.request.input.repairFromFirstNight === true) !== nonblankString(context.request.input.existingMembershipOrderId)) {
+      return { accepted: false, recovery: current };
+    }
     const hasRefundReconciliation = context.request.commandType === "RECORD_REFUND" && Object.hasOwn(context.request.input, "reconciliation");
     let refundReconciliation: RefundReconciliationInput | undefined;
     if (hasRefundReconciliation) {
@@ -6092,7 +6135,7 @@ export function transitionPersistedCommandRecovery(
   if (progress.state === "UNKNOWN" || progress.receipt.executionStatus === "UNKNOWN") {
     return { accepted: true, recovery: { ...current, state: "UNKNOWN", updatedAt } };
   }
-  if ((current.refundReconciliation || current.membershipRefund) && !receiptHasCommandEvidence(current.commandType, progress.receipt, recoveryCommandRequest(current).input, undefined, current.effectHash)) {
+  if ((current.refundReconciliation || current.membershipRefund || parsedRecoveryTargetRefs(current.targetRefs)?.existingMembershipOrderId) && !receiptHasCommandEvidence(current.commandType, progress.receipt, recoveryCommandRequest(current).input, undefined, current.effectHash)) {
     return { accepted: true, recovery: { ...current, state: "UNKNOWN", updatedAt } };
   }
   return {
@@ -6122,9 +6165,10 @@ export function recoveryCommandRequest(recovery: PersistedCommandRecovery): Comm
     || recovery.commandType === "CONVERT_STAY_COLLECTIONS_TO_MEMBERSHIP"
     || isStrictAdministratorCorrection(recovery.commandType);
   const targetInputs = restoreTargetInputs ? parsedRecoveryTargetRefs(recovery.targetRefs) ?? {} : {};
+  const repair = recovery.commandType === "CONVERT_STAY_COLLECTIONS_TO_MEMBERSHIP" && nonblankString(targetInputs.existingMembershipOrderId);
   return {
     commandType: recovery.commandType,
-    title: recovery.membershipRefund ? "查询会员退款匹配结果" : refundReconciliation
+    title: repair ? "查询补办会员升级结果" : recovery.membershipRefund ? "查询会员退款匹配结果" : refundReconciliation
       ? "查询收款与退款登记结果"
       : memberStay
       ? "恢复会员住宿结果"
@@ -6174,6 +6218,7 @@ export function recoveryCommandRequest(recovery: PersistedCommandRecovery): Comm
     ...(recovery.effectHash ? { recoveryEffectHash: recovery.effectHash } : {}),
     input: {
       ...targetInputs,
+      ...(repair ? { repairFromFirstNight: true } : {}),
       ...(refundReconciliation ? { reconciliation: structuredClone(refundReconciliation) } : {}),
       propertyId: recovery.propertyId,
       ...(backfillStay ? { backfill: true } : {}),
@@ -6729,10 +6774,11 @@ export function CommandDialog({
   const completeStay = request.commandType === "COMPLETE_STAY" && request.presentation === "COMPLETE_STAY";
   const strictAdministratorCorrection = isStrictAdministratorCorrection(request.commandType);
   const membershipRefund = request.commandType === "RECORD_MEMBERSHIP_PAYMENT" && (isRecord(request.input.refund) || Boolean(request.recoveryEffectHash));
+  const repair = request.commandType === "CONVERT_STAY_COLLECTIONS_TO_MEMBERSHIP" && request.input.repairFromFirstNight === true;
   const reconciledRefund = request.commandType === "RECORD_REFUND" && isRefundReconciliationInput(request.input);
   const initialReceiptHasEvidence = !initialReceipt
     || (receiptCommandTypeMatches(initialReceipt, request.commandType)
-      && ((!backfillStay && !completeStay && !strictAdministratorCorrection && !reconciledRefund && !membershipRefund)
+      && ((!backfillStay && !completeStay && !strictAdministratorCorrection && !reconciledRefund && !membershipRefund && !repair)
         || receiptHasCommandEvidence(request.commandType, initialReceipt, request.input, undefined, request.recoveryEffectHash)));
   const [preview, setPreview] = useState<PreviewDto>();
   const [receipt, setReceipt] = useState<ReceiptDto | undefined>(initialReceiptHasEvidence ? initialReceipt : undefined);
@@ -7053,6 +7099,7 @@ export function CommandDialog({
   }, []);
 
   async function confirm() {
+    if (repair && !canConfirm) return;
     if (!preview || !reasonCode.trim()
       || (!createOrderBusiness && !lodgingFulfillment && !tokenBusiness && !(fundBusiness && (request.commandType === "RECORD_COLLECTION" || reasonNote.trim())) && !reasonNote.trim())
       || writeBlocked || previewExpired || networkUncertain || confirmationKey) return;
@@ -7284,7 +7331,7 @@ export function CommandDialog({
             {busy ? <LoaderCircle className="spin" aria-hidden="true" size={17} /> : <RefreshCw aria-hidden="true" size={17} />}{businessFacing ? "重新载入核对信息" : "重新生成服务端预览"}
           </button> : null}
           {preview && !previewExpired && !receipt && !confirmationKey && !networkUncertain ? <button className={`button ${businessFacing ? "button-primary" : "button-danger"} command-confirm-button`} type="button" onClick={() => void confirm()} disabled={!canConfirm} data-testid="confirm-command">
-            {busy ? <LoaderCircle className="spin" aria-hidden="true" size={17} /> : <Check aria-hidden="true" size={17} />}{memberProfile ? "确认创建会员档案" : membershipRefund ? "确认匹配退款" : membershipBusiness && executableCommandType ? `确认${membershipCommandLabel(executableCommandType)}` : memberLodging ? "确认创建会员住宿订单" : backfillStay ? "确认补录住宿" : completeStay ? "确认完成住宿" : createOrderBusiness ? "确认创建住宿订单" : fulfillment && executableCommandType ? `确认${fulfillmentCommandLabel(executableCommandType)}` : reconciledRefund ? "确认补齐收款与退款" : fundBusiness ? `确认${request.commandType === "RECORD_REFUND" ? "登记退款" : "登记收款"}` : fundsReviewLabel ? `确认${fundsReviewLabel}` : tokenBusiness ? `确认${tokenCommandLabel(request.commandType)}` : u1CommandType ? `确认${commandShellLabel(u1CommandType)}` : `确认提交：${request.title}`}
+            {busy ? <LoaderCircle className="spin" aria-hidden="true" size={17} /> : <Check aria-hidden="true" size={17} />}{repair ? "确认补办会员升级" : memberProfile ? "确认创建会员档案" : membershipRefund ? "确认匹配退款" : membershipBusiness && executableCommandType ? `确认${membershipCommandLabel(executableCommandType)}` : memberLodging ? "确认创建会员住宿订单" : backfillStay ? "确认补录住宿" : completeStay ? "确认完成住宿" : createOrderBusiness ? "确认创建住宿订单" : fulfillment && executableCommandType ? `确认${fulfillmentCommandLabel(executableCommandType)}` : reconciledRefund ? "确认补齐收款与退款" : fundBusiness ? `确认${request.commandType === "RECORD_REFUND" ? "登记退款" : "登记收款"}` : fundsReviewLabel ? `确认${fundsReviewLabel}` : tokenBusiness ? `确认${tokenCommandLabel(request.commandType)}` : u1CommandType ? `确认${commandShellLabel(u1CommandType)}` : `确认提交：${request.title}`}
           </button> : null}
         </>
       }

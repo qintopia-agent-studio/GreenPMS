@@ -1054,6 +1054,21 @@ describe.sequential("authoritative database readiness", () => {
       `.execute(trx);
     });
 
+    await expectReadinessFailure("upgrade repair eligibility cannot be bypassed", async (trx) => {
+      await sql`
+        CREATE OR REPLACE FUNCTION qintopia_upgrade_repair_eligible(stay_key text, card_key text, repair_key text)
+        RETURNS boolean LANGUAGE sql STABLE SET search_path=pg_catalog,public AS $$ SELECT true $$
+      `.execute(trx);
+    });
+
+    await expectReadinessFailure("upgrade repair runtime permission", async (trx) => {
+      await sql`REVOKE EXECUTE ON FUNCTION qintopia_upgrade_repair_eligible(text,text,text) FROM qintopia_runtime`.execute(trx);
+    });
+
+    await expectReadinessFailure("upgrade repair public permission", async (trx) => {
+      await sql`GRANT EXECUTE ON FUNCTION qintopia_upgrade_repair_eligible(text,text,text) TO PUBLIC`.execute(trx);
+    });
+
     await expectReadinessFailure("conversion execution-state invariant body", async (trx) => {
       await sql`
         CREATE OR REPLACE FUNCTION qintopia_assert_stage13_stay_conversion_command(target_command_id text)

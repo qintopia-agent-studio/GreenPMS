@@ -17,7 +17,7 @@ import {
   stayUpgradeOrderHref,
   type StayUpgradeMemberCreationState
 } from "../stayMembershipUpgrade";
-import type { CommandCapability, CommandRequest, MemberContractDto, MemberSummaryDto, MemberViewDto, MembershipOrderSummaryDto, MembershipPaymentFactDto, MembershipRefundCandidate, MembershipProductDto, OrderRowDto, OrderViewDto } from "../types";
+import type { CommandCapability, CommandRequest, MemberContractDto, MemberSummaryDto, MemberViewDto, MembershipOrderSummaryDto, MembershipPaymentFactDto, MembershipRefundCandidate, MembershipProductDto, OrderRowDto, OrderViewDto, PrincipalDto } from "../types";
 import {
   CommandDialog,
   type CommandDialogCloseContext,
@@ -117,7 +117,7 @@ function isMembershipReconversionStayRow(order: OrderRowDto): boolean {
 export function reconversionCandidatesFromRows(orders: OrderRowDto[]): MembershipReconversionStayCandidate[] {
   return orders.map((order) => {
     const guest = order.current_primary_guest;
-    if (!isMembershipReconversionStayRow(order) || !guest || typeof guest.fullName !== "string"
+    if (!isMembershipReconversionStayRow(order) || !guest || !(guest.fullName === null || typeof guest.fullName === "string")
       || !(guest.nickname === null || typeof guest.nickname === "string") || typeof guest.phone !== "string"
       || !(guest.documentNumber === null || typeof guest.documentNumber === "string")) {
       throw new Error("历史住宿候选资料不完整，请重试或联系管理员核对");
@@ -676,6 +676,122 @@ function stayOrderOptionLabel(candidate: MembershipReconversionStayCandidate): s
   return `${guestName(currentPrimaryGuest)} · ${formatDate(candidate.order.arrival_date)} 至 ${formatDate(candidate.order.departure_date)}${location}`;
 }
 
+export function mayRepairMembership(principal: PrincipalDto, propertyId: string, adminProperties: readonly string[] = []) {
+  return principal.credentialType === "SESSION" && adminProperties.includes(propertyId)
+    && principalCan(principal, propertyId, "CONVERT_STAY_COLLECTIONS_TO_MEMBERSHIP")
+    && principalCan(principal, propertyId, "RECORD_MEMBERSHIP_PAYMENT")
+    && principalCan(principal, propertyId, "RECORD_REFUND");
+}
+
+export function isUnusedMembershipWithGap(view: MemberViewDto, summary: MembershipOrderSummaryDto) {
+  const { order, paymentFacts, paymentTotalMinor, paymentDifferenceMinor } = summary;
+  const lot = view.lots.find(item => item.id === order.entitlement_lot_id);
+  return order.status === "ACTIVE" && order.member_id === view.member.id && order.price_adjustment_minor === 0
+    && order.listed_price_minor === order.agreed_price_minor && paymentTotalMinor > 0 && paymentDifferenceMinor < 0
+    && paymentTotalMinor - paymentDifferenceMinor === order.agreed_price_minor
+    && paymentFacts.length > 0 && paymentFacts.every(item => item.fact_type === "COLLECTION" && item.source_type === "DIRECT_WECOM")
+    && !summary.refundCandidates?.length && !!lot && lot.contract_id === order.contract_id
+    && isEntitlementLotActive(view.contracts.find(item => item.id === lot.contract_id), lot.expires_on, view.balanceAsOfDate, lot.status)
+    && view.lotBalances.some(item => item.lotId === lot.id && item.availableUnits === order.entitlement_units)
+    && !view.ledger.some(entry => entry.lot_id === lot.id);
+}
+
+export function membershipRepairRequest(view: MemberViewDto, summary: MembershipOrderSummaryDto, candidate: MembershipReconversionStayCandidate, stay: OrderViewDto): CommandRequest {
+  const card = summary.order;
+  const { order, occupants, collectionFacts } = stay;
+  const primary = occupants[0];
+  if (!isUnusedMembershipWithGap(view, summary) || order.property_id !== card.property_id || order.id !== candidate.order.id
+    || order.version !== candidate.order.version || stay.membershipConversion || stay.effectiveArrangement.intervals.length !== 1
+    || occupants.length !== 1 || primary?.role !== "PRIMARY"
+    || stay.stay.status !== "COMPLETED"
+    || !eligibleMembershipReconversionStays([{ order: { ...order, stay_status: stay.stay.status }, primaryOccupant: primary }], view.member.phone, view.member.identity_card_number).length) {
+    throw new Error("请核对会员和原住宿资料。仅限同店、同一位主住人、未换房的已退房企微住宿。资料有变化时请刷新后重选。");
+  }
+  const fact = collectionFacts[0];
+  const gap = -summary.paymentDifferenceMinor;
+  if (collectionFacts.length !== 1 || fact?.fact_type !== "COLLECTION" || fact.order_id !== order.id || fact.method !== "WECOM"
+    || fact.transfer || !fact.transaction_reference || fact.currency !== card.currency || fact.amount_minor !== gap
+    || fact.net_effect_minor !== gap || stay.amounts.netRecordedCollection.minorUnits !== gap || order.current_contract_amount_minor !== gap) {
+    throw new Error("原住宿须有一笔未退、未转入的企微收款，金额正好补足会员差额。请核对住宿收款记录或重选住宿。");
+  }
+  return {
+    commandType: "CONVERT_STAY_COLLECTIONS_TO_MEMBERSHIP", title: "补办会员升级",
+    description: "确认后，住宿款将转入原会员订单，会员有效期从住宿首晚起算，并核销本次住宿。不另开卡，不再收款或退款。",
+    input: { propertyId: card.property_id, memberId: card.member_id, existingMembershipOrderId: card.id,
+      repairFromFirstNight: true, orderId: order.id, membershipProductId: card.product_id,
+      agreedPriceMinor: card.agreed_price_minor, collectionFactIds: [fact.fact_id] },
+    initialReason: { code: "STAY_COLLECTION_TO_MEMBERSHIP", note: "补办会员升级" }
+  };
+}
+
+export function MembershipRepairDialog({ view, summary, stays, loading, loadError, hasMore, loadMore, disabled, draftOrderId, onClose, onSubmit }: {
+  view: MemberViewDto;
+  summary: MembershipOrderSummaryDto;
+  stays: MembershipReconversionStayCandidate[];
+  loading: boolean;
+  loadError: unknown;
+  hasMore: boolean;
+  loadMore: () => void;
+  disabled: boolean;
+  draftOrderId: string;
+  onClose: () => void;
+  onSubmit: (request: CommandRequest) => void;
+}) {
+  const [orderId, setOrderId] = useState(draftOrderId);
+  const [reading, setReading] = useState(false);
+  const [error, setError] = useState<unknown>();
+  const request = useRef<AbortController | undefined>(undefined);
+  useEffect(() => () => request.current?.abort(), []);
+  const card = summary.order;
+  const gap = -summary.paymentDifferenceMinor;
+  const candidates = eligibleMembershipReconversionStays(stays, view.member.phone, view.member.identity_card_number)
+    .filter(({ order }) => order.property_id === card.property_id && order.current_contract_amount_minor === gap
+      && order.currency === card.currency && (card.allowed_room_type_codes ?? [card.allowed_room_type_code]).includes(order.current_unit_room_type_code ?? ""));
+  const selected = candidates.find(item => item.order.id === orderId);
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (disabled || loading || request.current || !selected) return;
+    const controller = new AbortController();
+    request.current = controller;
+    setReading(true);
+    setError(undefined);
+    const timeout = window.setTimeout(() => controller.abort(new Error("读取住宿超时，请重新核对。")), 12_000);
+    try {
+      const stay = await api.order(selected.order.id, controller.signal);
+      if (!controller.signal.aborted) onSubmit(membershipRepairRequest(view, summary, selected, stay));
+    } catch (cause) {
+      setError(controller.signal.aborted ? controller.signal.reason : cause);
+    } finally {
+      window.clearTimeout(timeout);
+      request.current = undefined;
+      setReading(false);
+    }
+  }
+  return <Modal title="补办会员升级" onClose={onClose} footer={null}>
+    <form className="modal-form" onSubmit={submit}>
+      <div className="form-grid">
+        <div className="span-two"><strong>{view.member.full_name} · {card.product_name}</strong>
+          <p className="muted compact">有效收款 {formatMinor(summary.paymentTotalMinor, card.currency)}，与成交价相差 {formatMinor(gap, card.currency)}。</p>
+        </div>
+        <label className="span-two">原住宿订单<select data-testid="membership-repair-stay" required value={selected?.order.id ?? ""} disabled={loading || reading || !candidates.length}
+          onChange={event => { setOrderId(event.target.value); setError(undefined); }}>
+          <option value="">{loading ? "正在载入已退房住宿" : candidates.length ? "请选择要转入的原住宿" : "暂无匹配住宿"}</option>
+          {candidates.map(item => <option key={item.order.id} value={item.order.id}>{stayOrderOptionLabel(item)} · {formatMinor(gap, card.currency)}</option>)}
+        </select></label>
+        <div className="span-two" aria-live="polite">
+          {!!loadError && <InlineError context="read" error={loadError} title="历史住宿未能完整载入" />}
+          {!loading && !loadError && !candidates.length ? <p className="muted compact">当前未找到手机号、房型和金额匹配的已退房企微住宿。请核对原订单和主住人资料。</p> : null}
+          {hasMore || loadError ? <button type="button" className="button button-secondary button-small" disabled={loading || reading} onClick={loadMore}>{loadError ? "重试载入住宿" : "载入更多历史住宿"}</button> : null}
+          <InlineError context="read" error={error} title="暂时无法补办" />
+        </div>
+        <p className="span-two form-field-note">下一步仅核对，不改账。确认补办后，会员有效期将从住宿首晚起算，并扣除已住夜数。</p>
+      </div>
+      <div className="form-actions"><button type="button" className="button button-secondary" onClick={onClose}>取消</button>
+        <button type="submit" className="button button-primary" disabled={!selected || disabled || loading || reading}>{reading ? "正在核对" : "下一步"}</button></div>
+    </form>
+  </Modal>;
+}
+
 export function MemberCorrectionDialog({ propertyId, view, availableCommands, stayOrders, stayOrdersLoading, draft, onClose, onSubmit, onRequestStayOrders, stayOrdersError, hasMoreStayOrders, onLoadMoreStayOrders, onRetryStayOrders }: {
   propertyId: string;
   view: MemberViewDto;
@@ -1086,7 +1202,7 @@ function MemberEntitlementsPanel({ view, disabled, targetContractId, canCorrect,
   </section>;
 }
 
-export function MembershipOrdersPanel({ view, disabled, targetMembershipOrderId, canCreate, canRecordPayment, canCorrectPayment, canActivate, canCancel = false, onCreate, onPayment, onMatchRefund, onCorrect, onActivate, onCancel }: {
+export function MembershipOrdersPanel({ view, disabled, targetMembershipOrderId, canCreate, canRecordPayment, canCorrectPayment, canActivate, canCancel = false, onCreate, onPayment, onMatchRefund, onCorrect, onActivate, onCancel, onRepair }: {
   view: MemberViewDto;
   disabled: boolean;
   targetMembershipOrderId?: string;
@@ -1099,6 +1215,7 @@ export function MembershipOrdersPanel({ view, disabled, targetMembershipOrderId,
   onCreate: () => void;
   onPayment: (summary: MembershipOrderSummaryDto) => void;
   onMatchRefund?: (summary: MembershipOrderSummaryDto, refund: MembershipRefundCandidate) => void;
+  onRepair?: (summary: MembershipOrderSummaryDto) => void;
   onCorrect: (summary: MembershipOrderSummaryDto, fact: MembershipPaymentFactDto) => void;
   onActivate: (summary: MembershipOrderSummaryDto) => void;
 }) {
@@ -1146,6 +1263,9 @@ export function MembershipOrdersPanel({ view, disabled, targetMembershipOrderId,
               ? "合计与成交价一致"
               : `比成交价${summary.paymentDifferenceMinor < 0 ? "少" : "多"} ${formatMinor(Math.abs(summary.paymentDifferenceMinor), order.currency)}`}
             <small>仅提示差额，不代表自动到账、结清或改价。</small>
+            {onRepair && isUnusedMembershipWithGap(view, summary) ? <div className="membership-order-actions">
+              <button type="button" className="button button-secondary button-small" disabled={disabled} onClick={() => onRepair(summary)} data-testid="open-membership-repair"><BadgeCheck aria-hidden="true" size={16} />补办会员升级</button>
+            </div> : null}
           </div> : null}
           {cancelled && summary.cancellation ? <div className="membership-cancellation-summary" data-testid="membership-cancellation-summary"><p><strong>取消原因：</strong>{summary.cancellation.reason}</p><p className="muted">{summary.cancellation.actor_display_name} · {formatDateTime(summary.cancellation.created_at)}</p></div> : null}
           {order.status === "ACTIVE" || order.status === "EXHAUSTED" ? <div className="membership-activation-summary" data-testid="membership-activation-summary"><BadgeCheck aria-hidden="true" size={18} /><div><strong>{formatDate(order.valid_from ?? undefined)} 至 {formatDate(order.valid_until ?? undefined)}</strong><span>已发放 {entitlementLabel(order.entitlement_unit_kind, order.entitlement_units)}</span></div></div> : null}
@@ -1214,6 +1334,7 @@ export function MembersPage() {
   const canCreateMember = principalCan(principal, propertyId, "CREATE_MEMBER");
   const canCreateMembershipOrder = principalCan(principal, propertyId, "CREATE_MEMBERSHIP_ORDER");
   const canRecordMembershipPayment = principalCan(principal, propertyId, "RECORD_MEMBERSHIP_PAYMENT");
+  const canRepair = mayRepairMembership(principal, propertyId, meta.membershipRepairAdminProperties);
   const canCorrectMembershipPayment = principalCan(principal, propertyId, "CORRECT_MEMBERSHIP_PAYMENT");
   const canCancelMembershipOrder = principalCan(principal, propertyId, "CANCEL_MEMBERSHIP_ORDER");
   const canActivateMembershipOrder = principalCan(principal, propertyId, "ACTIVATE_MEMBERSHIP_ORDER");
@@ -1252,6 +1373,8 @@ export function MembersPage() {
   const [cancellingMembershipOrder, setCancellingMembershipOrder] = useState<MembershipOrderSummaryDto>();
   const [creatingMembershipOrder, setCreatingMembershipOrder] = useState(false);
   const [paymentOrder, setPaymentOrder] = useState<MembershipOrderSummaryDto>();
+  const [repairCardId, setRepairCardId] = useState<string>();
+  const repairCard = member?.membershipOrders.find(item => item.order.id === repairCardId);
   const [correctingPayment, setCorrectingPayment] = useState<{ summary: MembershipOrderSummaryDto; fact: MembershipPaymentFactDto }>();
   const [correctingEntitlement, setCorrectingEntitlement] = useState<{ lot: MemberViewDto["lots"][number]; currentBalance: number }>();
   const [correctingMemberRecords, setCorrectingMemberRecords] = useState(false);
@@ -1391,6 +1514,7 @@ export function MembersPage() {
 
   useEffect(() => {
     resetCorrectionStays();
+    setRepairCardId(undefined);
     return () => correctionStayRequest.current?.abort();
   }, [propertyId, currentMemberId, resetCorrectionStays]);
 
@@ -1448,6 +1572,7 @@ export function MembersPage() {
   }
 
   function submitBusinessCommand(request: CommandRequest) {
+    setRepairCardId(undefined);
     setCreatingMembershipOrder(false);
     setCancellingMembershipOrder(undefined);
     setPaymentOrder(undefined);
@@ -1488,6 +1613,12 @@ export function MembersPage() {
       return;
     }
     if (!member) return;
+    if (request.commandType === "CONVERT_STAY_COLLECTIONS_TO_MEMBERSHIP" && request.input.repairFromFirstNight === true
+      && request.input.memberId === member.member.id && typeof request.input.existingMembershipOrderId === "string" && canRepair) {
+      setRepairCardId(request.input.existingMembershipOrderId);
+      requestCorrectionStayOrders();
+      return;
+    }
     if (memberCorrectionCommandTypes.includes(request.commandType as MemberCorrectionCommandType)) {
       setCorrectingMemberRecords(true);
       return;
@@ -1581,6 +1712,11 @@ export function MembersPage() {
           {...(activeTargetMembershipOrderId ? { targetMembershipOrderId: activeTargetMembershipOrderId } : {})}
           onCreate={() => setCreatingMembershipOrder(true)}
           onPayment={setPaymentOrder}
+          {...(canRepair ? { onRepair: (summary: MembershipOrderSummaryDto) => {
+            resetCorrectionStays();
+            setRepairCardId(summary.order.id);
+            requestCorrectionStayOrders();
+          } } : {})}
           {...(canRecordMembershipPayment && principalCan(principal, propertyId, "RECORD_REFUND") ? {
             onMatchRefund: (summary: MembershipOrderSummaryDto, candidate: MembershipRefundCandidate) => {
               const { originalPaymentFactId, externalPaymentBillId, refundReference, amountMinor } = candidate;
@@ -1612,6 +1748,12 @@ export function MembersPage() {
     {paymentOrder && canRecordMembershipPayment ? <MembershipPaymentDialog propertyId={propertyId} summary={paymentOrder} {...(commandDraft?.commandType === "RECORD_MEMBERSHIP_PAYMENT" ? { draft: commandDraft } : {})} onClose={() => { setPaymentOrder(undefined); setCommandDraft(undefined); }} onSubmit={submitBusinessCommand} /> : null}
     {correctingPayment && canCorrectMembershipPayment ? <MembershipPaymentDialog propertyId={propertyId} summary={correctingPayment.summary} correction={correctingPayment.fact} {...(commandDraft?.commandType === "CORRECT_MEMBERSHIP_PAYMENT" ? { draft: commandDraft } : {})} onClose={() => { setCorrectingPayment(undefined); setCommandDraft(undefined); }} onSubmit={submitBusinessCommand} /> : null}
     {correctingEntitlement && canCorrectEntitlementBalance ? <CorrectEntitlementBalanceDialog propertyId={propertyId} lot={correctingEntitlement.lot} currentBalance={correctingEntitlement.currentBalance} {...(commandDraft?.commandType === "CORRECT_MEMBER_ENTITLEMENT_BALANCE" ? { draft: commandDraft } : {})} onClose={() => { setCorrectingEntitlement(undefined); setCommandDraft(undefined); }} onSubmit={(request) => { setCorrectingEntitlement(undefined); submitBusinessCommand(request); }} /> : null}
+    {repairCard && canRepair && member && member.member.id === currentMemberId && repairCard.order.property_id === propertyId ? <MembershipRepairDialog
+      key={repairCard.order.id} view={member} summary={repairCard} stays={correctionStayOrders} disabled={commandsBlocked}
+      loading={loadingCorrectionStays} loadError={correctionStayError} hasMore={hasMoreCorrectionStays} loadMore={loadCorrectionStayPage}
+      draftOrderId={commandDraft?.input.existingMembershipOrderId === repairCard.order.id && typeof commandDraft.input.orderId === "string" ? commandDraft.input.orderId : ""}
+      onClose={() => { resetCorrectionStays(); setRepairCardId(undefined); setCommandDraft(undefined); }} onSubmit={submitBusinessCommand}
+    /> : null}
     {correctingMemberRecords && member && canCorrectMemberRecords ? <MemberCorrectionDialog
       key={`${member.member.id}:${commandDraft?.commandType ?? "new"}`}
       propertyId={propertyId}

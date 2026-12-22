@@ -13,7 +13,7 @@ export interface AssistantKnowledgeTopic {
   sources: readonly string[];
   content: string;
 }
-export const assistantKnowledgeRevision = "2026-12-22.1";
+export const assistantKnowledgeRevision = "2026-12-22.2";
 export const assistantKnowledgeBaseline = "1.9.1";
 
 export const assistantKnowledgeTopics: readonly AssistantKnowledgeTopic[] = [
@@ -193,11 +193,11 @@ C以后取消，不会自动恢复B已用的400元；应在C按符合条件的�
   {
     id: "membership-conversion", title: "住宿升级会员", commands: ["CONVERT_STAY_COLLECTIONS_TO_MEMBERSHIP"],
     sources: ["docs/implementation/spec-step-2b-membership-orders.md", "docs/implementation/spec-private-bath-shared-membership.md", "待开发项/QinTopia-PMS-在住升级会员与历史补录-实施规格.md", "待开发项/spec-cross-room-membership-upgrade.md", "待开发项/spec-8-6-wecom-net-transfer-after-refunds.md", "docs/implementation/spec-payment-allocation-retained-funds.md"],
-    content: `房态或订单详情点“升级会员”（企微普通在住或已退房）。主住人缺手机号先更正，缺档先建档，返回本单按最终预览确认。普通升级按产品期限从住宿首晚起算，核销全部服务日。差额选真实企微新流水，按办理营业日登记。过期重载，不符找管理员；结果未知先查回执，勿重复办理或收款。
+    content: `房态或订单详情→升级会员（企微普通在住/已退房）。主住人缺手机号先更正，缺档先建档，按最终预览确认。住宿首晚起算，核销全部服务日。差额选真实企微新流水，按办理营业日登记。过期重载；结果未知先查回执，勿重复办理或收款。
 房段全部属于所选在售产品的适用房型时按普通匹配升级，无需确认临时安置。
-跨房型保留实际房间，不是要求先换房。限本次在住连续的整房时间线及整房会员，权益须足。超范围且发生过房型变更须确认“前期临时安置”并填原因，目标会员房型至少出现一段。跨房型升级后延长、换房和历史房间安排纠错被阻止，不能自动套用普通会员续住说明。
-原卡生效未用、已匹配退款，同店同人同房型一晚已退房企微整款恰补差额，网页管理员通过专项接口核对补转（需升级、会员收退款权限）。住宿归零，按原服务日核销一晚，原卡期限不变，不重复收款或开卡。
-转入全部合格企微净款，保留历史，成交价不低于转入额。零转入不造流水，转入不是再次收款。拆分收款或内部划转来源禁止转会员，禁转留存、已退或已转款，不用重价或部分撤销代替完整撤销。`
+跨房型保留实际房间，不是要求先换房。限在住连续的整房时间线及整房会员，权益须足。超范围且发生过房型变更须确认前期临时安置并填原因，目标会员房型至少出现一段。跨房型升级后延长、换房和历史房间安排纠错被阻止，不能自动套用普通会员续住说明。
+生效未用卡，同店同人同房型已退房企微整款恰补差额，限网页管理员（升级、会员收退款权限）。无退款未调价、单人单段：会员订单差额处点“补办会员升级”，选原住宿核对转入、首晚起算的新期限及逐晚核销。已匹配退款限一晚，管理员通过专项接口核对补转，按原服务日核销一晚，原卡期限不变。不重复收款或开卡。
+企微净款全转留痕，成交价≥转入额。零转入无流水，转入不是再次收款。拆分收款或内部划转来源禁止转会员，禁转留存、已退或已转款，改价或部分撤销不替代完整撤销。`
   },
   {
     id: "historical-corrections", title: "历史补录、住客及住宿安排纠错", commands: ["CORRECT_ORDER_OCCUPANT", "CORRECT_HISTORICAL_STAY_ARRANGEMENTS", "CORRECT_MEMBERSHIP_EFFECTIVE_DATE", "BACKFILL_HISTORICAL_MEMBERSHIP", "VOID_ERRONEOUS_MEMBERSHIP_AND_RECONVERT_STAY"],
@@ -229,8 +229,7 @@ C以后取消，不会自动恢复B已用的400元；应在C按符合条件的�
   {
     id: "assistant-help", title: "AI助手的使用、配置与不确定性", commands: [],
     sources: ["docs/operations/ai-assistant.md", "docs/operations/ai-question-records.md", "apps/api/src/assistant.ts", "apps/web/src/assistant/AssistantSettingsPage.tsx"],
-    content: `可问操作、查订单/会员/有限日期房态、开正式入口；仅直开本轮支持的表单，其余先开详情，订单不明不猜ID。
-留存明细/退款流水/会员权益无实时查询，须查页面；不确定请管理员核实，不编造规则、按钮、余额、结果。
+    content: `可问操作、查订单/会员/有限日期房态、开正式入口。留存明细/退款流水/会员权益无实时查询，须查页面；不确定请管理员核实，不编造规则、按钮、余额、结果。
 归属门店管理员在设置→AI助手设主用/备用两张卡；测试后保存启用，改连接须重测，可能计费。全局启停立即生效，供应商勾选须保存；刷新先确认放弃草稿/测试结果，运行详情可展开。仅已启用的完整连接可用。“设为主用”互换，保留双方启用状态，无需重填Key；保留对话与上下文，当前回答继续，后续问题按新顺序。保存连接配置仍使旧对话失效。
 首响等待60秒，连续60秒无有效进展才超时；文字、思考、工具增量均可续期，保活心跳不算，持续响应无总时限。停止即取消；停止、断线、退出或权限失效不触发备用。
 短暂故障每问最多重试当前供应商一次，复用已完成查询；主仍失败时最多自动切备用一次，从原问题与历史上下文重答，清除失败草稿与暂存入口，不拼接主的中间回答。切备用后失败不循环；累计4次模型/6次工具预算不重置。普通界面仅思考/查询/回答，最终失败才报错，可用时提供“用备用重新回答”。鉴权/额度故障可直接备用；参数/内容过滤、安全、权限、保存配置、取消不重试。
