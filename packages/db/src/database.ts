@@ -119,7 +119,8 @@ export const currentMigrationNames = [
   "092_exhausted_membership_renewal.sql",
   "093_membership_refund_matching.sql",
   "094_existing_membership_stay_repair.sql",
-  "095_membership_upgrade_repair.sql"
+  "095_membership_upgrade_repair.sql",
+  "096_temporary_room_balance_correction.sql"
 ] as const;
 
 export function databaseUrl(): string {
@@ -3182,6 +3183,14 @@ export async function databaseReady(
             AND trigger.tgfoid = to_regprocedure('qintopia_protect_temporary_other_room_member_chain()')
             AND pg_get_triggerdef(trigger.oid, false) = 'CREATE TRIGGER entitlement_ledger_protect_temporary_other_room_source BEFORE INSERT ON public.entitlement_ledger FOR EACH ROW EXECUTE FUNCTION qintopia_protect_temporary_other_room_member_chain()'
         ) AND EXISTS (
+          SELECT 1 FROM pg_trigger AS trigger
+          WHERE trigger.tgrelid = to_regclass('entitlement_ledger')
+            AND trigger.tgname = 'entitlement_ledger_confirm_temporary_balance'
+            AND NOT trigger.tgisinternal AND trigger.tgenabled IN ('O','A')
+            AND trigger.tgdeferrable AND trigger.tginitdeferred
+            AND trigger.tgfoid = to_regprocedure('qintopia_protect_temporary_other_room_member_chain()')
+            AND pg_get_triggerdef(trigger.oid, false) = 'CREATE CONSTRAINT TRIGGER entitlement_ledger_confirm_temporary_balance AFTER INSERT ON public.entitlement_ledger DEFERRABLE INITIALLY DEFERRED FOR EACH ROW WHEN ((new.entry_type = ''ADJUST''::text)) EXECUTE FUNCTION qintopia_protect_temporary_other_room_member_chain()'
+        ) AND EXISTS (
           SELECT 1
           FROM pg_trigger AS trigger
           WHERE trigger.tgrelid = to_regclass('collection_facts')
@@ -3248,7 +3257,7 @@ export async function databaseReady(
                 ('qintopia_validate_coverage_ownership()', 'e6233bbe4a50a4d6a9eea4311030750a57d3ab2f13e862a0125cae7ed7346a01'),
                 ('qintopia_validate_temporary_other_room_create_order()', '164da03059d257973ee957a3465e1fd4c7d8520d54a04d1db043db9cb9d81b50'),
                 ('qintopia_reject_temporary_other_room_lifecycle_amendment()', 'f48371f00b8377485122ef26f988ace3a1cf6a54711e94937f9c74d45c1f6a54'),
-                ('qintopia_protect_temporary_other_room_member_chain()', '87e5cdf6bb40d74f6b2f24854fb6f9728c89381733063b0acde21bd74f608ca6'),
+                ('qintopia_protect_temporary_other_room_member_chain()', 'e34750bfb1dac4f0bc6457fc83fe95f490f319810300dad59fe27dfc9dda1b43'),
                 ('qintopia_reject_temporary_other_room_funds()', '31abb8a611888eb8364029b30dea6050df13da1df75d6615f923238fb912957f')
             ) AS expected(signature, body_hash)
             WHERE NOT COALESCE((

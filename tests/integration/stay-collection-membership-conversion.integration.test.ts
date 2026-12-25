@@ -3321,6 +3321,12 @@ describe("cross-room membership upgrade", () => {
     expect(await conversionEntitlementBalance(converted.entitlementLotId)).toBe(24);
     expect((await writableOrderView(converted.stay.orderId)).order.status).toBe("CHECKED_OUT");
     await assertConversionCommandStillValid(converted.receipt.commandId);
+    await execute({ commandType: "CORRECT_MEMBER_ENTITLEMENT_BALANCE", input: {
+      propertyId: demo.propertyId, entitlementLotId: converted.entitlementLotId,
+      expectedAvailableBalance: 24, targetAvailableBalance: 25, adjustmentReason: "跨房型升级后补回一晚"
+    } }, "cross-room-balance");
+    expect(await conversionEntitlementBalance(converted.entitlementLotId)).toBe(25);
+    await assertConversionCommandStillValid(converted.receipt.commandId);
   });
 
   it("accepts a continuous multi-room timeline after a pre-conversion room change", async () => {

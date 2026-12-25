@@ -13,7 +13,7 @@ export interface AssistantKnowledgeTopic {
   sources: readonly string[];
   content: string;
 }
-export const assistantKnowledgeRevision = "2026-12-22.2";
+export const assistantKnowledgeRevision = "2026-12-25.1";
 export const assistantKnowledgeBaseline = "1.9.1";
 
 export const assistantKnowledgeTopics: readonly AssistantKnowledgeTopic[] = [
@@ -185,9 +185,9 @@ C以后取消，不会自动恢复B已用的400元；应在C按符合条件的�
   {
     id: "member-stay", title: "会员住宿覆盖、余额与临时其他整间房", commands: ["CORRECT_MEMBER_ENTITLEMENT_BALANCE"],
     sources: ["docs/implementation/spec-private-bath-shared-membership.md", "docs/implementation/spec-step-2c-member-balances-and-stays.md", "待开发项/QinTopia-PMS-会员临时安排其他整间房型-实施规格.md", "apps/web/src/pages/MembersPage.tsx"],
-    content: `会员住宿核对房型、日期、权益和补差。预订冻结、入住核销。余夜是权益，免费范围以覆盖结果为准。
+    content: `核对房型、日期、权益和补差。预订冻结，入住核销，按覆盖结果减免。
 原30夜通用会员在独卫标间与独卫大床每间每晚扣1间夜；例如标间5晚加大床3晚，共用8间夜、余22，不是各有30夜。其他规格按订单快照扣夜。两房型正常入住与换房不需临时安排原因，不重发权益或重算有效期。其他房型仍按原规则核对。
-覆盖不足时查看逐段覆盖和未覆盖部分报价；多份权益重叠须先处理歧义，助手不指定消耗顺序。余额更正在会员权益区填目标剩余数与原因、核对提交，不改档案数字替代流水。
+覆盖不足时查看逐段覆盖和未覆盖部分报价；权益重叠先核实，助手不指定扣减顺序。有更正权限的员工在会员权益区填目标余额和原因，核对提交。临时跨房型也可更正，余11间夜补1晚填12，追加流水保留原核销。临时订单不能续住或再次换房。
 临时安排其他整间房：房态选空整房、建单选会员，勾选临时安排并填原因；唯一有效整房权益须覆盖全部日期，每晚扣原权益1间夜，只占实际房间，不加差价、不改未来适用房型。余额不足不回退现金补差，不用于床位与整房互换、不新增审批。`
   },
   {

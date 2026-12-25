@@ -1651,18 +1651,20 @@ async function buildRawCommandEffect(db: DbExecutor, commandType: CommandType, r
       .select(["entitlement_lots.id", "entitlement_lots.version", "entitlement_lots.contract_id", "entitlement_lots.unit_kind", "entitlement_lots.total_units", "entitlement_lots.expires_on", "entitlement_lots.status", "member_contracts.property_id", "member_contracts.status as contract_status", "member_contracts.version as contract_version"])
       .where("entitlement_lots.id", "=", lotId).where("member_contracts.property_id", "=", propertyId).executeTakeFirst();
     if (!lot) throw new DomainError("NOT_FOUND", "Entitlement lot not found", 404);
-    await rejectTemporaryOtherRoomMemberChainChange(db, propertyId, {
-      memberContractId: lot.contract_id,
-      entitlementLotId: lot.id
-    });
+    if (commandType === "ADJUST_MEMBER_ENTITLEMENT") {
+      await rejectTemporaryOtherRoomMemberChainChange(db, propertyId, {
+        memberContractId: lot.contract_id,
+        entitlementLotId: lot.id
+      });
+    }
     if (lot.contract_status !== "ACTIVE" || lot.status !== "ACTIVE") {
-      throw new DomainError("ENTITLEMENT_CONFLICT", "Only an active member contract and active entitlement lot can be adjusted", 409);
+      throw new DomainError("ENTITLEMENT_CONFLICT", "会员合同或权益未处于生效状态，无法更正余额", 409);
     }
     const expiration = await db.selectFrom("entitlement_ledger").select("fact_id")
       .where("lot_id", "=", lotId).where("entry_type", "=", "EXPIRE").executeTakeFirst();
-    if (expiration) throw new DomainError("ENTITLEMENT_CONFLICT", "An expired entitlement lot cannot be adjusted", 409, false, { expirationFactId: expiration.fact_id });
+    if (expiration) throw new DomainError("ENTITLEMENT_CONFLICT", "会员权益已过期，无法更正余额", 409, false, { expirationFactId: expiration.fact_id });
     if (lot.expires_on < propertyToday) {
-      throw new DomainError("ENTITLEMENT_CONFLICT", "A naturally expired entitlement lot cannot be adjusted", 409, false, { expiresOn: lot.expires_on, propertyToday });
+      throw new DomainError("ENTITLEMENT_CONFLICT", "会员权益已超过有效期，无法更正余额", 409, false, { expiresOn: lot.expires_on, propertyToday });
     }
     const ledger = await db.selectFrom("entitlement_ledger")
       .select(sql<string>`cast(coalesce(sum(quantity_delta), 0) as text)`.as("delta"))

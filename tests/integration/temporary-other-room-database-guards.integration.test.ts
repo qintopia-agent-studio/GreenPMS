@@ -830,6 +830,41 @@ describe.sequential("temporary other-room database guards", () => {
     await expect(lockQuote(ownerlessQuote.quoteId)).rejects.toMatchObject({ code: "ENTITLEMENT_CONFLICT" });
   });
 
+  it("requires the confirmed reason for a runtime balance correction and rolls back a mismatched ledger", async () => {
+    const prepared = await prepareTemporaryOrder("balance-evidence");
+    await confirmTemporaryOrder(prepared);
+    const runtime = createDatabase(runtimeDatabaseUrlForTesting(databaseUrl));
+    const correct = async (before: number, after: number) => {
+      const { preview } = await createCommandPreview(runtime, principal, {
+        commandType: "CORRECT_MEMBER_ENTITLEMENT_BALANCE",
+        input: { propertyId: demo.propertyId, entitlementLotId: prepared.membership.lotId,
+          expectedAvailableBalance: before, targetAvailableBalance: after, adjustmentReason: "现场核对" }
+      }, metadata("balance-preview"));
+      return confirmCommandPreview(runtime, principal, preview.previewId, {
+        propertyId: demo.propertyId, commandType: preview.commandType, confirmation: true,
+        expectedEffectHash: preview.effectHash, reason: { code: "BALANCE_CORRECTION", note: "现场核对" }
+      }, metadata("balance-confirm"));
+    };
+    try {
+      await expect(correct(28, 11)).resolves.toMatchObject({ businessCommitted: true });
+      await expect(correct(11, 12)).resolves.toMatchObject({ businessCommitted: true, result: { quantityDelta: 1 } });
+      await sql.raw(`
+        CREATE FUNCTION test_replace_adjust_reason() RETURNS trigger LANGUAGE plpgsql AS $$
+        BEGIN NEW.reason := '不同的原因'; RETURN NEW; END $$;
+        CREATE TRIGGER test_replace_adjust_reason BEFORE INSERT ON entitlement_ledger
+          FOR EACH ROW WHEN (NEW.entry_type = 'ADJUST') EXECUTE FUNCTION test_replace_adjust_reason();
+      `).execute(db);
+      const before = await businessFactCounts();
+      await expect(correct(12, 13)).resolves.toMatchObject({ businessCommitted: false, executionStatus: "NOT_EXECUTED" });
+      const after = await businessFactCounts();
+      expect(after.lots).toEqual(before.lots);
+      expect(await db.selectFrom("entitlement_ledger").select("fact_id")
+        .where("lot_id", "=", prepared.membership.lotId).where("entry_type", "=", "ADJUST").execute()).toHaveLength(2);
+    } finally {
+      await runtime.destroy();
+    }
+  });
+
   it("serializes a selected-Lot balance change after temporary source resolution", async () => {
     const prepared = await prepareTemporaryOrder("selected-balance-race");
     const balancePreview = await createCommandPreview(db, principal, {
@@ -863,7 +898,7 @@ describe.sequential("temporary other-room database guards", () => {
       expect(balanceReceipt).toMatchObject({
         businessCommitted: false,
         executionStatus: "NOT_EXECUTED",
-        error: { code: "VALIDATION_ERROR" }
+        error: { code: "PREVIEW_STALE" }
       });
     } finally {
       await releaseAdvisoryLock(holder).catch(() => undefined);
@@ -1554,7 +1589,21 @@ describe.sequential("temporary other-room database guards", () => {
         () => ({ ok: true as const }),
         (error: unknown) => ({ ok: false as const, error })
       );
-      await waitForAdvisoryWaiters(2);
+      // The live-member trigger (054) can wait on the member row before the
+      // advisory lock in 052. Verify the actual blocker chain for this insert.
+      await expect.poll(async () => {
+        const result = await sql<{ blocked: boolean }>`
+          SELECT EXISTS (
+            SELECT 1 FROM pg_stat_activity sibling
+            JOIN pg_stat_activity creator ON creator.pid = ANY(pg_blocking_pids(sibling.pid))
+            WHERE sibling.datname = current_database() AND sibling.state = 'active'
+              AND sibling.query LIKE 'insert into "entitlement_lots"%'
+              AND creator.query LIKE 'insert into "orders"%'
+              AND ${holder.pid} = ANY(pg_blocking_pids(creator.pid))
+          ) AS blocked
+        `.execute(db);
+        return result.rows[0]?.blocked;
+      }, { timeout: 3_000, interval: 20 }).toBe(true);
       await releaseAdvisoryLock(holder);
 
       const [createReceipt, siblingOutcome] = await Promise.all([createAttempt, siblingAttempt]);
@@ -1724,11 +1773,14 @@ describe.sequential("temporary other-room database guards", () => {
     expect(await databaseReady(db, ownerReadinessOptions)).toBe(true);
   });
 
-  it("fails readiness when a permanent member-source trigger binding drifts", async () => {
+  it.each([
+    "entitlement_lots_protect_temporary_other_room_source ON entitlement_lots",
+    "entitlement_ledger_confirm_temporary_balance ON entitlement_ledger"
+  ])("fails readiness when a permanent member-source trigger binding drifts: %s", async (binding) => {
     expect(await databaseReady(db, ownerReadinessOptions)).toBe(true);
     const rollback = new Error("rollback member-source trigger probe");
     await expect(db.transaction().execute(async (trx) => {
-      await sql`DROP TRIGGER entitlement_lots_protect_temporary_other_room_source ON entitlement_lots`.execute(trx);
+      await sql.raw(`DROP TRIGGER ${binding}`).execute(trx);
       expect(await databaseReady(trx, ownerReadinessOptions)).toBe(false);
       throw rollback;
     })).rejects.toBe(rollback);
