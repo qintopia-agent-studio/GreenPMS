@@ -2,6 +2,14 @@
 
 每个部署版本使用独立 Git 标签和 GitHub Release，优化说明与升级说明随代码保存。版本规则及发布步骤见 [发布约定](docs/releases/README.md)。
 
+## [1.33.1](https://github.com/qintopia-agent-studio/GreenPMS/compare/v1.33.0...v1.33.1) (2026-12-25)
+
+
+### Bug Fixes
+
+* **membership:** 允许有临时跨房型记录的会员更正余额并保留续住换房限制 ([#186](https://github.com/qintopia-agent-studio/GreenPMS/issues/186)) ([677a72f](https://github.com/qintopia-agent-studio/GreenPMS/commit/677a72f6601ed6e823388b74a17c31c6e30e18e6))
+* **orders:** 恢复单笔已审计退房更正的订单详情读取 ([#188](https://github.com/qintopia-agent-studio/GreenPMS/issues/188)) ([42a7986](https://github.com/qintopia-agent-studio/GreenPMS/commit/42a798681c9c6362c1b25c2ccdaccdf68e4a06ac))
+
 ## [1.33.0](https://github.com/qintopia-agent-studio/GreenPMS/compare/v1.32.1...v1.33.0) (2026-12-22)
 
 
