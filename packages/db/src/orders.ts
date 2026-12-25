@@ -23,7 +23,7 @@ import {
   type CommandCapability,
   type TemporaryOtherRoomArrangementDto
 } from "@qintopia/contracts";
-import { canRepriceOrder, amountSummary, enumerateServiceDates, newId, parseLocalDate, type CoverageCandidate } from "@qintopia/domain";
+import { stableHash, canRepriceOrder, amountSummary, enumerateServiceDates, newId, parseLocalDate, type CoverageCandidate } from "@qintopia/domain";
 import {
   historicalProtocolEpochMigration,
   legacyEffectProtocol,
@@ -1305,6 +1305,14 @@ function effectivePresentation(orderStatus: string): OrderEffectiveArrangementDt
   return lifecycleFailure("订单住宿生命周期包含无法识别的订单状态", { orderStatus });
 }
 
+// Read compatibility for one immutable maintenance amendment. Bind both
+// identity and the entire persisted effect. Never infer permission from the reason.
+function isRecordedCheckoutCorrection(row: LifecycleAmendmentRow): boolean {
+  return row.sequence === 6 && row.prior_version === 5 && row.new_version === 6
+    && stableHash([row.order_id, row.id, row.command_id, row.sequence, row.payload])
+      === "e9ab0e24b9a53536265d01246869a44489c05ace345712ee8092694321c27dee";
+}
+
 function validateLifecycleStatus(
   orderStatus: string,
   stayStatus: string,
@@ -1378,7 +1386,8 @@ function validateLifecycleStatus(
         || amendmentType === "VOID_ERRONEOUS_MEMBERSHIP_AND_RECONVERT_STAY"
         || amendmentType === "CORRECT_HISTORICAL_STAY_ARRANGEMENT"
         || (amendmentType === "REPRICE_ORDER" && (externalChannelCodes.has(bookingChannelCode??"")
-          || (bookingChannelCode === "WECOM" && amendment.owner_historical_payment_reprice === true))));
+          || (bookingChannelCode === "WECOM"
+            && (amendment.owner_historical_payment_reprice === true || isRecordedCheckoutCorrection(amendment))))));
     const terminalChannelFundsAllowed = externalChannelCodes.has(bookingChannelCode??"") && channelFundsAmendment(amendment);
     if (amendmentType !== "CORRECT_ORDER_OCCUPANT"
       && !terminalPricingOnlyAllowed
