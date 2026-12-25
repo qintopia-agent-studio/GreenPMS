@@ -2,6 +2,13 @@
 
 每个部署版本使用独立 Git 标签和 GitHub Release，优化说明与升级说明随代码保存。版本规则及发布步骤见 [发布约定](docs/releases/README.md)。
 
+## [1.35.0](https://github.com/qintopia-agent-studio/GreenPMS/compare/v1.34.0...v1.35.0) (2026-12-25)
+
+
+### Features
+
+* **auth:** 对齐普通员工与管理员业务接口并限制密钥管理为网页登录 ([#192](https://github.com/qintopia-agent-studio/GreenPMS/issues/192)) ([39f2d0e](https://github.com/qintopia-agent-studio/GreenPMS/commit/39f2d0ef13817b0cf7e10bdbdf9a5ec083008f80))
+
 ## [1.34.0](https://github.com/qintopia-agent-studio/GreenPMS/compare/v1.33.1...v1.34.0) (2026-12-25)
 
 
