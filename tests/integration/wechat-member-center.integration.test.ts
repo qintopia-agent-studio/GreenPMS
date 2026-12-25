@@ -111,7 +111,7 @@ it("binds a verified WeChat session to one member, projects only entitlements an
   const binding = await owner.selectFrom("wechat_member_bindings").select(["id","verified_by","verification"]).executeTakeFirstOrThrow();
   expect(binding).toMatchObject({ verified_by: null, verification: "SMS_OTP" });
   const payload = { action: "REVOKE", bindingId: binding.id };
-  expect((await app.inject({ method: "POST", url: staffUrl(demo.memberId), headers: { authorization: "Bearer " + demo.administratorWriteToken }, payload })).statusCode).toBe(403);
+  expect((await app.inject({ method: "POST", url: staffUrl(demo.memberId), headers: { authorization: "Bearer " + demo.readToken }, payload })).statusCode).toBe(403);
   expect((await app.inject({ method: "POST", url: staffUrl(demo.memberId).replace(demo.propertyId, "other"), cookies: staff, payload })).statusCode).toBe(403);
   expect((await app.inject({ method: "POST", url: staffUrl(demo.memberId), cookies: staff, payload: { action: "BIND", method: "IN_PERSON", code: "1234567890" } })).statusCode).toBe(400);
   const response = await app.inject({ url: root, cookies: alice });
@@ -127,7 +127,12 @@ it("binds a verified WeChat session to one member, projects only entitlements an
   expect((await app.inject({ method: "POST", url: root + "/subscription", cookies: alice, headers: { origin: "https://other.example" }, payload: { enabled: true, template: "expiry-test" } })).statusCode).toBe(403);
   expect((await app.inject({ url: root, cookies: await authorize("alice") })).json().status).toBe("BOUND");
   expect(sendCode).toHaveBeenCalledTimes(1);
-  expect((await app.inject({ method: "POST", url: staffUrl(demo.memberId), cookies: staff, payload })).statusCode).toBe(200);
+  const revoke = () => app.inject({ method: "POST", url: staffUrl(demo.memberId), headers: { authorization: "Bearer " + demo.writeToken }, payload });
+  const ceiling = await owner.deleteFrom("token_command_ceilings").where("token_id","=","token_demo_write")
+    .where("command_type","=","MANAGE_WECHAT_BINDINGS").returningAll().executeTakeFirstOrThrow();
+  try { expect((await revoke()).statusCode).toBe(403); }
+  finally { await owner.insertInto("token_command_ceilings").values(ceiling).execute(); }
+  expect((await revoke()).statusCode).toBe(200);
   expect((await app.inject({ url: root, cookies: alice })).json().status).toBe("SIGNED_OUT");
 });
 const ops = (area: string) => "/api/v1/properties/" + demo.propertyId + "/member-" + area;

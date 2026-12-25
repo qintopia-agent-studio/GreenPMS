@@ -1,3 +1,4 @@
+import { adminCookie, insertAdminSession } from "../helpers/admin-session.ts";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { FastifyInstance } from "fastify";
 import { FormatRegistry } from "@sinclair/typebox";
@@ -123,7 +124,7 @@ function shiftLocalDate(value: string, days: number): string {
 function headers(prefix: string, token: string = demo.writeToken) {
   sequence += 1;
   return {
-    authorization: `Bearer ${token}`,
+    ...(token === adminCookie ? { cookie: `qintopia_session=${adminCookie}` } : { authorization: `Bearer ${token}` }),
     "content-type": "application/json",
     "idempotency-key": `${prefix}-${sequence}`,
     "x-correlation-id": `${prefix}-${sequence}`
@@ -234,6 +235,7 @@ beforeAll(async () => {
   process.env.BEARER_AUTH_RATE_LIMIT_MAX = "5000";
   FormatRegistry.Set("date-time", (value) => typeof value === "string" && Number.isFinite(Date.parse(value)));
   db = await resetDatabase(effectContractDatabaseUrl);
+  await insertAdminSession(db);
   app = await buildServer(db);
   await app.ready();
 });
@@ -785,17 +787,17 @@ describe("Command effect HTTP contract", () => {
       commandCeiling: [],
       expiresAt: "2029-01-01T00:00:00.000Z",
       tokenSecret: newOpaqueSecret("qtp")
-    }, demo.administratorWriteToken);
+    }, adminCookie);
     await capture("ROTATE_TOKEN", {
       propertyId: demo.propertyId,
       tokenId: "token_demo_read",
       commandCeiling: [],
       tokenSecret: newOpaqueSecret("qtp")
-    }, demo.administratorWriteToken);
+    }, adminCookie);
     await capture("REVOKE_TOKEN", {
       propertyId: demo.propertyId,
       tokenId: "token_demo_read"
-    }, demo.administratorWriteToken);
+    }, adminCookie);
 
     const priced = await quote({ arrivalDate: "2028-04-10", departureDate: "2028-04-14" });
     const createOrder = await capture("CREATE_ORDER", {

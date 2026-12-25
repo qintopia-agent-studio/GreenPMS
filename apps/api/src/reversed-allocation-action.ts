@@ -9,7 +9,7 @@ import { dirname } from "node:path";
 import { request as localRequest } from "node:http";
 import { reconciliationSocket } from "../../../packages/db/src/maintenance/reconciliation-web.ts";
 import { requirePrincipal, sessionCookieName } from "./auth.ts";
-import { staffSessionContext } from "./account-management.ts";
+import { reconciliationActor } from "./account-management.ts";
 import { ErrorResponse, Id } from "./schemas.ts";
 
 const hash = Type.String({ pattern: "^[a-f0-9]{64}$" });
@@ -119,7 +119,7 @@ export function registerReconciliationAction(
       if (mode === "execute" ? !ticket || confirmation !== true : ticket !== undefined || confirmation !== undefined)
         throw new DomainError("VALIDATION_ERROR", "请先预览，再确认本次核销", 400);
       const { orderId, billId } = request.params as { orderId: string; billId: string };
-      const actor = await staffSessionContext(db, principal, propertyId);
+      const actor = await reconciliationActor(db, principal, propertyId);
       const scope = { property: propertyId, order: orderId, bill: billId };
       const singleAdmin = actor.profile === "ADMIN";
       const nomination = singleAdmin ? undefined : await latestReview(db, scope);
@@ -146,7 +146,7 @@ export function registerReconciliationAction(
         mode,
         ticket,
         sessionId: principal.credentialId,
-        secret: request.cookies[sessionCookieName],
+        secret: principal.credentialType === "TOKEN" ? request.headers.authorization!.slice(7).trim() : request.cookies[sessionCookieName],
       });
     },
   );

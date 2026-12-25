@@ -1,3 +1,4 @@
+import { adminCookie, insertAdminSession } from "../helpers/admin-session.ts";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { readdir, readFile } from "node:fs/promises";
 import { resolve } from "node:path";
@@ -59,7 +60,8 @@ function setTestEnvironment(name: string, value: string): void {
   process.env[name] = value;
 }
 
-function authHeaders(token: string) {
+function authHeaders(token: string): Record<string, string> {
+  if (token === adminCookie) return { cookie: `qintopia_session=${adminCookie}`, "content-type": "application/json" };
   return { authorization: `Bearer ${token}`, "content-type": "application/json" };
 }
 
@@ -255,6 +257,7 @@ beforeAll(async () => {
     }
   ]).execute();
   await reconcileStaffProfileManifest(db, "demo");
+  await insertAdminSession(db);
   app = await buildServer(db);
   await app.ready();
 }, 120_000);
@@ -674,9 +677,32 @@ describe("HTTP security contract", () => {
     expect(recovered.json()).toMatchObject({ receiptId: firstReceipt.receiptId, commandId: firstReceipt.commandId });
   });
 
+  it("issues only individually selected business permissions from web and rejects credential delegation", async () => {
+    const secret = newOpaqueSecret("qtp");
+    const input = {
+      propertyId: demo.propertyId, subjectId: demo.administratorSubjectId,
+      label: "Scoped business", accessCeiling: "WRITE", expiresAt: "2029-01-01T00:00:00.000Z", tokenSecret: secret
+    };
+    for (const command of ["ISSUE_TOKEN","ROTATE_TOKEN","REVOKE_TOKEN"]) {
+      const invalid = await previewCommand(adminCookie, "ISSUE_TOKEN", { ...input, commandCeiling: [command] }, "credential-delegation");
+      expect(invalid.response.statusCode).toBe(400);
+    }
+    const commandCeiling = ["MANAGE_MEMBER_NOTIFICATIONS", "MANAGE_MEMBERSHIP_CATALOG", "MANAGE_WECHAT_BOOKINGS"];
+    await executeCommand(adminCookie, "ISSUE_TOKEN", { ...input, commandCeiling }, "scoped-admin");
+    const headers = { authorization: `Bearer ${secret}` };
+    const me = await app.inject({ url: "/api/v1/me", headers });
+    expect(me.json().allowedActions[demo.propertyId].sort()).toEqual([...commandCeiling].sort());
+    const base = `/api/v1/properties/${demo.propertyId}`;
+    expect((await app.inject({ url: base + "/member-notifications", headers })).statusCode).toBe(200);
+    expect((await app.inject({ url: base + "/membership-catalog", headers })).statusCode).toBe(200);
+    // Booking access requires the original CREATE_ORDER permission as well.
+    expect((await app.inject({ url: base + "/member-bookings", headers })).statusCode).toBe(403);
+    expect((await app.inject({ url: base + "/membership-versions", headers })).statusCode).toBe(403);
+  });
+
   it("accepts a client-provisioned Token secret without persisting or returning it", async () => {
     const secret = newOpaqueSecret("qtp");
-    const flow = await executeCommand(demo.administratorWriteToken, "ISSUE_TOKEN", {
+    const flow = await executeCommand(adminCookie, "ISSUE_TOKEN", {
       propertyId: demo.propertyId,
       subjectId: demo.agentSubjectId,
       label: "One response Token",
@@ -701,12 +727,12 @@ describe("HTTP security contract", () => {
     const receipt = await app.inject({
       method: "GET",
       url: `/api/v1/receipts/${flow.confirmation.body.receiptId}`,
-      headers: { authorization: `Bearer ${demo.administratorWriteToken}` }
+      headers: { cookie: `qintopia_session=${adminCookie}` }
     });
     const commandResult = await app.inject({
       method: "GET",
       url: `/api/v1/command-results?propertyId=${demo.propertyId}&commandType=ISSUE_TOKEN&idempotencyKey=${flow.confirmation.headers["idempotency-key"]}`,
-      headers: { authorization: `Bearer ${demo.administratorWriteToken}` }
+      headers: { cookie: `qintopia_session=${adminCookie}` }
     });
     expect([replay.statusCode, receipt.statusCode, commandResult.statusCode]).toEqual([200, 200, 200]);
     expect(JSON.stringify([replay.json(), receipt.json(), commandResult.json()])).not.toContain(secret);
@@ -734,21 +760,21 @@ describe("HTTP security contract", () => {
 
   it("supports client-provisioned secret rotation without persisting a recoverable secret", async () => {
     const oldSecret = newOpaqueSecret("qtp");
-    const issued = await executeCommand(demo.administratorWriteToken, "ISSUE_TOKEN", {
+    const issued = await executeCommand(adminCookie, "ISSUE_TOKEN", {
       propertyId: demo.propertyId,
       subjectId: demo.administratorSubjectId,
       label: "Client rotation source",
       accessCeiling: "WRITE",
-      commandCeiling: ["ROTATE_TOKEN"],
+      commandCeiling: ["LOCK_MAINTENANCE"],
       expiresAt: "2029-01-01T00:00:00.000Z",
       tokenSecret: oldSecret
     }, "client-rotation-issue");
     const oldTokenId = issued.confirmation.body.result?.tokenId as string;
     const clientSecret = newOpaqueSecret("qtp");
-    const rotated = await executeCommand(oldSecret, "ROTATE_TOKEN", {
+    const rotated = await executeCommand(adminCookie, "ROTATE_TOKEN", {
       propertyId: demo.propertyId,
       tokenId: oldTokenId,
-      commandCeiling: ["ROTATE_TOKEN"],
+      commandCeiling: ["LOCK_MAINTENANCE"],
       tokenSecret: clientSecret
     }, "client-rotation");
     expect(rotated.confirmation.body.result).not.toHaveProperty("tokenSecret");
@@ -769,7 +795,7 @@ describe("HTTP security contract", () => {
     const recovered = await app.inject({
       method: "GET",
       url: `/api/v1/command-results?propertyId=${demo.propertyId}&commandType=ROTATE_TOKEN&idempotencyKey=${rotated.confirmation.headers["idempotency-key"]}`,
-      headers: { authorization: `Bearer ${clientSecret}` }
+      headers: { cookie: `qintopia_session=${adminCookie}` }
     });
     expect(recovered.statusCode).toBe(200);
     expect(recovered.json()).toMatchObject({ receiptId: rotated.confirmation.body.receiptId, executionStatus: "EXECUTED" });
@@ -777,7 +803,7 @@ describe("HTTP security contract", () => {
     expect(JSON.stringify(recovered.json())).not.toContain(clientSecret);
   });
 
-  it("prevents a WRITE Token from creating or rotating beyond its own expiry at Preview and Confirm", async () => {
+  it("blocks legacy administration at Preview and Confirm while permitting web revocation", async () => {
     const shortSecret = newOpaqueSecret("qtp");
     const shortTokenId = "token_security_short_expiry";
     await db.insertInto("api_tokens").values({
@@ -814,7 +840,7 @@ describe("HTTP security contract", () => {
     expect(await db.selectFrom("api_tokens").select("id").where("secret_hash", "=", sha256(deniedPreviewSecret)).executeTakeFirst()).toBeUndefined();
 
     const confirmSecret = newOpaqueSecret("qtp");
-    const pending = await previewCommand(demo.administratorWriteToken, "ISSUE_TOKEN", {
+    const pending = await previewCommand(adminCookie, "ISSUE_TOKEN", {
       propertyId: demo.propertyId,
       subjectId: demo.agentSubjectId,
       label: "Expiry escalation at Confirm",
@@ -832,6 +858,13 @@ describe("HTTP security contract", () => {
     expect(await commandArtifactCounts()).toEqual(artifactsBeforeDeniedConfirm);
     expect(await securityAuditCount()).toBe(auditsBeforeDeniedConfirm + 1);
     expect(await db.selectFrom("api_tokens").select("id").where("secret_hash", "=", sha256(confirmSecret)).executeTakeFirst()).toBeUndefined();
+
+    const legacyMe = await app.inject({ url: "/api/v1/me", headers: authHeaders(shortSecret) });
+    expect(legacyMe.json().allowedActions[demo.propertyId]).toEqual([]);
+    await executeCommand(adminCookie, "REVOKE_TOKEN", {
+      propertyId: demo.propertyId, tokenId: shortTokenId
+    }, "legacy-revoke");
+    expect((await app.inject({ url: "/api/v1/me", headers: authHeaders(shortSecret) })).statusCode).toBe(401);
 
     const sessionCookie = newOpaqueSecret("qts");
     await db.insertInto("web_sessions").values({
@@ -1072,7 +1105,7 @@ describe("HTTP security contract", () => {
     const before = await commandArtifactCounts();
     const securityAuditsBefore = await securityAuditCount();
     for (const subjectId of [secondPropertyOnlySubjectId, "subject_security_missing_foreign"]) {
-      const response = await previewCommand(demo.administratorWriteToken, "ISSUE_TOKEN", {
+      const response = await previewCommand(adminCookie, "ISSUE_TOKEN", {
         propertyId: demo.propertyId,
         subjectId,
         label: "Foreign subject enumeration probe",
@@ -1088,7 +1121,7 @@ describe("HTTP security contract", () => {
     const tokenIds = ["token_security_second_scope", "token_security_missing_foreign"];
     for (const commandType of ["ROTATE_TOKEN", "REVOKE_TOKEN"] as const) {
       for (const tokenId of tokenIds) {
-        const response = await previewCommand(demo.administratorWriteToken, commandType, {
+        const response = await previewCommand(adminCookie, commandType, {
           propertyId: demo.propertyId,
           tokenId,
           ...(commandType === "ROTATE_TOKEN" ? { commandCeiling: ["LOCK_MAINTENANCE"], tokenSecret: newOpaqueSecret("qtp") } : {})
@@ -1103,7 +1136,7 @@ describe("HTTP security contract", () => {
 
   it("revalidates grant downgrade and Token revocation before Confirm or replay", async () => {
     const windowSecret = newOpaqueSecret("qtp");
-    const issued = await executeCommand(demo.administratorWriteToken, "ISSUE_TOKEN", {
+    const issued = await executeCommand(adminCookie, "ISSUE_TOKEN", {
       propertyId: demo.propertyId,
       subjectId: demo.agentSubjectId,
       label: "Authorization window Token",
@@ -1155,7 +1188,7 @@ describe("HTTP security contract", () => {
       reason: "Revocation before Confirm"
     }, "revocation-pending");
     expect(pendingRevocation.response.statusCode).toBe(200);
-    await executeCommand(demo.administratorWriteToken, "REVOKE_TOKEN", {
+    await executeCommand(adminCookie, "REVOKE_TOKEN", {
       propertyId: demo.propertyId,
       tokenId: windowTokenId
     }, "authorization-window-revoke");
@@ -1170,7 +1203,7 @@ describe("HTTP security contract", () => {
     const invalid = await app.inject({
       method: "POST",
       url: "/api/v1/command-previews",
-      headers: writeHeaders(demo.administratorWriteToken, "invalid-expiry"),
+      headers: writeHeaders(adminCookie, "invalid-expiry"),
       payload: {
         commandType: "ISSUE_TOKEN",
         input: {
@@ -1186,7 +1219,7 @@ describe("HTTP security contract", () => {
     });
     expect(invalid.statusCode).toBe(400);
     expect(invalid.json().code).toBe("VALIDATION_ERROR");
-    const past = await previewCommand(demo.administratorWriteToken, "ISSUE_TOKEN", {
+    const past = await previewCommand(adminCookie, "ISSUE_TOKEN", {
       propertyId: demo.propertyId,
       subjectId: demo.agentSubjectId,
       label: "Past expiry",
@@ -1200,7 +1233,7 @@ describe("HTTP security contract", () => {
     const rotationWithoutClientSecret = await app.inject({
       method: "POST",
       url: "/api/v1/command-previews",
-      headers: writeHeaders(demo.administratorWriteToken, "rotation-without-client-secret"),
+      headers: writeHeaders(adminCookie, "rotation-without-client-secret"),
       payload: {
         commandType: "ROTATE_TOKEN",
         input: { propertyId: demo.propertyId, tokenId: "token_demo_write", commandCeiling: ["LOCK_MAINTENANCE"] }
@@ -1260,6 +1293,7 @@ describe("HTTP security contract", () => {
       expect(Value.Check(ReceiptSchema, {
         receiptId: `receipt_details_${index}`,
         commandId: `command_details_${index}`,
+        commandType: "CHECK_OUT",
         executionStatus: "NOT_EXECUTED",
         businessCommitted: false,
         correlationId: `details-${index}`,

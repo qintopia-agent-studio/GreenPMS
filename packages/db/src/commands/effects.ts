@@ -1,3 +1,4 @@
+import { isCredentialManagement } from "@qintopia/contracts";
 import { exhaustedMembership } from "./membership-renewal.ts";
 import { addMembershipValidity } from "@qintopia/domain";
 import { buildMembershipCatalogEffect, requireMembershipProduct } from "../membership-catalog.ts";
@@ -133,7 +134,7 @@ function optionalCommandCeiling(input: Record<string, unknown>): CommandCapabili
     throw new DomainError("VALIDATION_ERROR", "commandCeiling must be an array of exact command names");
   }
   const normalized = [...new Set(value.map((entry) => (entry as string).trim()))].sort();
-  if (normalized.some((entry) => !isHumanGrantableCommandCapability(entry))) {
+  if (normalized.some((entry) => !isHumanGrantableCommandCapability(entry) || isCredentialManagement(entry))) {
     throw new DomainError("VALIDATION_ERROR", "commandCeiling contains a non-grantable command");
   }
   return normalized as CommandCapability[];
@@ -187,6 +188,7 @@ function executableCommandCeilingFromGrants(grants: ReadonlyArray<{
   command_class: string;
 }>): CommandCapability[] {
   return sortedUniqueStrings(grants.flatMap((grant) => grant.command_class === "HUMAN_COMMAND"
+    && !isCredentialManagement(grant.command_type)
     && isHumanGrantableCommandCapability(grant.command_type)
     && commandFeatureEnabled(grant.command_type)
     ? [grant.command_type]

@@ -5,7 +5,7 @@ import type { Database } from "./schema.ts";
 export async function roomCatalogReady(db: Kysely<Database>): Promise<boolean> {
   const result = await sql<{ ready: boolean }>`
     WITH expected(signature, body_hash, definer) AS (VALUES
-      ('qintopia_apply_room_catalog(text,jsonb,text)', 'b264c78496af279f37ca7c5a71bf950ef5cb678df0bb37ff8cea0e3762655676', true),
+      ('qintopia_apply_room_catalog(text,jsonb,text)', '7076020ec0813b7acf3b278ce38454ce9e06062f53f414e35099a2d97510c61e', true),
       ('qintopia_catalog_claim_guard()', '1033b51a86b2c9b4e0993d4beff320b52673fb0024586e31e6884117d37abc4c', false),
       ('qintopia_catalog_commit_guard()', 'e6c37d102859981effd43d6fde238fe864c9826f50982fc34f3c6320bdb7af46', false)
     ) SELECT NOT EXISTS (

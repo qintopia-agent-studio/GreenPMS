@@ -10,7 +10,7 @@ export async function membershipCatalogReady(db: Kysely<Database>): Promise<bool
       ('qintopia_membership_catalog_identity()', '8080a94f9cfe49618e918398895ea3c0a1c9091a29401c31bd0e4381f5559ed8',false,'v',false),
       ('qintopia_membership_validity_snapshot_guard()', '5f301a7bce0621ea4eb0ce8f3a31d3834657384a83155b9e029747f085e9c6f4',false,'v',false),
       ('qintopia_membership_validity_valid(text)', '90a80e9988ef906f6641d3ef8fc403ca9476746b682c647ceae54ccd34815a67',false,'i',true),
-      ('qintopia_apply_membership_catalog(text,jsonb,text)', 'bdac43627f76b7d3836ab38ba7fda35214963d87b79d1d3fb9b3ac2c09c3ad7c',true,'v',true),
+      ('qintopia_apply_membership_catalog(text,jsonb,text)', 'a567554f7246e84c245adc3a9b27722eaa8898af5b6e872b41125047f614e5e9',true,'v',true),
       ('qintopia_membership_catalog_commit_guard()', '93650ec399af471655fa4f7a039b1d8bf8078a76c1ab8512048f0690a8d101cd',false,'v',false)
     ) SELECT NOT EXISTS (
       SELECT 1 FROM expected LEFT JOIN pg_proc p ON p.oid=to_regprocedure(signature)
@@ -47,7 +47,7 @@ export async function membershipCatalogReady(db: Kysely<Database>): Promise<bool
     AND EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid='membership_product_catalog'::regclass AND contype='f' AND convalidated
       AND pg_get_constraintdef(oid)='FOREIGN KEY (current_product_id, code) REFERENCES membership_products(id, code)')
     AND EXISTS (SELECT 1 FROM command_catalog WHERE command_type='MANAGE_MEMBERSHIP_CATALOG' AND command_class='HUMAN_COMMAND')
-    AND EXISTS (SELECT 1 FROM staff_command_profile_catalog WHERE profile='ADMIN' AND command_type='MANAGE_MEMBERSHIP_CATALOG' AND NOT token_default)
+    AND EXISTS (SELECT 1 FROM staff_command_profile_catalog WHERE profile='ADMIN' AND command_type='MANAGE_MEMBERSHIP_CATALOG' AND token_default)
     AS ready
   `.execute(db);
   return result.rows[0]?.ready === true;

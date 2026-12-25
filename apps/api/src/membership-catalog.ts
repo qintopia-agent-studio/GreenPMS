@@ -19,7 +19,7 @@ export function registerMembershipCatalog(app: FastifyInstance, db: Kysely<Datab
       .where("property_id", "=", id).where("profile", "=", "ADMIN").executeTakeFirst();
     const grant = await db.selectFrom("subject_command_grants").select("command_type").where("subject_id", "=", principal.subjectId)
       .where("property_id", "=", id).where("command_type", "=", "MANAGE_MEMBERSHIP_CATALOG").executeTakeFirst();
-    if (principal.credentialType !== "SESSION" || !admin || !grant) throw new DomainError("INSUFFICIENT_ACCESS", "仅管理员登录后可管理会员产品", 403);
+    if ((principal.credentialType === "TOKEN" && !principal.tokenCommandCeiling?.has("MANAGE_MEMBERSHIP_CATALOG")) || !admin || !grant) throw new DomainError("INSUFFICIENT_ACCESS", "仅获授权管理员可管理会员产品", 403);
     return readMembershipCatalog(db, id);
   });
   app.get("/api/v1/properties/:id/membership-versions", { schema: { tags: ["queries"], params: Type.Object({ id: Type.String({ minLength: 1, maxLength: 160 }) }, { additionalProperties: false }), response: { 200: Type.Array(MembershipProductRowSchema), 400: ErrorResponse, 401: ErrorResponse, 403: ErrorResponse, 500: ErrorResponse, 429: ErrorResponse, 503: ErrorResponse } } }, async request => {
@@ -30,7 +30,7 @@ export function registerMembershipCatalog(app: FastifyInstance, db: Kysely<Datab
       .where("property_id", "=", id).where("profile", "=", "ADMIN").executeTakeFirst();
     const grant = await db.selectFrom("subject_command_grants").select("command_type").where("subject_id", "=", principal.subjectId)
       .where("property_id", "=", id).where("command_type", "=", "BACKFILL_HISTORICAL_MEMBERSHIP").executeTakeFirst();
-    if (principal.credentialType !== "SESSION" || !admin || !grant) throw new DomainError("INSUFFICIENT_ACCESS", "仅获授权管理员可查询历史补录产品", 403);
+    if ((principal.credentialType === "TOKEN" && !principal.tokenCommandCeiling?.has("BACKFILL_HISTORICAL_MEMBERSHIP")) || !admin || !grant) throw new DomainError("INSUFFICIENT_ACCESS", "仅获授权管理员可查询历史补录产品", 403);
     return membershipProductsForProperty(db, id, true);
   });
 

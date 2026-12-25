@@ -1,3 +1,4 @@
+import { isCredentialManagement } from "@qintopia/contracts";
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { Copy, KeyRound, RefreshCw, ShieldOff, Trash2 } from "lucide-react";
 import { Link } from "react-router-dom";
@@ -49,8 +50,7 @@ export function tokenCommandCeilingOptions(
 ): CommandCapability[] {
   const current = currentCommandCeiling ? new Set(currentCommandCeiling) : undefined;
   return targetCommandGrants.filter((commandType, index) => targetCommandGrants.indexOf(commandType) === index
-    // Room catalog management requires an administrator browser session.
-    && commandType !== "MANAGE_ROOM_CATALOG"
+    && !isCredentialManagement(commandType)
     && callerAllowedActions.has(commandType)
     && (!current || current.has(commandType)));
 }
@@ -60,7 +60,7 @@ export function tokenCommandCeilingForSubmit(
   selectedCommands: readonly CommandCapability[]
 ): CommandCapability[] {
   if (accessCeiling === "READ") return [];
-  return [...new Set(selectedCommands)];
+  return [...new Set(selectedCommands)].filter(command => !isCredentialManagement(command));
 }
 
 export const operatorTokenCommands = [
@@ -79,7 +79,8 @@ export const tokenCommandGroups = [
   { title: "住宿收退款", commands: ["RECORD_COLLECTION", "RECORD_REFUND", "REVERSE_FACT", "RELEASE_REVERSED_LODGING_ALLOCATION"] },
   { title: "房务", commands: ["LOCK_MAINTENANCE", "RELEASE_MAINTENANCE", "COMPLETE_CLEANING"] },
   { title: "管理员纠错", commands: ["CORRECT_ORDER_OCCUPANT", "CORRECT_HISTORICAL_STAY_ARRANGEMENTS", "CORRECT_MEMBER_PROFILE", "CORRECT_MEMBERSHIP_EFFECTIVE_DATE", "BACKFILL_HISTORICAL_MEMBERSHIP", "VOID_ERRONEOUS_MEMBERSHIP_AND_RECONVERT_STAY", "REVOKE_CHECK_OUT"] },
-  { title: "访问密钥管理", commands: ["ISSUE_TOKEN", "ROTATE_TOKEN", "REVOKE_TOKEN"] }
+  { title: "服务号与核销（逐项授权）", commands: ["MANAGE_WECHAT_BOOKINGS", "MANAGE_WECHAT_BINDINGS", "RECONCILE_ORIGINAL_BILL"] },
+  { title: "管理员业务（逐项授权）", commands: ["MANAGE_ROOM_CATALOG", "MANAGE_MEMBERSHIP_CATALOG", "DELETE_MEMBER", "MANAGE_MEMBER_NOTIFICATIONS", "REPAIR_EXISTING_MEMBERSHIP"] }
 ] as const satisfies readonly { title: string; commands: readonly CommandCapability[] }[];
 
 export function selectOperatorTokenCommands(current: readonly CommandCapability[], options: readonly CommandCapability[], checked: boolean): CommandCapability[] {

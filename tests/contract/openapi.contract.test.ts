@@ -1,3 +1,5 @@
+import { enabledAdministratorTokenCommandGrants, ordinaryStaffCommandGrants, commandFeatureEnabled } from "@qintopia/domain";
+import { adminCookie, insertAdminSession } from "../helpers/admin-session.ts";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { FastifyInstance } from "fastify";
 import type { Kysely } from "kysely";
@@ -108,7 +110,7 @@ const commandInputContract: Record<Exclude<PublicCommandEnvelopeType, "MANAGE_RO
     required: ["propertyId", "orderId", "memberId", "membershipProductId", "collectionFactIds", "agreedPriceMinor"],
     properties: [
       "propertyId", "orderId", "memberId", "membershipProductId", "collectionFactIds", "agreedPriceMinor",
-      "priceAdjustmentReason", "remainingPaymentTransactionReference", "remainingPaymentNote", "temporaryOtherRoomReason"
+      "priceAdjustmentReason", "remainingPaymentTransactionReference", "remainingPaymentNote", "temporaryOtherRoomReason", "existingMembershipOrderId", "repairFromFirstNight"
     ]
   },
   REVERSE_FACT: { required: ["propertyId", "orderId", "reversesFactId", "note"], properties: ["propertyId", "orderId", "reversesFactId", "note", "releaseExternalPaymentAllocation", "allocationHandling"] },
@@ -153,6 +155,7 @@ function nestedSchemaObjects(schema: unknown): JsonSchema[] {
 
 beforeAll(async () => {
   database = await resetTestDatabase();
+  await insertAdminSession(database);
   await database.insertInto("properties").values({
     id: catalogWithoutImportPropertyId,
     code: "QTP-NO-CATALOG",
@@ -181,7 +184,7 @@ describe("OpenAPI 3.1 command contract", () => {
     const previewResponse = await app.inject({
       method: "POST", url: "/api/v1/command-previews",
       headers: {
-        authorization: `Bearer ${token}`, "content-type": "application/json",
+        ...(token === adminCookie ? { cookie: `qintopia_session=${adminCookie}` } : { authorization: `Bearer ${token}` }), "content-type": "application/json",
         "idempotency-key": `contract-preview-${commandSequence}`, "x-correlation-id": `contract-${commandSequence}`
       },
       payload: { commandType, input }
@@ -191,7 +194,7 @@ describe("OpenAPI 3.1 command contract", () => {
     const confirmResponse = await app.inject({
       method: "POST", url: `/api/v1/command-previews/${preview.previewId}/confirm`,
       headers: {
-        authorization: `Bearer ${token}`, "content-type": "application/json",
+        ...(token === adminCookie ? { cookie: `qintopia_session=${adminCookie}` } : { authorization: `Bearer ${token}` }), "content-type": "application/json",
         "idempotency-key": `contract-confirm-${commandSequence}`, "x-correlation-id": `contract-${commandSequence}`
       },
       payload: {
@@ -218,6 +221,26 @@ describe("OpenAPI 3.1 command contract", () => {
     const missingApi = await app.inject({ method: "GET", url: "/api/v1/does-not-exist" });
     expect(missingApi.statusCode).toBe(404);
     expect(missingApi.json()).toMatchObject({ code: "NOT_FOUND", retryable: false });
+  });
+
+  it("exposes the enabled role capabilities and scoped business routes without credential management", async () => {
+    const routes = (await app.inject({ url: "/api/v1/openapi.json" })).json().paths;
+    for (const path of [
+      "/api/v1/properties/{property}/member-bookings/{id}/decision",
+      "/api/v1/wechat-member-bindings/{property}/{member}",
+      "/api/v1/properties/{property}/member-notifications",
+      "/api/v2/orders/{orderId}/unreleased-reversals/{billId}/action",
+      "/api/v2/orders/{orderId}/unreleased-reversals/{billId}/review",
+      "/api/v1/account-management", "/api/v1/properties/{id}/room-rate-trial"
+    ]) expect(routes[path]?.post?.requestBody, path).toBeDefined();
+    for (const [token, grants] of [
+      [demo.writeToken, ordinaryStaffCommandGrants.filter(commandFeatureEnabled)],
+      [demo.administratorWriteToken, enabledAdministratorTokenCommandGrants]
+    ] as const) {
+      const response = await app.inject({ url: "/api/v1/me", headers: { authorization: `Bearer ${token}` } });
+      expect(response.statusCode).toBe(200);
+      expect(response.json().allowedActions[demo.propertyId].sort()).toEqual([...grants].sort());
+    }
   });
 
   it("publishes versioned query, preview/confirm, receipt, fact, and recovery endpoints", async () => {
@@ -2073,7 +2096,7 @@ describe("OpenAPI 3.1 command contract", () => {
 
   it("enforces narrowed Token issuance and immediate rotation/revocation", async () => {
     const readSecret = newOpaqueSecret("qtp");
-    const readIssue = await command(demo.administratorWriteToken, "ISSUE_TOKEN", {
+    const readIssue = await command(adminCookie, "ISSUE_TOKEN", {
       propertyId: demo.propertyId, subjectId: demo.agentSubjectId, label: "Contract read token",
       accessCeiling: "READ", commandCeiling: [], expiresAt: "2029-01-01T00:00:00.000Z", tokenSecret: readSecret
     });
@@ -2089,14 +2112,14 @@ describe("OpenAPI 3.1 command contract", () => {
     expect(denied.statusCode).toBe(403);
 
     const oldSecret = newOpaqueSecret("qtp");
-    const writeIssue = await command(demo.administratorWriteToken, "ISSUE_TOKEN", {
+    const writeIssue = await command(adminCookie, "ISSUE_TOKEN", {
       propertyId: demo.propertyId, subjectId: demo.agentSubjectId, label: "Contract rotating token",
       accessCeiling: "WRITE", commandCeiling: ["CREATE_ORDER", "LOCK_MAINTENANCE"], expiresAt: "2029-01-01T00:00:00.000Z", tokenSecret: oldSecret
     });
     expect(writeIssue.result).not.toHaveProperty("tokenSecret");
     const oldTokenId = writeIssue.result.tokenId as string;
     const replacementSecret = newOpaqueSecret("qtp");
-    const rotated = await command(demo.administratorWriteToken, "ROTATE_TOKEN", {
+    const rotated = await command(adminCookie, "ROTATE_TOKEN", {
       propertyId: demo.propertyId,
       tokenId: oldTokenId,
       commandCeiling: ["CREATE_ORDER", "LOCK_MAINTENANCE"],
@@ -2108,7 +2131,7 @@ describe("OpenAPI 3.1 command contract", () => {
     expect(oldResponse.statusCode).toBe(401);
     expect(oldResponse.json().code).toBe("TOKEN_REVOKED");
     expect((await app.inject({ method: "GET", url: "/api/v1/meta", headers: { authorization: `Bearer ${replacementSecret}` } })).statusCode).toBe(200);
-    await command(demo.administratorWriteToken, "REVOKE_TOKEN", { propertyId: demo.propertyId, tokenId: replacementTokenId });
+    await command(adminCookie, "REVOKE_TOKEN", { propertyId: demo.propertyId, tokenId: replacementTokenId });
     const revoked = await app.inject({ method: "GET", url: "/api/v1/meta", headers: { authorization: `Bearer ${replacementSecret}` } });
     expect(revoked.statusCode).toBe(401);
     expect(revoked.json().code).toBe("TOKEN_REVOKED");

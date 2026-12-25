@@ -9,7 +9,7 @@ import { authScope } from "../helpers/auth-principals.ts";
 import { demo } from "../../packages/db/src/seed.ts";
 import { buildRoomCatalogEffect, readRoomCatalog } from "../../packages/db/src/room-catalog.ts";
 import { readMembershipCatalog, requireMembershipProduct } from "../../packages/db/src/membership-catalog.ts";
-const url = "postgres://qintopia:qintopia@127.0.0.1:55432/qintopia_membership_catalog_test";
+const url = process.env.MEMBERSHIP_CATALOG_TEST_DATABASE_URL ?? "postgres://qintopia:qintopia@127.0.0.1:55432/qintopia_membership_catalog_test";
 let owner: Kysely<Database>, db: Kysely<Database>;
 let sequence = 0;
 const metadata = () => ({ idempotencyKey: `membership-catalog-${++sequence}`, correlationId: `membership-catalog-${sequence}` });
@@ -40,8 +40,9 @@ describe.sequential("membership catalog restricted runtime", () => {
     const input: MembershipCatalogInput = { propertyId: demo.propertyId, expectedRoomCatalogVersion: 0, action: "CREATE",
       specification: { name: "合成20夜会员", listPriceMinor: 180000, entitlementUnits: 20, validityPeriod: "P6M",
         allowedRoomTypeCodes: ["private_bath_standard", "private_bath_king"] } };
-    const prepared = await createCommandPreview(db, admin, { commandType: "MANAGE_MEMBERSHIP_CATALOG", input: input as unknown as Record<string, unknown> }, metadata());
-    const result = await confirmCommandPreview(db, admin, prepared.preview.previewId, { propertyId: demo.propertyId,
+    const token: AuthPrincipal = { ...admin, credentialType: "TOKEN", credentialId: "token_demo_admin_write", ...authScope({ profile: "administrator" }) };
+    const prepared = await createCommandPreview(db, token, { commandType: "MANAGE_MEMBERSHIP_CATALOG", input: input as unknown as Record<string, unknown> }, metadata());
+    const result = await confirmCommandPreview(db, token, prepared.preview.previewId, { propertyId: demo.propertyId,
       commandType: "MANAGE_MEMBERSHIP_CATALOG", expectedEffectHash: prepared.preview.effectHash, confirmation: true,
       reason: { code: "MEMBERSHIP_CATALOG_CHANGE", note: "合成测试" } }, metadata());
     expect(result.businessCommitted, JSON.stringify(result.error)).toBe(true);
@@ -68,10 +69,10 @@ describe.sequential("membership catalog restricted runtime", () => {
     await run("MANAGE_MEMBERSHIP_CATALOG", {expectedRoomCatalogVersion:0,action:"SET_SALE_STATUS",code:old.code,expectedRevision:stopped.revision,saleStatus:"ON_SALE"});
     expect(await db.selectFrom("membership_orders").selectAll().where("id","=",orderId).executeTakeFirst()).toEqual(active);
   });
-  it("rejects token management and mixed room/bed scopes", async () => {
+  it("rejects invalid credentials and mixed room/bed scopes", async () => {
     const input={propertyId:demo.propertyId,expectedRoomCatalogVersion:0,action:"CREATE",specification:{name:"反例",listPriceMinor:10000,entitlementUnits:20,validityPeriod:"P6M",allowedRoomTypeCodes:["private_bath_king","shared_bath_quad"]}};
     await expect(createCommandPreview(db,admin,{commandType:"MANAGE_MEMBERSHIP_CATALOG",input},metadata())).rejects.toThrow("不能混用");
-    await expect(createCommandPreview(db,{...admin,credentialType:"TOKEN"},{commandType:"MANAGE_MEMBERSHIP_CATALOG",input},metadata())).rejects.toThrow("管理员");
+    await expect(createCommandPreview(db,{...admin,credentialType:"TOKEN"},{commandType:"MANAGE_MEMBERSHIP_CATALOG",input},metadata())).rejects.toMatchObject({ code: "AUTHENTICATION_REQUIRED" });
   });
   it("serializes competing edits and replays the original receipt once", async () => {
     const entry=(await readMembershipCatalog(db,demo.propertyId)).entries[0]!;

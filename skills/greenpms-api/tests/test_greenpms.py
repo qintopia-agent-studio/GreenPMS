@@ -72,6 +72,20 @@ class ProtocolTests(unittest.TestCase):
         self.temp = tempfile.TemporaryDirectory()
         self.state = str(Path(self.temp.name) / "attempt.json")
 
+    def test_scoped_business_writes(self):
+        opener = Opener(Response({"ok": True}))
+        for body in ({"action": "CREATE_STAFF"}, {"action": "DELETE_MEMBER", "propertyId": "other"}):
+            with self.assertRaises(cli.ClientError):
+                self.invoke(opener, "business", "DELETE_MEMBER", "--input", json.dumps(body), "--confirmed")
+        args = ("business", "DELETE_MEMBER", "--input", '{"action":"DELETE_MEMBER","targetId":"member_test"}')
+        with self.assertRaises(cli.ClientError):
+            self.invoke(opener, *args)
+        self.assertFalse(opener.requests)
+        self.invoke(opener, *args, "--confirmed")
+        request = opener.requests[0][0]
+        self.assertEqual(request.full_url, "https://pms.invalid/api/v1/account-management")
+        self.assertEqual(json.loads(request.data)["propertyId"], ENV["GREENPMS_PROPERTY_ID"])
+
     def tearDown(self):
         self.temp.cleanup()
 

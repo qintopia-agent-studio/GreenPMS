@@ -34,7 +34,12 @@ export async function latestReview(db: Db, s: ReviewScope) {
     ) req
     WHERE EXISTS (SELECT FROM web_sessions w WHERE w.id=req.credential_id AND w.subject_id=req.subject_id
       AND w.created_at <= req.created_at AND w.expires_at > req.created_at
-      AND (w.revoked_at IS NULL OR w.revoked_at > req.created_at))`.execute(db)
+      AND (w.revoked_at IS NULL OR w.revoked_at > req.created_at))
+    OR EXISTS (SELECT FROM api_tokens t JOIN token_command_ceilings c ON c.token_id=t.id
+      JOIN token_command_ceilings r ON r.token_id=t.id
+      WHERE t.id=req.credential_id AND t.subject_id=req.subject_id AND t.property_scope=${s.property}
+      AND t.access_ceiling='WRITE' AND c.command_type='RECORD_COLLECTION' AND r.command_type='RECONCILE_ORIGINAL_BILL'
+      AND t.created_at<=req.created_at AND t.expires_at>req.created_at AND (t.revoked_at IS NULL OR t.revoked_at>req.created_at))`.execute(db)
   ).rows[0];
 }
 export async function eligibleReviewers(db: Db, s: ReviewScope, initiator: string) {

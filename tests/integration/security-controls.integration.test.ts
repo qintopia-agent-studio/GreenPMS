@@ -1,3 +1,4 @@
+import { adminSessionId, insertAdminSession } from "../helpers/admin-session.ts";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { AuthPrincipal, CommandEnvelope } from "@qintopia/contracts";
 import {
@@ -26,10 +27,10 @@ let db: Kysely<Database>;
 let sequence = 0;
 const principal: AuthPrincipal = {
   subjectId: demo.administratorSubjectId,
-  credentialId: "token_demo_admin_write",
-  credentialType: "TOKEN",
+  credentialId: adminSessionId,
+  credentialType: "SESSION",
   displayName: "Demo Administrator",
-  ...authScope({ profile: "administrator" })
+  ...authScope({ profile: "administrator", credentialType: "SESSION" })
 };
 
 function metadata(prefix: string) {
@@ -64,6 +65,7 @@ async function authorizationArtifactCounts() {
 
 beforeAll(async () => {
   db = await resetDatabase(securityDatabaseUrl);
+  await insertAdminSession(db);
 });
 
 afterAll(async () => {

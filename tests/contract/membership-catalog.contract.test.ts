@@ -6,7 +6,7 @@ import { buildServer } from "../../apps/api/src/server.ts";
 import { resetDatabase } from "../helpers/database.ts";
 import { runtimeDatabaseUrlForTesting } from "../helpers/runtime-database.ts";
 import { demo } from "../../packages/db/src/seed.ts";
-const url="postgres://qintopia:qintopia@127.0.0.1:55432/qintopia_membership_catalog_contract";
+const url=process.env.MEMBERSHIP_CATALOG_TEST_DATABASE_URL ?? "postgres://qintopia:qintopia@127.0.0.1:55432/qintopia_membership_catalog_contract";
 let owner:Kysely<Database>,db:Kysely<Database>,app:FastifyInstance,cookie:string;
 describe("membership catalog HTTP boundary",()=>{
  beforeAll(async()=>{owner=await resetDatabase(url);db=createDatabase(runtimeDatabaseUrlForTesting(url));app=await buildServer(db);

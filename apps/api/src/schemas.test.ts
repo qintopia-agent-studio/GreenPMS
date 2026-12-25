@@ -654,7 +654,7 @@ describe("Token command ceiling schema", () => {
         subjectId: "subject_test",
         label: "Integration client",
         accessCeiling: "WRITE",
-        commandCeiling: ["CREATE_ORDER", "RECORD_COLLECTION", "ISSUE_TOKEN"],
+        commandCeiling: ["CREATE_ORDER", "RECORD_COLLECTION", "RECONCILE_ORIGINAL_BILL"],
         expiresAt: "2028-01-01T00:00:00.000Z",
         tokenSecret
       }
@@ -669,6 +669,11 @@ describe("Token command ceiling schema", () => {
       }
     };
 
+    for (const command of ["ISSUE_TOKEN", "ROTATE_TOKEN", "REVOKE_TOKEN"]) {
+      for (const request of [issue, rotate]) {
+        expect(Value.Check(CommandEnvelopeSchema, { ...request, input: { ...request.input, commandCeiling: [command] } })).toBe(false);
+      }
+    }
     expect(Value.Check(CommandEnvelopeSchema, issue)).toBe(true);
     expect(Value.Check(CommandEnvelopeSchema, rotate)).toBe(true);
     expect(Value.Check(CommandEnvelopeSchema, { ...issue, input: { ...issue.input, commandCeiling: ["CREATE_*"] } })).toBe(false);

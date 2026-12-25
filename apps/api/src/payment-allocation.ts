@@ -14,7 +14,7 @@ import { registerAllocationReleaseImpact } from "./allocation-release-impact.ts"
 import { registerAllocationReviewRequests } from "./allocation-review-request.ts";
 import { registerReconciliationAction } from "./reversed-allocation-action.ts";
 import { registerReversedAllocationCase } from './reversed-allocation-case.ts';
-import { staffSessionContext } from './account-management.ts';
+import { reconciliationActor } from './account-management.ts';
 import { registerLodgingPaymentMatch } from "./lodging-payment-match.ts";
 const opt=(schema:ReturnType<typeof Type.String>)=>Type.Optional(schema);
 const nullableId=Type.Union([Id,Type.Null()]);
@@ -53,7 +53,7 @@ export function registerPaymentAllocation(app:FastifyInstance,db:Kysely<Database
     reply.header('Cache-Control', 'no-store');
     return db.transaction().setIsolationLevel('repeatable read').execute(async trx => {
       await sql`SET TRANSACTION READ ONLY`.execute(trx);
-      const actor = await staffSessionContext(trx, principal, propertyId);
+      const actor = await reconciliationActor(trx, principal, propertyId);
       const admin = actor.profile === "ADMIN";
       const assigned = admin ? [] : (await sql<{bill:string}>`SELECT bill FROM (SELECT DISTINCT ON(correlation_id) metadata->>'reviewer' AS reviewer,target_refs->>2 AS bill
         FROM audit_entries WHERE action='REQUEST_ALLOCATION_RECONCILIATION' AND decision='ALLOWED'

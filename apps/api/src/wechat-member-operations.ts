@@ -1,4 +1,5 @@
-import { staffSessionContext } from "./account-management.ts";
+import { ErrorResponse } from "./schemas.ts";
+import { businessActor } from "./account-management.ts";
 import { Type } from "@sinclair/typebox";
 import type { FastifyInstance, FastifyRequest } from "fastify";
 import { sql, type Kysely, type Transaction } from "kysely";
@@ -85,6 +86,7 @@ export function registerWechatOperations(
   wx?: WechatService
 ) {
   const base = "/api/v1/properties/:property/member-";
+  const operationResponses = { 200: Type.Unknown(), 400: ErrorResponse, 401: ErrorResponse, 403: ErrorResponse, 404: ErrorResponse, 409: ErrorResponse, 500: ErrorResponse };
   async function access<T>(
     req: FastifyRequest,
     property: string,
@@ -93,19 +95,22 @@ export function registerWechatOperations(
   ) {
     const principal = await requirePrincipal(db, req);
     requirePropertyAccess(principal, property, "WRITE");
-    if (principal.credentialType !== "SESSION") throw denied();
     return withCommandAuthorizationAudit(db, () =>
       db.transaction().execute(async (trx) => {
         if (admin) {
-          const actor = await staffSessionContext(trx, principal, property, true);
+          const actor = await businessActor(trx, principal, property, ["MANAGE_MEMBER_NOTIFICATIONS"], true);
           if (actor.profile !== "ADMIN") throw denied();
-        } else
+        } else {
+          await authorizeCommandAccess(db, trx, principal, {
+            propertyId: property, commandType: "MANAGE_WECHAT_BOOKINGS", stage: "COMMAND", mode: "EXECUTE"
+          });
           await authorizeCommandAccess(db, trx, principal, {
             propertyId: property,
             commandType: "CREATE_ORDER",
             stage: "COMMAND",
             mode: "EXECUTE"
           });
+        }
         return work(trx, principal);
       })
     );
@@ -121,7 +126,7 @@ export function registerWechatOperations(
   }
   app.get<{ Params: Params }>(
     base + "notifications",
-    { schema: { hide: true, params: propertyParams } },
+    { schema: { tags: ["member-operations"], response: operationResponses, params: propertyParams } },
     async (req, reply) => {
       reply.header("Cache-Control", "private, no-store");
       return access(req, req.params.property, true, (trx) => settings(trx, req.params.property));
@@ -129,7 +134,7 @@ export function registerWechatOperations(
   );
   app.post<{ Params: Params; Body: { version: number; rules: MemberNoticeRules } }>(
     base + "notifications",
-    { schema: { hide: true, params: propertyParams, body: rulesBody } },
+    { schema: { tags: ["member-operations"], response: operationResponses, params: propertyParams, body: rulesBody } },
     async (req) => {
       const { rules, version } = req.body;
       if (
@@ -151,7 +156,7 @@ export function registerWechatOperations(
   );
   app.get<{ Params: Params; Querystring: Filters }>(
     base + "bookings",
-    { schema: { hide: true, params: propertyParams, querystring: listQuery } },
+    { schema: { tags: ["member-operations"], response: operationResponses, params: propertyParams, querystring: listQuery } },
     async (req, reply) => {
       reply.header("Cache-Control", "private, no-store");
       return access(req, req.params.property, false, async (trx) => {
@@ -191,7 +196,7 @@ export function registerWechatOperations(
   );
   app.get<{ Params: Params; Querystring: Filters }>(
     base + "interactions",
-    { schema: { hide: true, params: propertyParams, querystring: listQuery } },
+    { schema: { tags: ["member-operations"], response: operationResponses, params: propertyParams, querystring: listQuery } },
     async (req, reply) => {
       reply.header("Cache-Control", "private, no-store");
       return access(req, req.params.property, false, async (trx) => {
@@ -228,7 +233,7 @@ export function registerWechatOperations(
   );
   app.get<{ Params: Params }>(
     base + "bookings/:id/units",
-    { schema: { hide: true, params: bookingParams } },
+    { schema: { tags: ["member-operations"], response: operationResponses, params: bookingParams } },
     async (req, reply) => {
       reply.header("Cache-Control", "private, no-store");
       return access(req, req.params.property, false, async (trx) =>
@@ -240,7 +245,7 @@ export function registerWechatOperations(
     base + "bookings/:id/decision",
     {
       schema: {
-        hide: true,
+        tags: ["member-operations"], response: operationResponses,
         params: bookingParams,
         body: Type.Union([
           Type.Object({ action: Type.Literal("CONFIRM"), unitId: str }, obj),

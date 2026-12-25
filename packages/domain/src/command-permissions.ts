@@ -1,5 +1,5 @@
 import {
-  currentReleaseFeatures,
+  currentReleaseFeatures, staffBusinessScopes, adminBusinessScopes, isCredentialManagement,
   type AccessLevel,
   type CommandCapability,
   type CommandType
@@ -35,11 +35,13 @@ export const ordinaryStaffCommandGrants = [
   "CHECK_IN",
   "CHECK_OUT",
   "COMPLETE_STAY",
-  "CORRECT_MEMBER_ENTITLEMENT_BALANCE"
-] as const satisfies readonly CommandType[];
+  "CORRECT_MEMBER_ENTITLEMENT_BALANCE",
+  ...staffBusinessScopes
+] as const satisfies readonly CommandCapability[];
 
 export const administratorCommandGrants = [
   ...ordinaryStaffCommandGrants,
+  ...adminBusinessScopes,
   "MANAGE_ROOM_CATALOG",
   "MANAGE_MEMBERSHIP_CATALOG",
   "RELEASE_REVERSED_LODGING_ALLOCATION",
@@ -99,7 +101,7 @@ export const enabledAdministratorCommandGrants = administratorCommandGrants
   .filter((commandType) => commandFeatureEnabled(commandType));
 
 export const enabledAdministratorTokenCommandGrants = enabledAdministratorCommandGrants
-  .filter((commandType) => commandType !== "MANAGE_ROOM_CATALOG" && commandType !== "MANAGE_MEMBERSHIP_CATALOG");
+  .filter((commandType) => !isCredentialManagement(commandType));
 
 function asSet(values: ReadonlySet<string> | readonly string[] | null | undefined): ReadonlySet<string> {
   if (!values) return new Set();
@@ -129,7 +131,7 @@ export function evaluateCommandAuthorization(options: {
 
   if (options.credentialType === "TOKEN") {
     const tokenCommandCeiling = asSet(options.tokenCommandCeiling);
-    if (options.commandType === "MANAGE_ROOM_CATALOG" || !tokenCommandCeiling.has(options.commandType)) {
+    if (isCredentialManagement(options.commandType) || !tokenCommandCeiling.has(options.commandType)) {
       return { allowed: false, reason: "TOKEN_COMMAND_CEILING_MISSING" };
     }
   }

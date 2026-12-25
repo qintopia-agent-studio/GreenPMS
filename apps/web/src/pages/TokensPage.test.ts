@@ -1,4 +1,5 @@
 import { retainedFundsCommandTypes } from "@qintopia/contracts";
+import { isCredentialManagement, staffBusinessScopes } from "@qintopia/contracts";
 import { describe, expect, it } from "vitest";
 import { administratorCommandGrants, enabledAdministratorTokenCommandGrants, ordinaryStaffCommandGrants } from "@qintopia/domain";
 import type { RetainedTokenSecret, TokenDto } from "../types";
@@ -86,8 +87,8 @@ describe("Token lifecycle status", () => {
 
 describe("Token command ceiling", () => {
   it("groups every command once and keeps the Operator shortcut aligned with the authorization policy", () => {
-    expect(tokenCommandGroups.flatMap((group) => group.commands).sort()).toEqual(administratorCommandGrants.filter((command) => command !== "MANAGE_ROOM_CATALOG" && command !== "MANAGE_MEMBERSHIP_CATALOG").sort());
-    expect([...operatorTokenCommands].sort()).toEqual([...ordinaryStaffCommandGrants].filter(command => !(retainedFundsCommandTypes as readonly string[]).includes(command)).sort());
+    expect(tokenCommandGroups.flatMap((group) => group.commands).sort()).toEqual(administratorCommandGrants.filter((command) => !isCredentialManagement(command)).sort());
+    expect([...operatorTokenCommands].sort()).toEqual([...ordinaryStaffCommandGrants].filter(command => !([...retainedFundsCommandTypes, ...staffBusinessScopes] as readonly string[]).includes(command)).sort());
   });
 
   it("selects only currently available Operator commands and preserves Administrator choices", () => {
@@ -111,7 +112,7 @@ describe("Token command ceiling", () => {
     const options = tokenCommandCeilingOptions(administratorCommandGrants, callerActions);
     expect([...options].sort()).toEqual([...enabledAdministratorTokenCommandGrants].sort());
     expect(tokenCommandCeilingOptions(administratorCommandGrants, callerActions, administratorCommandGrants)).toEqual(options);
-    expect(selectOperatorTokenCommands([], options, true).sort()).toEqual([...ordinaryStaffCommandGrants].filter(command => !(retainedFundsCommandTypes as readonly string[]).includes(command)).sort());
+    expect(selectOperatorTokenCommands([], options, true).sort()).toEqual([...ordinaryStaffCommandGrants].filter(command => !([...retainedFundsCommandTypes, ...staffBusinessScopes] as readonly string[]).includes(command)).sort());
   });
 
   it("uses the exact intersection of target grants, caller actions, and optional current ceiling", () => {
@@ -123,7 +124,7 @@ describe("Token command ceiling", () => {
 
     expect(options).toEqual(["CREATE_ORDER"]);
     expect(tokenCommandCeilingForSubmit("READ", ["CREATE_ORDER"])).toEqual([]);
-    expect(tokenCommandCeilingForSubmit("WRITE", ["CREATE_ORDER", "CREATE_ORDER", "ISSUE_TOKEN"])).toEqual(["CREATE_ORDER", "ISSUE_TOKEN"]);
+    expect(tokenCommandCeilingForSubmit("WRITE", ["CREATE_ORDER", "CREATE_ORDER", "ISSUE_TOKEN"])).toEqual(["CREATE_ORDER"]);
   });
 
   it("uses only the server-owned historical flag for list copy", () => {

@@ -1,3 +1,4 @@
+import { ErrorResponse } from "./schemas.ts";
 import { MemberSmsRejected } from "./tencent-member-sms.ts";
 import { createHmac, randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
@@ -243,13 +244,14 @@ export function registerWechatMemberCenter(app: FastifyInstance, db: Kysely<Data
   async function staff<T>(req: FastifyRequest, target: StaffTarget, handle: (trx: Transaction<Database>, subject: string) => Promise<T>) {
     const principal = await requirePrincipal(db, req);
     requirePropertyAccess(principal, target.property, "WRITE");
-    if (principal.credentialType !== "SESSION") throw denied();
+
     return withCommandAuthorizationAudit(db, () => db.transaction().execute(async trx => {
+      await authorizeCommandAccess(db, trx, principal, { propertyId: target.property, commandType: "MANAGE_WECHAT_BINDINGS", stage: "COMMAND", mode: "EXECUTE" });
       await authorizeCommandAccess(db, trx, principal, { propertyId: target.property, commandType: "CREATE_MEMBER", stage: "COMMAND", mode: "EXECUTE" });
       return handle(trx, principal.subjectId);
     }));
   }
-  app.get<{ Params: StaffTarget }>(staffPath, { schema: { ...hidden, params: staffParams } }, async (req, reply) => {
+  app.get<{ Params: StaffTarget }>(staffPath, { schema: { tags: ["member-operations"], response: { 200: Type.Unknown(), 400: ErrorResponse, 401: ErrorResponse, 403: ErrorResponse, 404: ErrorResponse, 409: ErrorResponse, 500: ErrorResponse }, params: staffParams } }, async (req, reply) => {
     privateResponse(reply);
     return staff(req, req.params, async trx => {
       if (!config || req.params.property !== config.propertyId) return { enabled: false };
@@ -257,7 +259,7 @@ export function registerWechatMemberCenter(app: FastifyInstance, db: Kysely<Data
       return { enabled: true, bindingId: bound?.id ?? null };
     });
   });
-  app.post<{ Params: StaffTarget; Body: StaffChange }>(staffPath, { schema: { ...hidden, params: staffParams, body:
+  app.post<{ Params: StaffTarget; Body: StaffChange }>(staffPath, { schema: { tags: ["member-operations"], response: { 200: Type.Unknown(), 400: ErrorResponse, 401: ErrorResponse, 403: ErrorResponse, 404: ErrorResponse, 409: ErrorResponse, 500: ErrorResponse }, params: staffParams, body:
     Type.Object({ action: Type.Literal("REVOKE"), bindingId: chars(160) }, { additionalProperties: false }) }, config: { rateLimit: { max: 30, timeWindow: "1 minute" } } }, async (req, reply) => {
     privateResponse(reply);
     const c = available(), { member, property } = req.params;

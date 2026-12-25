@@ -4,7 +4,7 @@ import type { Database } from "./schema.ts";
 export async function accountManagementReady(db: Kysely<Database>): Promise<boolean> {
   const result = await sql<{ ready: boolean }>`
     WITH expected(signature, body_hash, security_definer, volatility) AS (VALUES
-      ('qintopia_manage_account(text,text,text,text,text,text,text,text,jsonb)', '2733c974f0f544fd3c4689d0e01777e262aa6007484f3d00d9b085016310736e', true, 'v'),
+      ('qintopia_manage_account(text,text,text,text,text,text,text,text,jsonb)', '19ada50690e5d6c65b5943e119c4459dd389a6c08cc405866569ba1a40fb1d8b', true, 'v'),
       ('qintopia_member_deletion_basis(text,text)', '186e56d4e3af1c985d1e46c8c6964e521d5399ba94c76f00f315416b43d111c5', false, 's'),
       ('qintopia_member_deletion_snapshot(text)', '3100563848e4ea9a03ea6b8fccb20350207c12305928561f4e9eae107077a802', false, 's'),
       ('qintopia_delete_member_business(text,text,text,text,text,text,jsonb)', 'd618293280752435bb74ee002bf621b67d8f0aacc918af4d984709714e095d80', false, 'v'),

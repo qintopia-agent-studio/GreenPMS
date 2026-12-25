@@ -424,6 +424,12 @@ function retainedFundsCommandLabel(commandType: string): string | undefined {
 
 export const commandCapabilityBusinessLabels: Record<CommandCapability, string> = {
   RETAIN_ORDER_FUNDS: "登记客户留存", APPLY_RETAINED_FUNDS: "使用客户留存款", RELEASE_RETAINED_FUNDS: "解除留存", REFUND_RETAINED_FUNDS: "登记留存款退款",
+  MANAGE_WECHAT_BOOKINGS: "服务号预订与交互（需建单权限）",
+  MANAGE_WECHAT_BINDINGS: "核对及解除会员绑定（需建会员权限）",
+  RECONCILE_ORIGINAL_BILL: "整笔核销回原单（需收款权限及复核资格）",
+  DELETE_MEMBER: "删除误建会员",
+  MANAGE_MEMBER_NOTIFICATIONS: "设置会员通知",
+  REPAIR_EXISTING_MEMBERSHIP: "补转已有会员单（需升级、会员收款及退款权限）",
   MANAGE_ROOM_CATALOG: "管理房型与价格",
   MANAGE_MEMBERSHIP_CATALOG: "管理会员产品",
   RELEASE_REVERSED_LODGING_ALLOCATION: "释放已冲销的住宿房费占用",

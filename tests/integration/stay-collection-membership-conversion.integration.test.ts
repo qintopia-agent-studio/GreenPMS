@@ -3479,10 +3479,8 @@ async function withFirstNightRepair(check: (fixture: {
     guestPhone: fixturePhone("prior-phone"), arrivalDate: "2026-12-17", departureDate: "2026-12-19",
     skipCheckOut: true, skipCollection: true });
   const memberId = await createMember(documentNumber, prefix);
-  const admin: AuthPrincipal = { subjectId: demo.administratorSubjectId, credentialId: "session_first_night",
-    credentialType: "SESSION", displayName: "模拟管理员", ...authScope({ credentialType: "SESSION", profile: "administrator" }) };
-  await db.insertInto("web_sessions").values({ id: admin.credentialId, subject_id: admin.subjectId,
-    secret_hash: "c".repeat(64), expires_at: new Date(Date.now() + 3600000), revoked_at: null }).execute();
+  const admin: AuthPrincipal = { subjectId: demo.administratorSubjectId, credentialId: "token_demo_admin_write",
+    credentialType: "TOKEN", displayName: "模拟管理员", ...authScope({ profile: "administrator" }) };
   await sql`INSERT INTO external_payment_sources(id,corp_id,enabled,import_since,matching_since,synced_until,baseline_complete)
     VALUES ('src','corp',true,'2026-01-01','2026-01-01',now(),true)`.execute(db);
   await sql`INSERT INTO external_payment_accounts VALUES ('src','merchant',${propertyId})`.execute(db);

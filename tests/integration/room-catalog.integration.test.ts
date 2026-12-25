@@ -304,11 +304,16 @@ describe.sequential("administrator room catalog with the restricted runtime role
     })).rejects.toBe(rollback);
     expect(await databaseReady(db, { staffProfileManifestName: "demo" })).toBe(true);
   });
-  it("denies ordinary staff, tokens and direct runtime projection mutation", async () => {
+  it("accepts scoped admin tokens but denies staff and direct runtime projection mutation", async () => {
     const input = { propertyId: demo.propertyId, expectedVersion: (await readRoomCatalog(db, demo.propertyId)).version,
       action: "SAVE_TYPE", name: "越权", bathroom: "PRIVATE", saleMode: "ROOM", bedCount: 1, capacity: 1 };
     const token: AuthPrincipal = { ...admin, credentialType: "TOKEN", credentialId: "token_demo_admin_write", ...authScope({ profile: "administrator" }) };
-    await expect(createCommandPreview(db, token, { commandType: "MANAGE_ROOM_CATALOG", input }, metadata())).rejects.toMatchObject({ code: "INSUFFICIENT_ACCESS" });
+    const prepared = await createCommandPreview(db, token, { commandType: "MANAGE_ROOM_CATALOG", input }, metadata());
+    const result = await confirmCommandPreview(db, token, prepared.preview.previewId, {
+      propertyId: demo.propertyId, commandType: "MANAGE_ROOM_CATALOG", expectedEffectHash: prepared.preview.effectHash,
+      confirmation: true, reason: { code: "ROOM_CATALOG_CHANGE", note: "管理员授权" }
+    }, metadata());
+    expect(result.businessCommitted, JSON.stringify(result.error)).toBe(true);
     const staff = { ...admin, subjectId: demo.agentSubjectId, ...authScope({ credentialType: "SESSION" }) };
     await expect(createCommandPreview(db, staff, { commandType: "MANAGE_ROOM_CATALOG", input }, metadata())).rejects.toMatchObject({ code: "INSUFFICIENT_ACCESS" });
     await expect(sql`update room_catalog_state set version=999 where property_id=${demo.propertyId}`.execute(db)).rejects.toThrow();

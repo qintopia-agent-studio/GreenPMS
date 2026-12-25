@@ -13,17 +13,17 @@ export interface AssistantKnowledgeTopic {
   sources: readonly string[];
   content: string;
 }
-export const assistantKnowledgeRevision = "2026-12-25.2";
+export const assistantKnowledgeRevision = "2026-12-25.3";
 export const assistantKnowledgeBaseline = "1.9.1";
 
 export const assistantKnowledgeTopics: readonly AssistantKnowledgeTopic[] = [
-  { id: "wechat-member-entitlements", title: "服务号绑定、住宿预订和通知", commands: [],
+  { id: "wechat-member-entitlements", title: "服务号绑定、住宿预订和通知", commands: ["MANAGE_WECHAT_BOOKINGS", "MANAGE_WECHAT_BINDINGS", "MANAGE_MEMBER_NOTIFICATIONS"],
     sources: ["docs/implementation/spec-wechat-member-entitlements.md", "apps/web/src/pages/WechatBookingOperations.tsx"],
     content: `服务号「我的权益」用办卡预留手机号和短信验证码自助绑定。旧号停用找门店核实更正。换绑先解除原微信。只查本人间夜、床夜及预留、核销、返还。金额和住客资料不展示。随时可预订住宿。权益不足请联系服务号客服。待排房不占房，会员→服务号预订与交互确认排房后建单并预留权益。我的预订查结果。管理员在设置→会员通知定提前天数（默认60天和30天）和已审核模板。一次性授权对应一条。交互记录可查发送内容和未发原因，平台受理不能证明送达。`
   },
   { id: "membership-catalog", title: "会员产品设置与历史权益", commands: ["MANAGE_MEMBERSHIP_CATALOG"],
     sources: ["docs/implementation/spec-membership-product-management.md", "apps/web/src/pages/MembershipCatalogPage.tsx"],
-    content: `设置→会员产品：管理员新增、行内编辑/复制/停售/恢复；员工和Token不能管理。名称、正整数元售价、同类房型、总夜数和月／年期限可设置，间夜与床夜不混用。同范围共享额度，20夜用了5+3剩12。DRAFT也已锁定规格；编辑只影响新订单，停售不影响老会员。补录须选真实历史版本，无匹配则停止。期限一次加日历月／年，月末取月底，到期日可用。在售看本店目录，未查询不能猜商品或余额。`
+    content: `设置→会员产品：管理员新增、行内编辑/复制/停售/恢复；员工不可管理，管理员Token须单独授权。名称、正整数元售价、同类房型、总夜数和月／年期限可设置，间夜与床夜不混用。同范围共享额度，20夜用了5+3剩12。DRAFT也已锁定规格；编辑只影响新订单，停售不影响老会员。补录须选真实历史版本，无匹配则停止。期限一次加日历月／年，月末取月底，到期日可用。在售看本店目录，未查询不能猜商品或余额。`
   },
   {
     id: "operating-sales", title: "经营销售额、匹配日期与历史封账", commands: [],
@@ -118,7 +118,7 @@ export const assistantKnowledgeTopics: readonly AssistantKnowledgeTopic[] = [
     content: `外部渠道应结金额支持精确到分，例如277.20元；已退房的游牧岛、携程、美团订单可追加金额更正，保留原值、原因和历史，不改变退房与库存。已取消、未到及撤销入住订单不能通过调价恢复应结金额。普通企微住宿的本单金额、更正金额及后续住宿变更支持最多两位小数；不是只有企微实收金额支持角分。调整金额入口用于更正实际约定的订单金额，填写新金额和原因，核对原金额、新金额与已收款差额后确认。调整金额不等于办理收款或退款，不会替客人付款，也不自动消除已存在的真实资金事实。金额或币种不清楚时先查订单，不猜测。`
   },
   {
-    id: "payment-allocation", title: "房费分配", commands: ["RECORD_COLLECTION", "RELEASE_REVERSED_LODGING_ALLOCATION"],
+    id: "payment-allocation", title: "房费分配", commands: ["RECORD_COLLECTION", "RELEASE_REVERSED_LODGING_ALLOCATION", "RECONCILE_ORIGINAL_BILL"],
     sources: ["docs/operations/lodging-payment-release-and-match.md", "docs/implementation/spec-reversed-allocation-reconciliation.md", "docs/implementation/spec-historical-payment-reconciliation.md", "docs/implementation/spec-payment-allocation-retained-funds.md", "apps/web/src/components/OrderFundsFormDialog.tsx", "apps/web/src/components/ExternalPaymentPicker.tsx"],
     content: `同店企微直订启用来源、分配后逐单预览确认。会员收款整笔独占。
 本物业可写管理员须有收款和冲销权限，可单人纠正本人历史误录。原单“核对已冲销的企微收款占用”→查看释放影响→“确认只释放本笔”。申请编号关联登记、冲销回执，资金尚未释放。逐笔授权退回原流水，回执记经办账号。重试或冲销时已释放均返原回执。
@@ -164,7 +164,7 @@ C以后取消，不会自动恢复B已用的400元；应在C按符合条件的�
     content: `原单点“冲销”，选记录、填原因，确认前不记账。只撤销本单所选登记的匹配，以确认页金额为准。例如本单占88元，只能重配88元，不退款。现金或没有匹配的登记只更正本单。真实退款只撤销退款匹配，不收回钱，原收款可用额不增加。有退款、留存、转会员或待核对退款占用时不能直接撤销；依据变化须重核。旧接口普通冲销不撤销匹配；历史补办在原单另办。`
   },
   {
-    id: "member-profile", title: "会员档案、查重与误建删除", commands: ["CREATE_MEMBER", "CORRECT_MEMBER_PROFILE"], accountActions: ["DELETE_MEMBER"],
+    id: "member-profile", title: "会员档案、查重与误建删除", commands: ["CREATE_MEMBER", "CORRECT_MEMBER_PROFILE", "DELETE_MEMBER"], accountActions: ["DELETE_MEMBER"],
     sources: ["docs/implementation/member-directory-overview.md", "docs/implementation/spec-step-2a-member-directory.md", "待开发项/QinTopia-PMS-会员资料字段调整-实施规格.md", "待开发项/QinTopia-PMS-第9步-9.6-账号管理与误建会员删除-实施规格.md", "apps/web/src/pages/MembersPage.tsx"],
     content: `会员列表按最近加入本店的时间排序，与购卡、消费时间无关。左侧列每份会员权益的状态、剩余夜数及到期日，不混加不同权益。待发放显示—，到期或作废不可用，无订单显示未购买。余额已扣除冻结占用，办理时实时核对。桌面右侧默认展开首位会员详情，点名单切换，搜索与分页仍可见。手机返回名单保留搜索、分页和浏览位置。
 建档前按姓名、昵称、手机号或微信号搜索。手机号查重，证件号可选；同名须核实。建档不产生住宿权益。档案可查合同、余额、收款和关联住宿。资料有误用“修改会员记录”，需权限、原因及核对，勿另建档。
@@ -189,12 +189,12 @@ C以后取消，不会自动恢复B已用的400元；应在C按符合条件的�
 临时安排其他整间房：房态选空整房、建单选会员，勾选临时安排并填原因；唯一有效整房权益须覆盖全部日期，每晚扣原权益1间夜，只占实际房间，不加差价、不改未来适用房型。余额不足不回退现金补差，不用于床位与整房互换、不新增审批。`
   },
   {
-    id: "membership-conversion", title: "住宿升级会员", commands: ["CONVERT_STAY_COLLECTIONS_TO_MEMBERSHIP"],
+    id: "membership-conversion", title: "住宿升级会员", commands: ["CONVERT_STAY_COLLECTIONS_TO_MEMBERSHIP", "REPAIR_EXISTING_MEMBERSHIP"],
     sources: ["docs/implementation/spec-step-2b-membership-orders.md", "docs/implementation/spec-private-bath-shared-membership.md", "待开发项/QinTopia-PMS-在住升级会员与历史补录-实施规格.md", "待开发项/spec-cross-room-membership-upgrade.md", "待开发项/spec-8-6-wecom-net-transfer-after-refunds.md", "docs/implementation/spec-payment-allocation-retained-funds.md"],
     content: `房态或订单详情→升级会员（企微普通在住/已退房）。主住人缺手机号先更正，缺档先建档，按最终预览确认。住宿首晚起算，核销全部服务日。差额选真实企微新流水，按办理营业日登记。过期重载；结果未知先查回执，勿重复办理或收款。
 房段全部属于所选在售产品的适用房型时按普通匹配升级，无需确认临时安置。
 跨房型保留实际房间，不是要求先换房。限在住连续的整房时间线及整房会员，权益须足。超范围且发生过房型变更须确认前期临时安置并填原因，目标会员房型至少出现一段。跨房型升级后延长、换房和历史房间安排纠错被阻止，不能自动套用普通会员续住说明。
-生效未用卡，同店同人同房型已退房企微整款恰补差额，限网页管理员（升级、会员收退款权限）。无退款未调价、单人单段：会员订单差额处点“补办会员升级”，选原住宿核对转入、首晚起算的新期限及逐晚核销。已匹配退款限一晚，管理员通过专项接口核对补转，按原服务日核销一晚，原卡期限不变。不重复收款或开卡。
+生效未用卡，同店同人同房型已退房企微整款恰补差额，限管理员，Token另授补转权（升级、会员收退款权限）。无退款未调价、单人单段：会员订单差额处点“补办会员升级”，选原住宿核对转入、首晚起算的新期限及逐晚核销。已匹配退款限一晚，管理员通过专项接口核对补转，按原服务日核销一晚，原卡期限不变。不重复收款或开卡。
 企微净款全转留痕，成交价≥转入额。零转入无流水，转入不是再次收款。拆分收款或内部划转来源禁止转会员，禁转留存、已退或已转款，改价或部分撤销不替代完整撤销。`
   },
   {
@@ -221,8 +221,8 @@ C以后取消，不会自动恢复B已用的400元；应在C按符合条件的�
     id: "accounts-tokens", title: "工作人员账号与外部智能体访问", commands: ["ISSUE_TOKEN", "ROTATE_TOKEN", "REVOKE_TOKEN"],
     accountActions: ["CREATE_STAFF", "RESET_PASSWORD", "CHANGE_PASSWORD", "DISABLE_STAFF", "ENABLE_STAFF", "REVOKE_SESSIONS", "DELETE_STAFF"],
     sources: ["apps/web/src/pages/AccountsPage.tsx", "apps/web/src/pages/TokensPage.tsx", "packages/domain/src/command-permissions.ts", "待开发项/QinTopia-PMS-第9步-9.6-账号管理与误建会员删除-实施规格.md", "docs/operations/agent-command-protocol.md"],
-    content: `设置→账号管理：管理员可建普通员工、重设密码、停用/启用、撤销会话；不能新增/管理其他管理员或自定角色权限。启停、撤销会话、删除在行内“更多”。员工凭当前密码改密。停用使会话/Token失效；启用不恢复旧凭证，重设密码不启用。仅此页新建未用空账号可删，其他保留历史。失效重登，权限不足找管理员，不共享账号。
-设置→智能体与外部访问签发密钥（Token）、设范围/有效期、轮换/撤销；权限与轮换详情可展开，复制失败手动保存；不能因新增功能自动给旧Token增加能力。各外部智能体共用API，依Token身份/门店/命令权限办理；风险确认可通过对话，原指令覆盖必要事实不重复问，不代人同意。PREVIEW:*成功回执不代表业务完成；正式执行并回读一致才报完成，未知用原提交身份恢复。Token非登录密码；勿发Token/模型密钥给助手。内置助手不直开上述设置、不代改权限、不提交业务。`
+    content: `账号密码及密钥管理仅网页登录。设置→账号管理：管理员可建普通员工、重设密码、停用/启用、撤销会话；不能新增/管理其他管理员或自定角色权限。启停、撤销会话、删除在行内“更多”。员工凭当前密码改密。停用使会话/Token失效；启用不恢复旧凭证，重设密码不启用。仅此页新建未用空账号可删，其他保留历史。失效重登，权限不足找管理员，不共享账号。
+设置→智能体与外部访问签发密钥（Token）、设范围/有效期、轮换/撤销；权限与轮换详情可展开，复制失败手动保存；不能因新增功能自动给旧Token增加能力。服务号、整笔核销、误建会员删除和目录管理逐项授权。各外部智能体共用API，依Token身份/门店/命令权限办理；风险确认可通过对话，原指令覆盖必要事实不重复问，不代人同意。PREVIEW:*成功回执不代表业务完成；正式执行并回读一致才报完成，未知用原提交身份恢复。Token非登录密码；勿发Token/模型密钥给助手。内置助手不直开上述设置、不代改权限、不提交业务。`
   },
   {
     id: "assistant-help", title: "AI助手的使用、配置与不确定性", commands: [],
