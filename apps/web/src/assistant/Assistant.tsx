@@ -23,7 +23,7 @@ export function entryPath(entry: AssistantEntry): string | undefined {
   return paths[entry.page];
 }
 interface FailedQuestion { request: AssistantChatRequest; path: string; generation: number }
-interface Message { role: "user" | "assistant"; text: string; path?: string; entries?: AssistantEntry[]; questionId?: string; feedback?: AssistantQuestionFeedback }
+interface Message { role: "user" | "assistant"; text: string; thumbnail?: string; path?: string; entries?: AssistantEntry[]; questionId?: string; feedback?: AssistantQuestionFeedback }
 export function AssistantProvider({ children }: { children: ReactNode }) {
   const { propertyId } = useWorkspace(), location = useLocation(), navigate = useNavigate();
   const [open, setOpen] = useState(false), [settings, setSettings] = useState<AssistantSettings>();
@@ -182,7 +182,12 @@ export function AssistantProvider({ children }: { children: ReactNode }) {
     setDraft(current => retry && current.trim() !== message ? current : "");
     setPartial(""); setStopped(false); setProgress("正在思考…");
     let streamedText = "";
-    if (!retry) setMessages(current => [...current, { role: "user", text: image ? `［图片］${draft.trim()}` : message }]);
+    if (!retry) {
+      const sent: Message = image
+        ? { role: "user", text: draft.trim(), ...(attachment.thumbnail ? { thumbnail: attachment.thumbnail } : {}) }
+        : { role: "user", text: message };
+      setMessages(current => [...current, sent]);
+    }
     try {
       const result: AssistantChatReply = await api.assistantChat(request, active.signal, event => {
         if (ticket !== generation.current || active.signal.aborted) return;
@@ -222,6 +227,16 @@ export function AssistantProvider({ children }: { children: ReactNode }) {
       }
     }}>
       <header className="assistant-header"><div><Sparkles size={18} aria-hidden="true" /><strong>PMS Copilot</strong></div><div><button type="button" className="icon-button" aria-label="新建对话" title="新建对话" onClick={newConversation}><Plus size={18} /></button>{settings?.canManage ? <button type="button" className="icon-button" aria-label="模型设置" title="模型设置" onClick={() => { if (dialogOpen) { setError("请先完成或取消当前表单，再打开模型设置。"); return; } navigate("/settings/ai"); }}><Settings size={18} /></button> : null}<button type="button" className="icon-button" aria-label="关闭 AI 助手" onClick={close}><X size={19} /></button></div></header>
+      {copilot.progress ? <div className="copilot-progress">
+        <div role="status">
+          {copilot.running ? <strong>正在帮你操作</strong> : copilot.resume ? <strong>已停止，由你接管</strong> : null}
+          <span>{copilot.progress}</span>
+        </div>
+        {copilot.running ? <button key="stop" type="button" className="button button-danger" onClick={() => copilot.takeOver()}>
+          <Square size={14} fill="currentColor" aria-hidden="true" />停止帮我操作
+        </button> : copilot.resume ? <button key="resume" type="button" className="button button-primary" onClick={copilot.resume}>继续帮我</button>
+          : <button key="dismiss" type="button" className="icon-button" aria-label="关闭进度" onClick={() => copilot.stop()}><X size={16}/></button>}
+      </div> : null}
       <div className="assistant-messages" ref={messagesRef} aria-live="polite" aria-busy={busy} onScroll={event => {
         const el = event.currentTarget;
         if (!el.isConnected || !el.getClientRects().length) return;
@@ -232,25 +247,22 @@ export function AssistantProvider({ children }: { children: ReactNode }) {
           if (!attachment.image) return void send(undefined, prompt);
           setDraft(prompt);
           inputRef.current?.focus();
-        }} disabled={busy || attachment.reading || !settings?.enabled || (!!attachment.image && !!draft.trim())}><span><strong>{title}</strong><small>{prompt}</small></span><ChevronRight size={16} aria-hidden="true" /></button>)}</div></div> : messages.map((m, i) => <article className={`assistant-message assistant-message-${m.role}`} key={i}><span className="assistant-message-author">{m.role === "user" ? "你" : "AI 助手"}</span>{m.role === "assistant" ? <AssistantMessageContent text={m.text} /> : <div className="assistant-message-text">{m.text}</div>}{m.entries?.map((entry, index) => entry.extension ? <section className="copilot-plan" key={index}>
+        }} disabled={busy || attachment.reading || !settings?.enabled || (!!attachment.image && !!draft.trim())}><span><strong>{title}</strong><small>{prompt}</small></span><ChevronRight size={16} aria-hidden="true" /></button>)}</div></div> : messages.map((m, i) => <article className={`assistant-message assistant-message-${m.role}`} key={i}><span className="assistant-message-author">{m.role === "user" ? "你" : "AI 助手"}</span>{m.role === "assistant" ? <AssistantMessageContent text={m.text} /> : <div className="assistant-message-text">
+          {m.thumbnail ? <img className="copilot-thumbnail" src={m.thumbnail} alt="已发送图片" /> : null}
+          {m.text ? <span>{m.text}</span> : null}
+        </div>}{m.entries?.map((entry, index) => entry.extension ? <section className="copilot-plan" key={index}>
           <strong>{entry.extension.room} · 续住</strong>
           <div>退房日期　{entry.extension.from} → {entry.extension.to}</div>
           <div>原因　{entry.extension.reason || "待你补充"}</div>
           <small>打开表单，预填并试算。不会提交。</small>
-          <button type="button" className="button button-primary" disabled={busy || !!pending || copilot.running || dialogOpen || i !== messages.length - 1 || m.path !== location.pathname}
-            onClick={() => void copilot.start(entry.extension!)}><Sparkles size={16}/>帮我操作</button>
+          {!copilot.running && !copilot.resume ? <button type="button" className="button button-primary" disabled={busy || !!pending || dialogOpen || i !== messages.length - 1 || m.path !== location.pathname}
+            onClick={() => void copilot.start(entry.extension!)}><Sparkles size={16}/>帮我操作</button> : null}
         </section> : <div className="assistant-entry" key={index}><button type="button" className="button button-secondary" onClick={() => openEntry(entry)}>打开{entry.label}</button><ol>{entry.steps.map(step => <li key={step}>{step}</li>)}</ol></div>)}{m.questionId ? <AssistantFeedback questionId={m.questionId} propertyId={propertyId} selected={m.feedback} onSaved={feedback => setMessages(current => current.map(message => message.questionId === m.questionId ? { ...message, feedback } : message))} /> : null}</article>)}
         {busy && partial ? <article className="assistant-message assistant-message-assistant assistant-message-partial"><span className="assistant-message-author">AI 助手 · 回答中</span><AssistantMessageContent text={partial} /></article> : null}
         {busy ? <p className="assistant-wait" role="status">{progress}</p> : null}
         {stopped ? <p className="assistant-wait" role="status">已停止生成，可以修改问题后重新发送。</p> : null}
         {error ? <div className="assistant-error" role="alert">{error}{backupRetry && !busy ? <div className="assistant-backup-retry"><button type="button" className="button button-secondary" onClick={() => void send(undefined, undefined, backupRetry)} disabled={!settings?.enabled}>用备用重新回答</button><p className="assistant-setting-hint">重新回答上一条失败的问题，保留其原有上下文；会产生新的模型调用。</p></div> : null}</div> : null}
       </div>
-      {copilot.progress ? <div className="copilot-progress" role="status">
-        <span>{copilot.progress}</span>
-        {copilot.running ? <button type="button" className="button button-secondary" onClick={() => copilot.takeOver()}>我来接管</button>
-          : copilot.resume ? <button type="button" className="button button-secondary" onClick={copilot.resume}>继续帮我</button>
-          : <button type="button" className="icon-button" aria-label="关闭进度" onClick={() => copilot.stop()}><X size={16}/></button>}
-      </div> : null}
       <form hidden={copilot.running} className="assistant-composer" onSubmit={event => void send(event)}
         onPaste={event => { if (event.clipboardData.files.length) { event.preventDefault(); if (!busy) void attachment.select(event.clipboardData.files); } }}
         onDragOver={event => event.preventDefault()}

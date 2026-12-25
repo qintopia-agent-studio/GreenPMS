@@ -443,19 +443,28 @@ test("Copilot shows an image proposal, points to the live extension form and yie
       await page.getByLabel("向 AI 助手提问").fill("");
     }
     await button("发送").click();
+    const sentMessage = page.locator(".assistant-message-user").last();
+    const thumbnail = sentMessage.getByAltText("已发送图片");
+    await expect(thumbnail).toBeVisible();
+    await expect.poll(() => thumbnail.evaluate(img => (img as HTMLImageElement).naturalWidth)).toBeGreaterThan(0);
+    await expect(sentMessage.locator(".assistant-message-text")).toHaveText(event === "drop" ? "续两晚" : "");
     const start = button("帮我操作").last();
     await expect(start).toBeEnabled();
     await expect(page.locator("#stay-date-change-form")).toHaveCount(0);
     await start.click();
     if (event === "paste") {
-      await button("我来接管").click();
+      await button("停止帮我操作").click();
+      await expect(page.locator(".copilot-progress")).toContainText("已停止，由你接管");
       await expect(page.locator("#stay-date-change-form")).toHaveCount(0);
       await button("继续帮我").click();
     }
     const date = page.getByTestId("stay-date-departure"), reason = page.getByTestId("stay-date-reason");
     await expect(date).toHaveValue(plus(2), { timeout: 12000 });
     if (event === "paste") {
-      await button("我来接管").click();
+      await expect(button("停止帮我操作")).toBeInViewport({ ratio: 1 });
+      await button("停止帮我操作").click();
+      await expect(page.locator(".copilot-progress")).toContainText("已停止，由你接管");
+      await expect(button("停止帮我操作")).toHaveCount(0);
       await expect(page.locator(".copilot-cursor")).toHaveCount(0);
       await expect(reason).toHaveValue("");
       await date.fill(plus(3));
@@ -498,5 +507,8 @@ test("Copilot shows an image proposal, points to the live extension form and yie
   await expect(page.locator("#stay-date-change-form")).toHaveCount(0);
   expect(confirms).toBe(0);
   expect(sent).toBe(2);
+  await expect(page.getByAltText("已发送图片")).toHaveCount(2);
+  await button("新建对话").click();
+  await expect(page.getByAltText("已发送图片")).toHaveCount(0);
   expect((await (await page.request.get("/api/v1/orders/" + orderId)).json()).effectiveArrangement.departureDate).toBe(from);
 });

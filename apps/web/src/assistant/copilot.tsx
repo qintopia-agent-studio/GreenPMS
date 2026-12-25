@@ -46,7 +46,7 @@ export function useCopilot(propertyId: string, path: string, open: boolean) {
   }
   function takeOver(field?: string) {
     if (field) current.current?.touched.add(field);
-    if (controller.current) stop("已交给你，未提交。", true);
+    if (controller.current) stop(current.current?.form ? "已保留填写内容，未提交。" : "未提交。", true);
     else if (field && !current.current) setProgress("");
   }
   useLayoutEffect(() => () => controller.current?.abort(), []);
@@ -87,7 +87,7 @@ export function useCopilot(propertyId: string, path: string, open: boolean) {
       setProgress(label);
       el.scrollIntoView({ block: "center", inline: "nearest", behavior: "instant" });
       setTarget(el);
-      await pause(920);
+      await pause(1500);
       if (!el.getClientRects().length || el.matches(":disabled")) throw new Error(changed);
     }
     function active() {
