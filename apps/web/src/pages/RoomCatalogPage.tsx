@@ -87,34 +87,34 @@ function CatalogEditor({ editor, data, draft, onClose, onSubmit }: { editor: Edi
     <button className="button button-primary" type="submit" form="catalog-editor-form">核对{editor.kind === "RATES" ? "并发布" : "修改"}</button></>}>
     <form id="catalog-editor-form" onSubmit={submit} className="catalog-form">
       {editor.kind === "TYPE" ? <>
-        <label className="field"><span>房型名称</span><input value={name} onChange={(e) => setName(e.target.value)} maxLength={60} required placeholder="例如：花园双床房" /></label>
-        <div className="catalog-form-pair"><label className="field"><span>卫浴</span><select value={bathroom} onChange={(e) => setBathroom(e.target.value as typeof bathroom)}><option value="PRIVATE">独立卫浴</option><option value="SHARED">公共卫浴</option></select></label>
-          <label className="field"><span>销售方式</span><select value={saleMode} onChange={(e) => setSaleMode(e.target.value as typeof saleMode)}><option value="ROOM">按整房销售</option><option value="BED">按床位销售，可整间预订</option></select></label></div>
+        <label className="field"><span>房型名称</span><input data-copilot="draft" value={name} onChange={(e) => setName(e.target.value)} maxLength={60} required placeholder="例如：花园双床房" /></label>
+        <div className="catalog-form-pair"><label className="field"><span>卫浴</span><select data-copilot="draft" value={bathroom} onChange={(e) => setBathroom(e.target.value as typeof bathroom)}><option value="PRIVATE">独立卫浴</option><option value="SHARED">公共卫浴</option></select></label>
+          <label className="field"><span>销售方式</span><select data-copilot="draft" value={saleMode} onChange={(e) => setSaleMode(e.target.value as typeof saleMode)}><option value="ROOM">按整房销售</option><option value="BED">按床位销售，可整间预订</option></select></label></div>
       </> : editor.kind === "ROOM" ? <>
-        <div className="catalog-form-pair"><label className="field"><span>楼栋</span><input value={building} maxLength={40} onChange={(e) => setBuilding(e.target.value)} required /></label>
-          <label className="field"><span>房号</span><input value={code} maxLength={40} onChange={(e) => setCode(e.target.value)} required /></label></div>
-        <label className="field"><span>房型</span><select value={typeCode} required onChange={(e) => { setTypeCode(e.target.value); const next = data.types.find((item) => item.code === e.target.value); if (next) { setBeds(String(next.bedCount)); setCapacity(String(next.capacity)); } }}>
+        <div className="catalog-form-pair"><label className="field"><span>楼栋</span><input data-copilot="draft" value={building} maxLength={40} onChange={(e) => setBuilding(e.target.value)} required /></label>
+          <label className="field"><span>房号</span><input data-copilot="draft" value={code} maxLength={40} onChange={(e) => setCode(e.target.value)} required /></label></div>
+        <label className="field"><span>房型</span><select data-copilot="draft" value={typeCode} required onChange={(e) => { setTypeCode(e.target.value); const next = data.types.find((item) => item.code === e.target.value); if (next) { setBeds(String(next.bedCount)); setCapacity(String(next.capacity)); } }}>
           <option value="" disabled>请选择房型</option>{data.types.filter((item) => item.active).map((item) => <option key={item.code} value={item.code}>{item.name}</option>)}</select></label>
         {oldRoom ? <p className="catalog-hint">仅修改房号不影响现有订单，可在入住期间操作。调整楼栋、房型或床位结构前，须先处理关联预订、在住与维修占用。</p> : null}
       </> : <>
         <p className="catalog-hint">填写每个档位的基准总价，销售单位为{editor.type.saleMode === "BED" ? "床位" : "整房"}。系统按连续住宿晚数选择档位。</p>
-        <div className="catalog-price-inputs">{nights.map((night) => <label className="field" key={night}><span>{night} 晚总价 / 元</span><input value={amounts[night] ?? ""} inputMode="decimal" required
+        <div className="catalog-price-inputs">{nights.map((night) => <label className="field" key={night}><span>{night} 晚总价 / 元</span><input data-copilot="draft" value={amounts[night] ?? ""} inputMode="decimal" required
           onChange={(e) => { setAmounts({ ...amounts, [night]: e.target.value }); invalidateTrial(); }} /></label>)}</div>
-        <label className="field"><span>生效日期</span><input type="date" min={data.businessDate} value={effectiveFrom} onChange={(e) => setEffectiveFrom(e.target.value)} required /></label>
+        <label className="field"><span>生效日期</span><input data-copilot="draft" type="date" min={data.businessDate} value={effectiveFrom} onChange={(e) => setEffectiveFrom(e.target.value)} required /></label>
         <p className="catalog-hint">新订单按入住日使用相应价格。已建订单锁定原价，后续续住和改期也不会自动涨价。</p>
         <section className="catalog-trial" aria-label="发布前试算"><h3>试算住宿金额</h3>
-          <div className="catalog-form-pair"><label className="field"><span>入住日期</span><input type="date" value={arrival} onChange={(e) => { setArrival(e.target.value); invalidateTrial(); }} /></label>
-            <label className="field"><span>退房日期</span><input type="date" value={departure} onChange={(e) => { setDeparture(e.target.value); invalidateTrial(); }} /></label></div>
-          {editor.type.saleMode === "BED" ? <label className="catalog-check"><input type="checkbox" checked={whole} onChange={(e) => { setWhole(e.target.checked); invalidateTrial(); }} />按默认 {editor.type.bedCount} 床整间试算</label> : null}
-          <button className="button button-secondary" type="button" disabled={trying} onClick={() => void runTrial()}>{trying ? "正在计算…" : "试算金额"}</button>
+          <div className="catalog-form-pair"><label className="field"><span>入住日期</span><input data-copilot="draft" type="date" value={arrival} onChange={(e) => { setArrival(e.target.value); invalidateTrial(); }} /></label>
+            <label className="field"><span>退房日期</span><input data-copilot="draft" type="date" value={departure} onChange={(e) => { setDeparture(e.target.value); invalidateTrial(); }} /></label></div>
+          {editor.type.saleMode === "BED" ? <label className="catalog-check"><input data-copilot="draft" type="checkbox" checked={whole} onChange={(e) => { setWhole(e.target.checked); invalidateTrial(); }} />按默认 {editor.type.bedCount} 床整间试算</label> : null}
+          <button data-copilot="open" className="button button-secondary" type="button" disabled={trying} onClick={() => void runTrial()}>{trying ? "正在计算…" : "试算金额"}</button>
           {trial ? <p className="catalog-trial-result" role="status"><span>{trial.nights} 晚 · 按 {trial.anchorNights} 晚档折算</span><strong>{money(trial.amountMinor)}</strong></p> : <p className="catalog-hint">试算使用上方待发布价格，不创建订单或占用房间。</p>}
         </section>
       </>}
       {editor.kind !== "RATES" ? <><div className="catalog-form-pair">
-        <label className="field"><span>{editor.kind === "TYPE" ? "默认物理床数" : "物理床数"}</span><input type="number" min="1" max="100" step="1" required value={beds} onChange={(e) => setBeds(e.target.value)} /></label>
-        <div className="field"><span className="catalog-title"><label htmlFor="catalog-room-capacity">最多可住人数</label><InfoHint label="床位与入住人数说明" text={mode === "BED" ? "每床住一人。整间销售将占用全部有效床位。" : "物理床仅用于房间配置，不会自动变成可单卖的床位。"} /></span><input id="catalog-room-capacity" type="number" min="1" max="100" step="1" required value={mode === "BED" ? beds : capacity} disabled={mode === "BED"} onChange={(e) => setCapacity(e.target.value)} /></div>
+        <label className="field"><span>{editor.kind === "TYPE" ? "默认物理床数" : "物理床数"}</span><input data-copilot="draft" type="number" min="1" max="100" step="1" required value={beds} onChange={(e) => setBeds(e.target.value)} /></label>
+        <div className="field"><span className="catalog-title"><label htmlFor="catalog-room-capacity">最多可住人数</label><InfoHint label="床位与入住人数说明" text={mode === "BED" ? "每床住一人。整间销售将占用全部有效床位。" : "物理床仅用于房间配置，不会自动变成可单卖的床位。"} /></span><input data-copilot="draft" id="catalog-room-capacity" type="number" min="1" max="100" step="1" required value={mode === "BED" ? beds : capacity} disabled={mode === "BED"} onChange={(e) => setCapacity(e.target.value)} /></div>
       </div></> : null}
-      <label className="field"><span>修改原因</span><textarea value={reason} onChange={(e) => setReason(e.target.value)} maxLength={500} rows={2} required placeholder="记录这次调整的原因" /></label>
+      <label className="field"><span>修改原因</span><textarea data-copilot="draft" value={reason} onChange={(e) => setReason(e.target.value)} maxLength={500} rows={2} required placeholder="记录这次调整的原因" /></label>
       <InlineError error={error} title="请检查填写内容" />
     </form>
   </Modal>;
@@ -202,14 +202,14 @@ export function RoomCatalogPage() {
           onChange={event => void changeRoomCategory(room, event.target.value === "OPERATING")}>
           <option value="OPERATING">经营单元</option><option value="OTHER">非经营单元</option>
         </select>{savingCategory?.assetId === room.assetId ? <small className="catalog-saving" role="status">保存中…</small> : null}</td><td><div className="row-actions">
-          <button className="button button-compact button-secondary" disabled={blocked} onClick={() => setEditor({ kind: "ROOM", room })}>调整</button>
-          <button className="button button-compact button-secondary" disabled={blocked} onClick={() => simple({ action: "SET_ROOM_ACTIVE", roomId: room.unitId, active: !room.active }, `${room.active ? "停用" : "启用"}房间 ${room.code}`)}>{room.active ? "停用" : "启用"}</button>
+          <button data-copilot="open" className="button button-compact button-secondary" disabled={blocked} onClick={() => setEditor({ kind: "ROOM", room })}>调整</button>
+          <button data-copilot="open" className="button button-compact button-secondary" disabled={blocked} onClick={() => simple({ action: "SET_ROOM_ACTIVE", roomId: room.unitId, active: !room.active }, `${room.active ? "停用" : "启用"}房间 ${room.code}`)}>{room.active ? "停用" : "启用"}</button>
         </div></td></tr>)}</tbody></table></div>;
   }
   return <div className="room-catalog-page">
     <header className="page-heading catalog-page-heading"><div className="catalog-title"><h1>房型与价格</h1><InfoHint label="房型与价格说明" text="管理房型、实际房间与床位，统一维护住宿价格。修改前核对销售单位和关联影响；已建订单保留原价格快照。" /></div>
-      <div className="catalog-page-actions"><button className="button button-secondary" onClick={() => void refresh()} disabled={loading || Boolean(savingCategory)}><RefreshCw size={16} aria-hidden="true" />刷新</button>
-        <button className="button button-primary" disabled={blocked} onClick={() => setEditor(tab === "ROOMS" ? { kind: "ROOM" } : { kind: "TYPE" })}><Plus size={17} aria-hidden="true" />{tab === "ROOMS" ? "新增房间" : "新增房型"}</button></div></header>
+      <div className="catalog-page-actions"><button data-copilot="open" className="button button-secondary" onClick={() => void refresh()} disabled={loading || Boolean(savingCategory)}><RefreshCw size={16} aria-hidden="true" />刷新</button>
+        <button data-copilot="open" className="button button-primary" disabled={blocked} onClick={() => setEditor(tab === "ROOMS" ? { kind: "ROOM" } : { kind: "TYPE" })}><Plus size={17} aria-hidden="true" />{tab === "ROOMS" ? "新增房间" : "新增房型"}</button></div></header>
     {!canManage ? <p className="catalog-hint">当前账号可查看配置，修改由管理员操作。</p> : null}
     {notice ? <p className="catalog-notice" role="status">{notice}</p> : null}
     {recovery.canDiscardCorrupt ? <DamagedCommandRecoveryNotice error={recovery.error} onDiscard={recovery.discardCorruptAfterReview} /> : <InlineError error={recovery.error} />}
@@ -219,16 +219,16 @@ export function RoomCatalogPage() {
     <InlineError context="read" error={error} title="无法载入房型与价格" />
     <div className="catalog-toolbar"><nav className="catalog-tabs" aria-label="房源设置内容">{([
       ["TYPES", "房型与价格", Tag], ["ROOMS", "房间与床位", Building2], ["HISTORY", "修改记录", History]
-    ] as const).map(([value, label, Icon]) => <button key={value} className={tab === value ? "is-selected" : ""} aria-pressed={tab === value} onClick={() => setTab(value)}><Icon size={16} aria-hidden="true" />{label}</button>)}</nav>
-      {tab !== "HISTORY" ? <label className="catalog-check"><input type="checkbox" checked={showInactive} onChange={(e) => setShowInactive(e.target.checked)} />显示停用项</label> : null}</div>
+    ] as const).map(([value, label, Icon]) => <button data-copilot="open" key={value} className={tab === value ? "is-selected" : ""} aria-pressed={tab === value} onClick={() => setTab(value)}><Icon size={16} aria-hidden="true" />{label}</button>)}</nav>
+      {tab !== "HISTORY" ? <label className="catalog-check"><input data-copilot="draft" type="checkbox" checked={showInactive} onChange={(e) => setShowInactive(e.target.checked)} />显示停用项</label> : null}</div>
     {loading && !data ? <LoadingBlock label="正在载入房型与价格" /> : data && !error ? <>
-      {tab === "TYPES" ? <div className="catalog-workspace"><label className="catalog-type-picker"><span>房型</span><select aria-label="选择房型" value={activeType?.code ?? ""} onChange={event => setSelected(event.target.value)}>{visibleTypes.map(type => <option key={type.code} value={type.code}>{type.name}{type.active ? "" : " · 已停用"}</option>)}</select></label><aside className="catalog-type-list" aria-label="房型列表">
-        {visibleTypes.map((type) => <button key={type.code} onClick={() => setSelected(type.code)} aria-pressed={activeType?.code === type.code} className={activeType?.code === type.code ? "is-selected" : ""}>
+      {tab === "TYPES" ? <div className="catalog-workspace"><label className="catalog-type-picker"><span>房型</span><select data-copilot="draft" aria-label="选择房型" value={activeType?.code ?? ""} onChange={event => setSelected(event.target.value)}>{visibleTypes.map(type => <option key={type.code} value={type.code}>{type.name}{type.active ? "" : " · 已停用"}</option>)}</select></label><aside className="catalog-type-list" aria-label="房型列表">
+        {visibleTypes.map((type) => <button data-copilot="open" key={type.code} onClick={() => setSelected(type.code)} aria-pressed={activeType?.code === type.code} className={activeType?.code === type.code ? "is-selected" : ""}>
           <span><strong>{type.name}</strong><small>{type.saleMode === "BED" ? "按床位销售" : "按整房销售"}{type.active ? "" : " · 已停用"}</small></span><span>{data.rooms.filter((room) => room.active && room.typeCode === type.code).length} 间</span></button>)}
       </aside>{activeType ? <section className="catalog-detail"><header className="catalog-detail-heading"><div><h2>{activeType.name}</h2><p>{activeType.bathroom === "PRIVATE" ? "独立卫浴" : "公共卫浴"} · 默认 {activeType.bedCount} 床 / {activeType.capacity} 人 · {typeRooms.filter((room) => room.active).length} 间启用</p></div>
-        <button className="button button-secondary button-compact" disabled={blocked} onClick={() => setEditor({ kind: "TYPE", type: activeType })}><Settings2 size={15} aria-hidden="true" />编辑房型</button></header>
+        <button data-copilot="open" className="button button-secondary button-compact" disabled={blocked} onClick={() => setEditor({ kind: "TYPE", type: activeType })}><Settings2 size={15} aria-hidden="true" />编辑房型</button></header>
         <section className="catalog-prices"><div className="catalog-section-heading"><div><div className="catalog-title"><h3>现行价格</h3>{activeType.saleMode === "BED" ? <InfoHint label="多人间整租价格说明" text="多人间整租按床位基准价 × 该房物理床数计算，最后对住宿总额取整。" /> : null}</div><p>{data.businessDate} 入住 · 基准总价 / {activeType.saleMode === "BED" ? "床位" : "整房"}</p></div>
-          <button className="button button-primary button-compact" disabled={blocked || !activeType.active} onClick={() => setEditor({ kind: "RATES", type: activeType })}>调整价格</button></div>
+          <button data-copilot="open" className="button button-primary button-compact" disabled={blocked || !activeType.active} onClick={() => setEditor({ kind: "RATES", type: activeType })}>调整价格</button></div>
           <dl className="catalog-price-grid">{nights.map((night) => <div key={night}><dt>{night} 晚</dt><dd>{price ? money(price.anchors[night]) : "未设置"}</dd></div>)}</dl>
           {data.rates.filter((rate) => rate.typeCode === activeType.code).length ? <details className="catalog-rate-history"><summary>查看价格版本与生效安排</summary>
             {[...data.rates].filter((rate) => rate.typeCode === activeType.code).sort((a, b) => b.effectiveFrom.localeCompare(a.effectiveFrom) || b.version - a.version).map((rate) => {
@@ -236,25 +236,25 @@ export function RoomCatalogPage() {
               return <div key={rate.id}><strong>{rate.effectiveFrom} 起</strong><span>{superseded ? "同日版本已被更正" : rate.effectiveFrom > data.businessDate ? "待生效" : "已发布"}</span><p>{nights.map((night) => `${night} 晚 ${money(rate.anchors[night])}`).join(" · ")}</p></div>;
             })}</details> : null}
         </section>
-        <section><div className="catalog-section-heading"><div className="catalog-title"><h3>关联房间</h3><InfoHint label="关联房间说明" text="查看实际房间，并调整房型和床位结构。占用或关联条件不满足时，请先按页面提示处理。" /></div><button className="button button-secondary button-compact" disabled={blocked || !activeType.active} onClick={() => { setTab("ROOMS"); setEditor({ kind: "ROOM", type: activeType }); }}><Plus size={15} aria-hidden="true" />新增房间</button></div>
-          {typeRooms.some((room) => showInactive || room.active) ? roomRows(typeRooms) : <div className="catalog-empty"><BedDouble size={25} aria-hidden="true" /><p>暂无关联的启用房间</p><button className="button button-secondary" disabled={blocked || !activeType.active} onClick={() => setTab("ROOMS")}>去分配已有房间</button></div>}</section>
-        <footer className="catalog-type-footer"><span>停用会同时停止关联房间与床位的销售，历史记录保留。</span><div className="row-actions"><button className="button button-secondary button-compact" disabled={blocked}
+        <section><div className="catalog-section-heading"><div className="catalog-title"><h3>关联房间</h3><InfoHint label="关联房间说明" text="查看实际房间，并调整房型和床位结构。占用或关联条件不满足时，请先按页面提示处理。" /></div><button data-copilot="open" className="button button-secondary button-compact" disabled={blocked || !activeType.active} onClick={() => { setTab("ROOMS"); setEditor({ kind: "ROOM", type: activeType }); }}><Plus size={15} aria-hidden="true" />新增房间</button></div>
+          {typeRooms.some((room) => showInactive || room.active) ? roomRows(typeRooms) : <div className="catalog-empty"><BedDouble size={25} aria-hidden="true" /><p>暂无关联的启用房间</p><button data-copilot="open" className="button button-secondary" disabled={blocked || !activeType.active} onClick={() => setTab("ROOMS")}>去分配已有房间</button></div>}</section>
+        <footer className="catalog-type-footer"><span>停用会同时停止关联房间与床位的销售，历史记录保留。</span><div className="row-actions"><button data-copilot="open" className="button button-secondary button-compact" disabled={blocked}
           onClick={() => simple({ action: "SET_TYPE_ACTIVE", typeCode: activeType.code, active: !activeType.active }, `${activeType.active ? "停用" : "启用"}房型`)}>{activeType.active ? "停用房型" : "启用房型"}</button>
-          <button className="button button-secondary button-compact danger-text-button" disabled={blocked || typeRooms.length > 0 || data.rates.some((rate) => rate.typeCode === activeType.code)}
+          <button data-copilot="open" className="button button-secondary button-compact danger-text-button" disabled={blocked || typeRooms.length > 0 || data.rates.some((rate) => rate.typeCode === activeType.code)}
             title="仅未关联房间、价格或会员的误建房型可删除" onClick={() => simple({ action: "DELETE_TYPE", typeCode: activeType.code }, "删除误建房型")}>删除误建房型</button></div></footer>
       </section> : <EmptyState title="暂无房型" detail="新增房型后可以分配房间并设置价格。" />}</div>
       : tab === "ROOMS" ? <section className="catalog-all-rooms">
         <div className="catalog-section-heading"><div><div className="catalog-rooms-title"><h2>实际房间与床位</h2><InfoHint label="经营分类说明" text="经营单元计入入住率、住宿人数等统计，非经营单元不计入。修改会影响历史统计，入住与收付款记录保留。" /></div></div>
-          <div className="catalog-page-actions"><button className="button button-secondary button-compact" disabled={blocked || (data.buildingOrder?.length ?? 0) < 2} onClick={() => { setBuildingDraft(undefined); setOrdering(true); }}><Settings2 size={15} aria-hidden="true" />调整楼栋顺序</button></div>
+          <div className="catalog-page-actions"><button data-copilot="open" className="button button-secondary button-compact" disabled={blocked || (data.buildingOrder?.length ?? 0) < 2} onClick={() => { setBuildingDraft(undefined); setOrdering(true); }}><Settings2 size={15} aria-hidden="true" />调整楼栋顺序</button></div>
         </div>
         <div className="catalog-room-filters">
           <nav className="catalog-category-filters" aria-label="按经营分类筛选">{([
             ["ALL", "全部", listedRooms.length],
             ["OPERATING", "经营单元", listedRooms.filter(room => room.includedInOperatingStatistics).length],
             ["OTHER", "非经营单元", listedRooms.filter(room => !room.includedInOperatingStatistics).length]
-          ] as const).map(([value, label, count]) => <button key={value} aria-pressed={categoryFilter === value}
+          ] as const).map(([value, label, count]) => <button data-copilot="open" key={value} aria-pressed={categoryFilter === value}
             className={categoryFilter === value ? "is-selected" : ""} onClick={() => setCategoryFilter(value)}>{label}<span>{count}</span></button>)}</nav>
-          <label className="catalog-building-filter"><span>楼栋</span><select value={buildingFilter} onChange={event => setBuildingFilter(event.target.value)}>
+          <label className="catalog-building-filter"><span>楼栋</span><select data-copilot="draft" value={buildingFilter} onChange={event => setBuildingFilter(event.target.value)}>
             <option value="">全部楼栋</option>{[...new Set(data.rooms.map(room => room.buildingCode))].filter(Boolean).map(building => <option key={building} value={building}>{building}栋</option>)}
           </select></label>
         </div>

@@ -125,7 +125,7 @@ export function OrderLifecycleActionDrawer({
         <span><strong>确认房间未被实际使用</strong><small>仅适用于误办入住或住客看房后未入住；原入住记录不会删除。</small></span>
       </label> : null}
       <label>{copy.reasonLabel}
-        <textarea
+        <textarea data-copilot="draft"
           value={reason}
           onChange={(event) => { setReason(event.target.value); setValidationError(undefined); }}
           required

@@ -15,8 +15,8 @@ export function ResidenceDuration({ data, perspective, onPerspectiveChange }: {
   const unit = perspective === "current" ? "人" : "人次";
   return <>
     <div className="dashboard-range-tabs" role="group" aria-label="居住时长口径" aria-describedby="duration-explanation">
-      <button type="button" aria-pressed={perspective === "current"} onClick={() => onPerspectiveChange("current")}>当前在住</button>
-      <button type="button" aria-pressed={perspective === "all"} onClick={() => onPerspectiveChange("all")}>所选期间全部</button>
+      <button data-copilot="open" type="button" aria-pressed={perspective === "current"} onClick={() => onPerspectiveChange("current")}>当前在住</button>
+      <button data-copilot="open" type="button" aria-pressed={perspective === "all"} onClick={() => onPerspectiveChange("all")}>所选期间全部</button>
     </div>
     <div id="duration-explanation" className="duration-explanation">
       <strong>{perspective === "current" ? "现在还在住的人，已经住了多久？" : "这段时间住过的人，每次连续住宿已住多久？"}</strong>

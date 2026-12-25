@@ -132,12 +132,12 @@ export function OrderOccupantCorrectionDialog({
       <form className="modal-form" onSubmit={submit}>
         <InlineError error={validationError} title="无法继续" />
         <div className="form-grid form-grid-two">
-          <label>昵称<input value={nickname} onChange={(event) => setNickname(event.target.value)} required maxLength={200} data-testid="occupant-correction-nickname" /></label>
-          <label>姓名<input value={fullName} onChange={(event) => setFullName(event.target.value)} required maxLength={200} data-testid="occupant-correction-full-name" /></label>
-          <label>{phoneRequiredForStayMembershipUpgrade ? "手机号" : "联系电话"}<input value={phone} onChange={(event) => { setPhone(event.target.value); setValidationError(undefined); }} inputMode="tel" maxLength={80} data-testid="occupant-correction-phone" required={phoneRequiredForStayMembershipUpgrade} /></label>
+          <label>昵称<input data-copilot="draft" value={nickname} onChange={(event) => setNickname(event.target.value)} required maxLength={200} data-testid="occupant-correction-nickname" /></label>
+          <label>姓名<input data-copilot="draft" value={fullName} onChange={(event) => setFullName(event.target.value)} required maxLength={200} data-testid="occupant-correction-full-name" /></label>
+          <label>{phoneRequiredForStayMembershipUpgrade ? "手机号" : "联系电话"}<input data-copilot="draft" value={phone} onChange={(event) => { setPhone(event.target.value); setValidationError(undefined); }} inputMode="tel" maxLength={80} data-testid="occupant-correction-phone" required={phoneRequiredForStayMembershipUpgrade} /></label>
           {phoneRequiredForStayMembershipUpgrade ? <p className="form-field-note span-two" data-testid="occupant-correction-phone-required">升级会员前必须填写主要住宿人手机号。</p> : null}
           <label>证件号码（选填）<input value={documentNumber} onChange={(event) => setDocumentNumber(event.target.value)} maxLength={120} data-testid="occupant-correction-document-number" /></label>
-          <label className="span-two">更正原因<textarea rows={3} value={reason} onChange={(event) => setReason(event.target.value)} required maxLength={1000} data-testid="occupant-correction-reason" /></label>
+          <label className="span-two">更正原因<textarea data-copilot="draft" rows={3} value={reason} onChange={(event) => setReason(event.target.value)} required maxLength={1000} data-testid="occupant-correction-reason" /></label>
         </div>
         <div className="form-actions">
           <button type="button" className="button button-secondary" onClick={onClose}>取消</button>

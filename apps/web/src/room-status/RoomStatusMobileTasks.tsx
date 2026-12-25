@@ -418,7 +418,7 @@ export function RoomStatusMobileTasks({
             ? <small className="room-status-mobile-sync" role="status" aria-live="polite" data-testid="room-status-mobile-sync"><RefreshCw aria-hidden="true" size={13} className="room-status-spin" />同步中…</small>
             : <small>更新于 {formatRoomStatusDateTime(board.asOf)}</small>}
           {canCreate ? (
-            <button type="button" className="room-status-button" aria-label="新建住宿或锁房" onClick={onCreate}>
+            <button data-copilot="open" type="button" className="room-status-button" aria-label="新建住宿或锁房" onClick={onCreate}>
               <Plus aria-hidden="true" size={17} />新建
             </button>
           ) : null}
@@ -430,7 +430,7 @@ export function RoomStatusMobileTasks({
           <span>查看日期</span>
           <strong>{formatRoomStatusDate(range.arrivalDate)} 至 {formatRoomStatusDate(range.departureDate)}</strong>
         </div>
-        <button
+        <button data-copilot="open"
           type="button"
           className="room-status-text-button"
           data-testid="mobile-room-status-range-toggle"
@@ -441,7 +441,7 @@ export function RoomStatusMobileTasks({
         {showRangePicker ? <div id={`${tabsId}-range-picker`} className="room-status-mobile-range-picker">
           <label>
             开始日期
-            <input
+            <input data-copilot="draft"
               data-testid="arrival-date"
               type="date"
               value={range.arrivalDate}
@@ -450,14 +450,14 @@ export function RoomStatusMobileTasks({
           </label>
           <label>
             结束日期
-            <input
+            <input data-copilot="draft"
               data-testid="departure-date"
               type="date"
               value={range.departureDate}
               onChange={(event) => onRangeChange({ ...range, departureDate: event.target.value })}
             />
           </label>
-          <button type="button" className="room-status-text-button" onClick={() => {
+          <button data-copilot="open" type="button" className="room-status-text-button" onClick={() => {
             onToday();
             setShowRangePicker(false);
           }}>回到今天</button>
@@ -468,7 +468,7 @@ export function RoomStatusMobileTasks({
         <nav className="room-status-mobile-pagination" aria-label="移动房源分页">
           <span>房源第 {board.page.index + 1} / {board.page.totalPages} 页，共 {board.page.totalRooms} 间</span>
           <div>
-            <button
+            <button data-copilot="open"
               type="button"
               className="room-status-icon-button room-status-button-secondary"
               aria-label="上一页房源"
@@ -478,7 +478,7 @@ export function RoomStatusMobileTasks({
             >
               <ChevronLeft aria-hidden="true" size={19} />
             </button>
-            <button
+            <button data-copilot="open"
               type="button"
               className="room-status-icon-button room-status-button-secondary"
               aria-label="下一页房源"
@@ -499,7 +499,7 @@ export function RoomStatusMobileTasks({
               <h2>当前日期范围占用明细</h2>
               <span>共 {lodgingOccupancySummaries.length} 条占用记录</span>
             </div>
-            <button
+            <button data-copilot="open"
               type="button"
               className="room-status-icon-button room-status-button-secondary"
               aria-label="查看住宿安排说明"
@@ -510,7 +510,7 @@ export function RoomStatusMobileTasks({
             >
               <CircleHelp aria-hidden="true" size={17} />
             </button>
-            <button
+            <button data-copilot="open"
               type="button"
               className="room-status-text-button"
               data-testid="mobile-room-status-occupancies-toggle"
@@ -538,7 +538,7 @@ export function RoomStatusMobileTasks({
                     >{line}</span>
                   ))}
                 </div>
-                {summary.orderIdentity ? <button type="button" className="room-status-text-button" onClick={(event) => onOpenOrderContext(summary.orderIdentity!, summary.serviceDate, event.currentTarget)}>查看订单信息<ArrowRight aria-hidden="true" size={16} /></button> : null}
+                {summary.orderIdentity ? <button data-copilot="open" type="button" className="room-status-text-button" onClick={(event) => onOpenOrderContext(summary.orderIdentity!, summary.serviceDate, event.currentTarget)}>查看订单信息<ArrowRight aria-hidden="true" size={16} /></button> : null}
               </li>
             ))}
           </ul> : null}
@@ -547,7 +547,7 @@ export function RoomStatusMobileTasks({
 
       <div className="room-status-mobile-tabs" role="tablist" aria-label="房态任务分类">
         {tabs.map(({ code, label, group, Icon }) => (
-          <button
+          <button data-copilot="open"
             type="button"
             role="tab"
             id={`${tabsId}-${code}-tab`}
@@ -589,7 +589,7 @@ export function RoomStatusMobileTasks({
               const businessLabel = mobileLodgingOccupantSummary(interval);
               return (
                 <li key={interval.id}>
-                  <button
+                  <button data-copilot="open"
                     type="button"
                     className="room-status-mobile-task-open"
                     data-room-status-mobile-task={interval.id}
@@ -612,11 +612,11 @@ export function RoomStatusMobileTasks({
                     {!lodging && interval.conflicts.length ? <small className="room-status-mobile-task-warning">{interval.conflicts.length} 个日期占用</small> : null}
                   </button>
                   {primaryAction ? (
-                    <button type="button" className="room-status-button room-status-mobile-primary-action" onClick={() => onAction(primaryAction, interval, unit)}>
+                    <button data-copilot="open" type="button" className="room-status-button room-status-mobile-primary-action" onClick={() => onAction(primaryAction, interval, unit)}>
                       {roomStatusActionLabels[primaryAction.code]}<ArrowRight aria-hidden="true" size={17} />
                     </button>
                   ) : (
-                    <button type="button" className="room-status-button room-status-button-secondary room-status-mobile-primary-action" onClick={() => openTask(interval)}>
+                    <button data-copilot="open" type="button" className="room-status-button room-status-button-secondary room-status-mobile-primary-action" onClick={() => openTask(interval)}>
                       查看详情<ArrowRight aria-hidden="true" size={17} />
                     </button>
                   )}
@@ -642,7 +642,7 @@ export function RoomStatusMobileTasks({
             <div className="room-status-mobile-detail-actions">
               <button type="button" className="room-status-button room-status-button-secondary" onClick={closeDetail}>返回任务列表</button>
               {detailAction ? (
-                <button
+                <button data-copilot="open"
                   type="button"
                   className="room-status-button"
                   onClick={() => {
@@ -683,7 +683,7 @@ export function RoomStatusMobileTasks({
                   {detailInterval.references.map((reference) => (
                     <li key={`${reference.type}:${reference.id}`}>
                       {reference.href ? (
-                        <button type="button" onClick={() => {
+                        <button data-copilot="open" type="button" onClick={() => {
                           setDetailIntervalId(null);
                           onOpenReference(reference);
                         }}>

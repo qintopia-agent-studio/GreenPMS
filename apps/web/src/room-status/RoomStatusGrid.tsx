@@ -1304,7 +1304,7 @@ export function RoomStatusGrid({
         <SearchX aria-hidden="true" size={22} />
         <h2 id="room-status-no-rooms">{filtered ? "没有符合筛选的房间" : "当前页没有库存单元"}</h2>
         <p>{filtered ? "调整筛选条件，或清除筛选查看当前页的全部房间。" : "可切换房间分页或刷新房态。"}</p>
-        {filtered ? <button type="button" className="room-status-button" onClick={onClearFilters}>清除筛选</button> : null}
+        {filtered ? <button data-copilot="open" type="button" className="room-status-button" onClick={onClearFilters}>清除筛选</button> : null}
       </section>
     );
   }
@@ -1324,7 +1324,7 @@ export function RoomStatusGrid({
       <h2 id="room-status-grid-heading" className="sr-only">房间与床位逐日房态</h2>
       <header className="room-status-grid-section-header">
         <div className="room-status-window-controls" aria-label="房态日历辅助操作">
-          <button
+          <button data-copilot="open"
             type="button"
             className="room-status-button room-status-button-secondary room-status-touch-selection-toggle"
             aria-pressed={touchSelectionMode}
@@ -1346,14 +1346,14 @@ export function RoomStatusGrid({
             <div className="room-status-grid-header" role="row">
             <div className="room-status-resource-header" role="columnheader">
               <div className="room-status-grid-range-controls" aria-label="房态起始日期">
-                <button ref={previousRangeButtonRef} type="button" className="room-status-grid-range-button" onClick={() => {
+                <button data-copilot="open" ref={previousRangeButtonRef} type="button" className="room-status-grid-range-button" onClick={() => {
                   pendingRangeNavigationFocus.current = "PREVIOUS";
                   onPreviousRange();
                 }} aria-label="查看前 30 夜" title="前 30 夜">
                   <ChevronLeft aria-hidden="true" size={16} />
                 </button>
                 <label className="sr-only" htmlFor={rangeInputId}>起始日期</label>
-                <input
+                <input data-copilot="draft"
                   id={rangeInputId}
                   className="room-status-grid-date-input"
                   type="date"
@@ -1363,8 +1363,8 @@ export function RoomStatusGrid({
                   aria-describedby={rangeError ? rangeErrorId : undefined}
                   onChange={(event) => changeStartDate(event.target.value)}
                 />
-                <button type="button" className="room-status-grid-today-button" onClick={onToday}>今天</button>
-                <button ref={nextRangeButtonRef} type="button" className="room-status-grid-range-button" onClick={() => {
+                <button data-copilot="open" type="button" className="room-status-grid-today-button" onClick={onToday}>今天</button>
+                <button data-copilot="open" ref={nextRangeButtonRef} type="button" className="room-status-grid-range-button" onClick={() => {
                   pendingRangeNavigationFocus.current = "NEXT";
                   onNextRange();
                 }} aria-label="查看后 30 夜" title="后 30 夜">
@@ -1469,7 +1469,7 @@ export function RoomStatusGrid({
               >
                 <div className={`room-status-resource-cell${axisHighlight?.unitId === unit.id ? " is-cell-selection-row" : ""}`} role="rowheader">
                   {canExpand ? (
-                    <button
+                    <button data-copilot="open"
                       type="button"
                       className="room-status-expand-button"
                       aria-expanded={expanded}
@@ -1480,7 +1480,7 @@ export function RoomStatusGrid({
                       {expanded ? <ChevronDown aria-hidden="true" size={17} /> : <ChevronRight aria-hidden="true" size={17} />}
                     </button>
                   ) : <span className="room-status-expand-spacer" aria-hidden="true" />}
-                  <button type="button" className="room-status-resource-detail" onClick={() => onInspectUnit(unit)}>
+                  <button data-copilot="open" type="button" className="room-status-resource-detail" onClick={() => onInspectUnit(unit)}>
                     <strong>{roomStatusUnitLocationLabel(unit)}</strong>
                     <span>{roomStatusUnitDescription(unit)}</span>
                     <small>{rowDescription(unit)}</small>
@@ -1798,7 +1798,7 @@ export function RoomStatusGrid({
       {board.page.totalPages > 1 ? (
         <footer className="room-status-grid-footer">
           <div aria-label={`房间分页，当前第 ${board.page.index + 1} / ${board.page.totalPages} 页`}>
-            <button
+            <button data-copilot="open"
               type="button"
               className="room-status-button room-status-button-secondary"
               disabled={board.page.index <= 0}
@@ -1806,7 +1806,7 @@ export function RoomStatusGrid({
             >
               <ChevronLeft aria-hidden="true" size={16} />上一页
             </button>
-            <button
+            <button data-copilot="open"
               type="button"
               className="room-status-button room-status-button-secondary"
               disabled={board.page.index >= board.page.totalPages - 1}

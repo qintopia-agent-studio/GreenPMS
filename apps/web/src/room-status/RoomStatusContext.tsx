@@ -274,14 +274,14 @@ export function RoomStatusContext({
         </div>
         <p className="room-status-selection-intro">选择房源和住宿日期，再选择下方操作；修改日期不会创建订单。</p>
         <label>房间或床位
-          <select data-testid="room-status-unit-select" value={draft.unitId} onChange={(event) => changeUnit(event.target.value)}>
+          <select data-copilot="draft" data-testid="room-status-unit-select" value={draft.unitId} onChange={(event) => changeUnit(event.target.value)}>
             <option value="">请选择房源</option>
             {units.map((unit) => <option key={unit.id} value={unit.id}>{unitOptionLabel(unit)}</option>)}
           </select>
         </label>
         <div className="room-status-date-inputs">
           <label>入住日期
-            <input
+            <input data-copilot="draft"
               type="date"
               value={draft.arrivalDate}
               max={draft.departureDate ? addLocalDateDays(draft.departureDate, -1) : undefined}
@@ -291,7 +291,7 @@ export function RoomStatusContext({
             />
           </label>
           <label>退房日期
-            <input
+            <input data-copilot="draft"
               type="date"
               value={draft.departureDate}
               min={draft.arrivalDate ? addLocalDateDays(draft.arrivalDate, 1) : undefined}
@@ -395,7 +395,7 @@ export function RoomStatusContext({
         {writeBlock ? <div className="room-status-action-gate" role="status">
           <p><AlertTriangle aria-hidden="true" size={15} />{writeBlock.reason}</p>
           {writeBlock.kind === "REFRESH" && onRefresh && writeBlock.actionLabel
-            ? <button type="button" className="button button-secondary" onClick={onRefresh}><RefreshCw aria-hidden="true" size={16} />{writeBlock.actionLabel}</button>
+            ? <button data-copilot="open" type="button" className="button button-secondary" onClick={onRefresh}><RefreshCw aria-hidden="true" size={16} />{writeBlock.actionLabel}</button>
             : writeBlock.kind === "RECOVERY" && onOpenRecovery && writeBlock.actionLabel
               ? <button type="button" className="button button-secondary" onClick={onOpenRecovery}><Search aria-hidden="true" size={16} />{writeBlock.actionLabel}</button>
               : null}
@@ -407,7 +407,7 @@ export function RoomStatusContext({
               const disabledReason = !action.enabled ? action.disabledReason : undefined;
               const disabledReasonId = `${actionReasonIdPrefix}-${actionKey}`;
               return <li key={actionKey}>
-                <button type="button" className="room-status-button" disabled={!action.enabled} aria-describedby={disabledReason ? disabledReasonId : undefined} onClick={() => {
+                <button data-copilot="open" type="button" className="room-status-button" disabled={!action.enabled} aria-describedby={disabledReason ? disabledReasonId : undefined} onClick={() => {
                   if (!action.enabled) return;
                   onAction(action);
                 }}>

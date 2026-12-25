@@ -78,16 +78,16 @@ function AccountRowActions({ account, onAction }: { account: StaffAccountDto; on
   function choose(action: AccountManagementAction) { close(true); onAction(action, account); }
 
   return <div className="account-actions">
-    <button type="button" className="button button-secondary button-compact" aria-label={`重设 ${account.username} 的密码`} onClick={() => onAction("RESET_PASSWORD", account)}>重设密码</button>
-    <button ref={trigger} type="button" className="button button-secondary button-compact account-more-trigger" aria-label={`${account.displayName}的更多操作`} aria-haspopup="menu" aria-expanded={Boolean(position)} aria-controls={position ? menuId : undefined}
+    <button data-copilot="open" type="button" className="button button-secondary button-compact" aria-label={`重设 ${account.username} 的密码`} onClick={() => onAction("RESET_PASSWORD", account)}>重设密码</button>
+    <button data-copilot="open" ref={trigger} type="button" className="button button-secondary button-compact account-more-trigger" aria-label={`${account.displayName}的更多操作`} aria-haspopup="menu" aria-expanded={Boolean(position)} aria-controls={position ? menuId : undefined}
       onClick={() => position ? close() : show()} onKeyDown={event => { if (event.key === "ArrowDown") { event.preventDefault(); show(); } }}>更多<ChevronDown size={14} aria-hidden="true" /></button>
     {position ? createPortal(<div ref={menu} id={menuId} role="menu" aria-label={`${account.displayName}的更多操作`} className="account-more-menu" style={position} onKeyDown={handleMenuKey}
       onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget) && event.relatedTarget !== trigger.current) close(); }}>
-      <button role="menuitem" type="button" onClick={() => choose("REVOKE_SESSIONS")}><LogOut size={16} aria-hidden="true" />撤销全部会话</button>
-      <button role="menuitem" type="button" className={account.status === "ACTIVE" ? "account-menu-danger" : ""} onClick={() => choose(account.status === "ACTIVE" ? "DISABLE_STAFF" : "ENABLE_STAFF")}>
+      <button data-copilot="open" role="menuitem" type="button" onClick={() => choose("REVOKE_SESSIONS")}><LogOut size={16} aria-hidden="true" />撤销全部会话</button>
+      <button data-copilot="open" role="menuitem" type="button" className={account.status === "ACTIVE" ? "account-menu-danger" : ""} onClick={() => choose(account.status === "ACTIVE" ? "DISABLE_STAFF" : "ENABLE_STAFF")}>
         {account.status === "ACTIVE" ? <UserX size={16} aria-hidden="true" /> : <UserCheck size={16} aria-hidden="true" />}{account.status === "ACTIVE" ? "停用账号" : "启用账号"}</button>
       <div className="account-menu-separator" role="separator" />
-      <button role="menuitem" type="button" className="account-menu-danger" disabled={!account.canDelete} aria-describedby={!account.canDelete ? `${menuId}-delete-hint` : undefined} onClick={() => choose("DELETE_STAFF")}><Trash2 size={16} aria-hidden="true" />删除误建账号</button>
+      <button data-copilot="open" role="menuitem" type="button" className="account-menu-danger" disabled={!account.canDelete} aria-describedby={!account.canDelete ? `${menuId}-delete-hint` : undefined} onClick={() => choose("DELETE_STAFF")}><Trash2 size={16} aria-hidden="true" />删除误建账号</button>
       {!account.canDelete ? <p id={`${menuId}-delete-hint`} className="account-menu-hint">仅可删除本页新建且从未使用的误建账号</p> : null}
     </div>, document.body) : null}
   </div>;
@@ -162,10 +162,10 @@ function AccountActionDialog({ action, target, propertyId, onClose, onDone }: {
       </> : <>
         {target ? <p>{target.displayName} · {target.username}</p> : null}
         {resettingDisabledAccount ? <p>{consequence}</p> : null}
-        {action === "CREATE_STAFF" ? <><label>账号<input value={username} onChange={(event) => setUsername(event.target.value)} pattern="[a-zA-Z0-9_][a-zA-Z0-9_.\-]{2,63}" minLength={3} maxLength={64} autoComplete="off" required /></label><label>姓名<input value={displayName} onChange={(event) => setDisplayName(event.target.value)} maxLength={80} required /></label></> : null}
+        {action === "CREATE_STAFF" ? <><label>账号<input data-copilot="draft" value={username} onChange={(event) => setUsername(event.target.value)} pattern="[a-zA-Z0-9_][a-zA-Z0-9_.\-]{2,63}" minLength={3} maxLength={64} autoComplete="off" required /></label><label>姓名<input data-copilot="draft" value={displayName} onChange={(event) => setDisplayName(event.target.value)} maxLength={80} required /></label></> : null}
         {action === "CHANGE_PASSWORD" ? <label>当前密码<input type="password" value={currentPassword} onChange={(event) => setCurrentPassword(event.target.value)} autoComplete="current-password" maxLength={256} required /></label> : null}
         {passwordAction ? <><label>{action === "CREATE_STAFF" ? "初始密码" : "新密码"}<input type="password" value={password} onChange={(event) => setPassword(event.target.value)} minLength={12} maxLength={128} placeholder="至少 12 位" autoComplete="new-password" required /></label><label>再次输入密码<input type="password" value={passwordAgain} onChange={(event) => setPasswordAgain(event.target.value)} minLength={12} maxLength={128} autoComplete="new-password" required /></label></> : null}
-        {action !== "CHANGE_PASSWORD" ? <label>操作原因<textarea value={reason} onChange={(event) => setReason(event.target.value)} maxLength={500} required /></label> : null}
+        {action !== "CHANGE_PASSWORD" ? <label>操作原因<textarea data-copilot="draft" value={reason} onChange={(event) => setReason(event.target.value)} maxLength={500} required /></label> : null}
       </>}
       <div className="form-actions">
         <button type="button" className="button button-secondary" disabled={busy} onClick={onClose}>取消</button>
@@ -197,11 +197,11 @@ export function AccountsPage() {
     setDialog({ action, ...(target ? { target } : {}) }); setNotice("");
   }
   return <div className="accounts-page">
-    <header className="page-header"><div><h1>账号管理</h1></div><button className="button button-secondary" title="刷新账号" onClick={() => setRevision((value) => value + 1)} disabled={passwordChanged}><RefreshCw size={17} aria-hidden="true" />刷新</button></header>
+    <header className="page-header"><div><h1>账号管理</h1></div><button data-copilot="open" className="button button-secondary" title="刷新账号" onClick={() => setRevision((value) => value + 1)} disabled={passwordChanged}><RefreshCw size={17} aria-hidden="true" />刷新</button></header>
     {passwordChanged ? <section role="status"><p>密码已修改，请使用新密码重新登录。</p><button className="button button-primary" onClick={() => window.location.assign("/accounts")}>重新登录</button></section> : <>
       {notice ? <p role="status" className="account-notice">{notice}</p> : null}
       {error ? <div role="alert" className="inline-error">{errorMessage(error)}</div> : !context ? <LoadingBlock label="正在读取账号" /> : <>
-        <section className="account-self"><div><h2><UserRound aria-hidden="true" size={18} />我的账号</h2><p>{context.self.displayName} · {context.self.username}</p></div><button className="button button-secondary" onClick={() => open("CHANGE_PASSWORD", context.self)}><KeyRound size={17} aria-hidden="true" />修改密码</button></section>
+        <section className="account-self"><div><h2><UserRound aria-hidden="true" size={18} />我的账号</h2><p>{context.self.displayName} · {context.self.username}</p></div><button data-copilot="open" className="button button-secondary" onClick={() => open("CHANGE_PASSWORD", context.self)}><KeyRound size={17} aria-hidden="true" />修改密码</button></section>
         {context.canManageStaff ? (["ACTIVE", "DISABLED"] as const).map((status) => {
           const accounts = context.accounts.filter((account) => account.status === status);
           const title = status === "ACTIVE" ? "在用员工" : "已停用员工";
@@ -215,7 +215,7 @@ export function AccountsPage() {
               {sectionBody}
             </details>;
           }
-          return <section className="account-staff" aria-label={title} key={status}><div className="section-title-row"><h2><Users aria-hidden="true" size={18} />{title}</h2><button className="button button-primary" onClick={() => open("CREATE_STAFF")}><Plus size={17} aria-hidden="true" />创建员工</button></div>{sectionBody}</section>;
+          return <section className="account-staff" aria-label={title} key={status}><div className="section-title-row"><h2><Users aria-hidden="true" size={18} />{title}</h2><button data-copilot="open" className="button button-primary" onClick={() => open("CREATE_STAFF")}><Plus size={17} aria-hidden="true" />创建员工</button></div>{sectionBody}</section>;
         }) : null}
         <details className="account-history"><summary><h2><History aria-hidden="true" size={18} />最近操作</h2><span className="muted">{context.history.length} 条</span></summary>{context.history.length ? <ol>{context.history.map((item) => <li key={item.operationId}><div><strong>{accountActionLabels[item.action]}</strong><span>{item.displayName}</span></div><p>{item.reason}</p><small>{item.actorName} · {new Date(item.completedAt).toLocaleString("zh-CN")}</small></li>)}</ol> : <p className="muted">暂无账号操作记录</p>}</details>
       </>}

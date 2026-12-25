@@ -76,8 +76,8 @@ export function PaymentReconciliationQueue({ state, kind, setKind, retry, nextPa
       <p>核对每笔钱是否记到了正确的订单。没处理完的记录会一直保留。</p>
       {data ? <small>{!data.sync.enabled ? "尚未开始读取企微收退款" : data.sync.lastSyncedAt ? `企微记录更新于 ${formatDateTime(data.sync.lastSyncedAt)}` : "暂时还没有读到企微收退款"}</small> : null}
     </div>
-    <label className="filter-select-control"><span>查看</span><select value={kind} onChange={event => setKind(event.target.value as NonNullable<PaymentReconciliationQuery["kind"]>)}><option value="ALL">收款和退款</option><option value="COLLECTION">只看收款</option><option value="REFUND">只看退款</option></select></label>
-    {loading ? <LoadingBlock label="正在读取企微收退款" /> : error ? <div className="queue-exceptions-feedback"><InlineError context="read" error={error} title="暂时取不到企微收退款" /><p>还不能确认是否有漏记，请稍后重试。</p><button type="button" className="button button-secondary" onClick={retry}>重新读取</button></div> : data ? <>
+    <label className="filter-select-control"><span>查看</span><select data-copilot="draft" value={kind} onChange={event => setKind(event.target.value as NonNullable<PaymentReconciliationQuery["kind"]>)}><option value="ALL">收款和退款</option><option value="COLLECTION">只看收款</option><option value="REFUND">只看退款</option></select></label>
+    {loading ? <LoadingBlock label="正在读取企微收退款" /> : error ? <div className="queue-exceptions-feedback"><InlineError context="read" error={error} title="暂时取不到企微收退款" /><p>还不能确认是否有漏记，请稍后重试。</p><button data-copilot="open" type="button" className="button button-secondary" onClick={retry}>重新读取</button></div> : data ? <>
       {uncertain ? <p role="status" className="payment-reconciliation-notice">最新的企微收退款还没有取全，下面可能有遗漏，暂时不能确认账目都已对上。</p> : null}
       <details className="payment-reconciliation-summary"><summary>查看收退款汇总</summary><div className="payment-reconciliation-totals"><Totals title="收款" totals={data.summary.collections} /><Totals title="退款" totals={data.summary.refunds} /></div></details>
       {!data.items.length ? <p className="payment-reconciliation-notice">{hasPrevious ? "这一页已经没有需要处理的记录，请回到第一页查看。" : uncertain ? "已经读到的记录里，暂未发现需要处理的事项。" : "已读取的企微收退款中，没有需要处理的记录。"}</p> : data.items.map(item => <article className="queue-row payment-reconciliation-row" key={item.id}>
@@ -89,7 +89,7 @@ export function PaymentReconciliationQueue({ state, kind, setKind, retry, nextPa
         </div>
         <div className="queue-actions">{item.orderIds.length ? item.orderIds.map((orderId, index) => <Link className="button button-secondary button-small" key={orderId} to={`/orders/${encodeURIComponent(orderId)}?action=${item.kind === "REFUND" ? "RECORD_REFUND" : "RECORD_COLLECTION"}`}>{item.orderIds.length === 1 ? "查看订单" : `查看订单 ${index + 1}`}</Link>) : item.membershipOrderId ? <span>请打开会员订单，核对这笔收款。</span> : <><Link className="button button-secondary button-small" to="/orders">查找订单</Link><small>先确认是哪张订单，再登记这笔{item.kind === "REFUND" ? "退款" : "收款"}。</small></>}</div>
       </article>)}
-      <div className="queue-exceptions-pagination" aria-label="企微收退款分页"><span>本页 {data.items.length} 笔 · 共 {data.totalItems} 笔需要处理</span><div><button type="button" className="button button-secondary button-small" disabled={!hasPrevious} onClick={firstPage}>回到第一页</button><button type="button" className="button button-secondary button-small" disabled={!data.nextCursor} onClick={nextPage}>下一页</button></div></div>
+      <div className="queue-exceptions-pagination" aria-label="企微收退款分页"><span>本页 {data.items.length} 笔 · 共 {data.totalItems} 笔需要处理</span><div><button data-copilot="open" type="button" className="button button-secondary button-small" disabled={!hasPrevious} onClick={firstPage}>回到第一页</button><button data-copilot="open" type="button" className="button button-secondary button-small" disabled={!data.nextCursor} onClick={nextPage}>下一页</button></div></div>
     </> : null}
   </section>;
 }

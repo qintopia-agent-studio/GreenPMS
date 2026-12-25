@@ -346,17 +346,17 @@ function TokenSecretDialog({ operation, token, accessGrant, targets, callerAllow
         <InlineError error={validationError} title="无法继续" />
         <div className="form-grid">
           {isIssue ? <div className="access-form-field"><div className="access-field-label"><label htmlFor="token-subject">使用账号</label><InfoHint label="使用账号说明" text="外部系统以此账号访问本物业，权限不能超过该账号及你能授予的范围。" /></div>
-            <select id="token-subject" value={subjectId} onChange={(event) => setSubjectId(event.target.value)} required>
+            <select data-copilot="draft" id="token-subject" value={subjectId} onChange={(event) => setSubjectId(event.target.value)} required>
               {targets.map((target) => <option key={target.subjectId} value={target.subjectId}>{target.displayName} · {tokenAccessCeilingLabel(target.accessLevel)}</option>)}
             </select>
           </div> : (
             <dl className="token-operation-context"><div><dt>使用账号</dt><dd>{token?.displayName}</dd></div></dl>
           )}
-          {isIssue ? <label htmlFor="token-label">密钥名称<input id="token-label" value={label} onChange={(event) => setLabel(event.target.value)} required maxLength={200} /></label> : (
+          {isIssue ? <label htmlFor="token-label">密钥名称<input data-copilot="draft" id="token-label" value={label} onChange={(event) => setLabel(event.target.value)} required maxLength={200} /></label> : (
             <dl className="token-operation-context"><div><dt>密钥名称</dt><dd>{token?.label}</dd></div><div><dt>当前访问范围</dt><dd>{tokenPermissionScopeLabel(token?.access_ceiling, token?.commandCeiling)}</dd></div></dl>
           )}
           {isIssue ? <div className="access-form-field"><div className="access-field-label"><label htmlFor="token-access-ceiling">访问范围</label><InfoHint label="访问范围说明" text="只读密钥不能修改业务数据；可写密钥也只能执行下方明确勾选的操作。" /></div>
-            <select id="token-access-ceiling" value={accessCeiling} onChange={(event) => setAccessCeiling(event.target.value as "READ" | "WRITE")}>
+            <select data-copilot="draft" id="token-access-ceiling" value={accessCeiling} onChange={(event) => setAccessCeiling(event.target.value as "READ" | "WRITE")}>
               <option value="READ">只读</option>
               {canGrantWriteAccess ? <option value="WRITE">可写</option> : null}
             </select>
@@ -386,7 +386,7 @@ function TokenSecretDialog({ operation, token, accessGrant, targets, callerAllow
               </>}
             </fieldset>
           ) : null}
-          <label htmlFor="token-expires-at">到期时间<input id="token-expires-at" type="datetime-local" value={expiresAt} onChange={(event) => setExpiresAt(event.target.value)} required /></label>
+          <label htmlFor="token-expires-at">到期时间<input data-copilot="draft" id="token-expires-at" type="datetime-local" value={expiresAt} onChange={(event) => setExpiresAt(event.target.value)} required /></label>
           <SecretValue value={secret} />
           <label className="token-saved-confirmation"><input type="checkbox" checked={saved} onChange={(event) => setSaved(event.target.checked)} required /><span>我已安全保存一次性访问密钥；关闭后服务端无法找回。</span></label>
         </div>
@@ -600,7 +600,7 @@ export function TokensPage() {
     <div className="tokens-page">
       <header className="page-heading page-heading-actions">
         <div className="access-page-title"><h1>智能体与外部访问</h1><InfoHint label="访问密钥说明" text="管理外部系统使用的访问密钥（Token）、允许操作和有效期。轮换会让旧密钥立即失效，撤销后不可继续使用。" /></div>
-        <div className="token-page-actions"><button className="button button-secondary" type="button" onClick={() => setRefreshToken((value) => value + 1)} disabled={loading || !canManage}><RefreshCw className={loading ? "spin" : ""} aria-hidden="true" size={17} />刷新</button><button className="button button-primary" type="button" onClick={() => setSecretAction({ operation: "ISSUE" })} aria-describedby={issueUnavailableReason ? "token-issue-reason" : undefined} disabled={!canIssue || loading || Boolean(error) || commandRecovery.blocked || Boolean(retainedTokenSecret) || Boolean(pendingTokenCommand) || targets.length === 0}><KeyRound aria-hidden="true" size={17} />签发密钥</button></div>
+        <div className="token-page-actions"><button data-copilot="open" className="button button-secondary" type="button" onClick={() => setRefreshToken((value) => value + 1)} disabled={loading || !canManage}><RefreshCw className={loading ? "spin" : ""} aria-hidden="true" size={17} />刷新</button><button data-copilot="open" className="button button-primary" type="button" onClick={() => setSecretAction({ operation: "ISSUE" })} aria-describedby={issueUnavailableReason ? "token-issue-reason" : undefined} disabled={!canIssue || loading || Boolean(error) || commandRecovery.blocked || Boolean(retainedTokenSecret) || Boolean(pendingTokenCommand) || targets.length === 0}><KeyRound aria-hidden="true" size={17} />签发密钥</button></div>
       </header>
       {issueUnavailableReason ? <p className="token-issue-reason" id="token-issue-reason" role="status">{issueUnavailableReason}</p> : null}
 
@@ -642,7 +642,7 @@ export function TokensPage() {
                   <div><dt>签发时间</dt><dd>{formatDateTime(token.created_at)}</dd></div>
                   {token.revoked_at ? <div><dt>撤销时间</dt><dd>{formatDateTime(token.revoked_at)}</dd></div> : null}
                 </dl></details></td>
-                <td className="token-actions-cell"><div className="row-actions token-row-actions"><button className="button button-compact button-secondary" type="button" onClick={() => setSecretAction({ operation: "ROTATE", token })} disabled={!canRotate || revoked || commandRecovery.blocked || Boolean(retainedTokenSecret) || Boolean(pendingTokenCommand)} aria-label={`轮换访问密钥 ${token.label}`}>轮换</button><button className="button button-compact button-secondary danger-text-button" type="button" onClick={() => revoke(token)} disabled={!canRevoke || revoked || commandRecovery.blocked || Boolean(retainedTokenSecret) || Boolean(pendingTokenCommand)} aria-label={`撤销访问密钥 ${token.label}`}>撤销</button></div></td>
+                <td className="token-actions-cell"><div className="row-actions token-row-actions"><button data-copilot="open" className="button button-compact button-secondary" type="button" onClick={() => setSecretAction({ operation: "ROTATE", token })} disabled={!canRotate || revoked || commandRecovery.blocked || Boolean(retainedTokenSecret) || Boolean(pendingTokenCommand)} aria-label={`轮换访问密钥 ${token.label}`}>轮换</button><button data-copilot="open" className="button button-compact button-secondary danger-text-button" type="button" onClick={() => revoke(token)} disabled={!canRevoke || revoked || commandRecovery.blocked || Boolean(retainedTokenSecret) || Boolean(pendingTokenCommand)} aria-label={`撤销访问密钥 ${token.label}`}>撤销</button></div></td>
               </tr>;
             })}</tbody>
           </table>

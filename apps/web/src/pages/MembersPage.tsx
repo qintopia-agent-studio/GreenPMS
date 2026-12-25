@@ -314,15 +314,15 @@ function CreateMemberDialog({ propertyId, draft, prefill, onCorrectSource, onClo
   return <Modal title="新建会员" onClose={onClose} footer={null}>
     <form className="modal-form" onSubmit={submit}>
       <div className="form-grid">
-        <label htmlFor="member-full-name">姓名<input id="member-full-name" value={fullName} onChange={(event) => setFullName(event.target.value)} required maxLength={200} autoFocus data-testid="member-full-name" autoComplete="name" /></label>
-        <label htmlFor="member-nickname">昵称<input id="member-nickname" value={nickname} onChange={(event) => setNickname(event.target.value)} required maxLength={200} data-testid="member-nickname" autoComplete="off" /></label>
+        <label htmlFor="member-full-name">姓名<input data-copilot="draft" id="member-full-name" value={fullName} onChange={(event) => setFullName(event.target.value)} required maxLength={200} autoFocus data-testid="member-full-name" autoComplete="name" /></label>
+        <label htmlFor="member-nickname">昵称<input data-copilot="draft" id="member-nickname" value={nickname} onChange={(event) => setNickname(event.target.value)} required maxLength={200} data-testid="member-nickname" autoComplete="off" /></label>
         <label htmlFor="member-identity-card">身份证号（选填）<input id="member-identity-card" value={identityCardNumber} onChange={(event) => setIdentityCardNumber(event.target.value)} maxLength={200} data-testid="member-identity-card" autoComplete="off" /></label>
-        <label htmlFor="member-phone">手机号<input id="member-phone" value={phone} onChange={(event) => setPhone(event.target.value)} required maxLength={200} inputMode="tel" autoComplete="tel" data-testid="member-phone" readOnly={Boolean(prefill)} /></label>
-        <label htmlFor="member-wechat">微信号<input id="member-wechat" value={wechat} onChange={(event) => setWechat(event.target.value)} required maxLength={200} autoComplete="off" data-testid="member-wechat" /></label>
+        <label htmlFor="member-phone">手机号<input data-copilot="draft" id="member-phone" value={phone} onChange={(event) => setPhone(event.target.value)} required maxLength={200} inputMode="tel" autoComplete="tel" data-testid="member-phone" readOnly={Boolean(prefill)} /></label>
+        <label htmlFor="member-wechat">微信号<input data-copilot="draft" id="member-wechat" value={wechat} onChange={(event) => setWechat(event.target.value)} required maxLength={200} autoComplete="off" data-testid="member-wechat" /></label>
       </div>
       <div className="form-actions">
         <button type="button" className="button button-secondary" onClick={onClose}>取消</button>
-        {onCorrectSource ? <button type="button" className="button button-secondary" onClick={onCorrectSource}><PencilLine aria-hidden="true" size={16} />更正住宿人资料</button> : null}
+        {onCorrectSource ? <button data-copilot="open" type="button" className="button button-secondary" onClick={onCorrectSource}><PencilLine aria-hidden="true" size={16} />更正住宿人资料</button> : null}
         <button type="submit" className="button button-primary">核对并创建</button>
       </div>
     </form>
@@ -345,7 +345,7 @@ export function CancelMembershipOrderDialog({ propertyId, summary, draft, onClos
     }}>
       <p>{summary.order.product_name} · {formatMinor(summary.order.agreed_price_minor, summary.order.currency)}</p>
       <p className="muted">订单 {summary.order.id}。取消此单不会改变其他会员订单、收款和已使用权益。</p>
-      <label>取消原因<textarea value={reason} onChange={(event) => setReason(event.target.value)} required maxLength={1000} rows={3} placeholder="例如：重复办理" data-testid="membership-cancel-reason" /></label>
+      <label>取消原因<textarea data-copilot="draft" value={reason} onChange={(event) => setReason(event.target.value)} required maxLength={1000} rows={3} placeholder="例如：重复办理" data-testid="membership-cancel-reason" /></label>
       <div className="form-actions"><button type="button" className="button button-secondary" onClick={onClose}>返回</button><button type="submit" className="button button-primary" disabled={!reason.trim()}>核对取消订单</button></div>
     </form>
   </Modal>;
@@ -402,7 +402,7 @@ function CreateMembershipOrderDialog({ propertyId, member, products, draft, onCl
   return <Modal title="办理会员" onClose={onClose} footer={null}>
     <form className="modal-form" onSubmit={submit}>
       <div className="form-grid">
-        <label className="span-two">会员产品<select value={productId} onChange={(event) => selectProduct(event.target.value)} required data-testid="membership-product">
+        <label className="span-two">会员产品<select data-copilot="draft" value={productId} onChange={(event) => selectProduct(event.target.value)} required data-testid="membership-product">
           {products.map((product) => <option key={product.id} value={product.id}>{product.name} · {formatMinor(product.list_price_minor, product.currency)}</option>)}
         </select></label>
         {selectedProduct ? <div className="membership-product-summary span-two" aria-label="会员产品信息">
@@ -411,8 +411,8 @@ function CreateMembershipOrderDialog({ propertyId, member, products, draft, onCl
           <div><span>适用范围</span><strong>{productScopeLabel(selectedProduct)}</strong></div>
           <div><span>有效期</span><strong>生效日起 {membershipPeriodLabel(selectedProduct.validity_period)}</strong></div>
         </div> : null}
-        <label>实际成交价（人民币元）<input type="number" min="0" step="1" inputMode="numeric" value={agreedPriceYuan} onChange={(event) => { setAgreedPriceYuan(event.target.value); setValidationError(undefined); }} required data-testid="membership-agreed-price-yuan" /></label>
-        {selectedProduct && yuanInputToMinor(agreedPriceYuan, true) !== selectedProduct.list_price_minor ? <label>调价原因<textarea rows={3} value={adjustmentReason} onChange={(event) => { setAdjustmentReason(event.target.value); setValidationError(undefined); }} required maxLength={1000} data-testid="membership-price-adjustment-reason" /></label> : null}
+        <label>实际成交价（人民币元）<input data-copilot="draft" type="number" min="0" step="1" inputMode="numeric" value={agreedPriceYuan} onChange={(event) => { setAgreedPriceYuan(event.target.value); setValidationError(undefined); }} required data-testid="membership-agreed-price-yuan" /></label>
+        {selectedProduct && yuanInputToMinor(agreedPriceYuan, true) !== selectedProduct.list_price_minor ? <label>调价原因<textarea data-copilot="draft" rows={3} value={adjustmentReason} onChange={(event) => { setAdjustmentReason(event.target.value); setValidationError(undefined); }} required maxLength={1000} data-testid="membership-price-adjustment-reason" /></label> : null}
       </div>
       {validationError ? <InlineError error={new Error(validationError)} /> : null}
       <div className="form-actions"><button type="button" className="button button-secondary" onClick={onClose}>取消</button><button type="submit" className="button button-primary">核对会员订单</button></div>
@@ -464,9 +464,9 @@ function MembershipPaymentDialog({ propertyId, summary, correction, draft, onClo
   return <Modal title={correction ? "更正企微收款" : "收款"} onClose={onClose} footer={null}>
     <form className="modal-form" onSubmit={submit}>
       <div className="form-grid">
-        <label>收款金额（人民币元）<input type="number" min="0.01" step="0.01" inputMode="decimal" value={amountYuan} onChange={(event) => { setAmountYuan(event.target.value); setValidationError(undefined); }} required data-testid="membership-payment-yuan" /></label>
+        <label>收款金额（人民币元）<input data-copilot="draft" type="number" min="0.01" step="0.01" inputMode="decimal" value={amountYuan} onChange={(event) => { setAmountYuan(event.target.value); setValidationError(undefined); }} required data-testid="membership-payment-yuan" /></label>
         <ExternalPaymentPicker propertyId={propertyId} value={transactionReference} amountMinor={yuanInputToMinor(amountYuan)} testId="membership-payment-reference" onChange={(reference, item) => { setTransactionReference(reference); if (item?.amountMinor) setAmountYuan(String(item.amountMinor / 100)); setValidationError(undefined); }} />
-        <label className="span-two">备注（可选）<textarea rows={3} value={note} onChange={(event) => setNote(event.target.value)} maxLength={1000} /></label>
+        <label className="span-two">备注（可选）<textarea data-copilot="draft" rows={3} value={note} onChange={(event) => setNote(event.target.value)} maxLength={1000} /></label>
       </div>
       {validationError ? <InlineError error={new Error(validationError)} /> : null}
       <div className="form-actions"><button type="button" className="button button-secondary" onClick={onClose}>取消</button><button type="submit" className="button button-primary">{correction ? "核对更正内容" : "核对收款信息"}</button></div>
@@ -487,7 +487,7 @@ function MemberList({ members, selectedMemberId, onSelect }: {
     </div>
     <ul className="member-list">
       {members.map(({ member, directory }) => <li key={member.id}>
-        <button
+        <button data-copilot="open"
           type="button"
           className="member-list-item"
           aria-pressed={member.id === selectedMemberId}
@@ -522,7 +522,7 @@ export function MemberProfile({ member, canCorrect, disabled, onCorrect, deletio
         <span className="section-kicker">会员档案</span>
         <h2 id="member-profile-heading" tabIndex={-1}>{member.member.full_name}</h2>
       </div>
-      <div className="account-actions">{canCorrect ? <button type="button" className="button button-secondary" disabled={disabled} onClick={onCorrect} data-testid="open-member-corrections"><FilePenLine aria-hidden="true" size={17} />修改会员记录</button> : null}{deletionControl}</div>
+      <div className="account-actions">{canCorrect ? <button data-copilot="open" type="button" className="button button-secondary" disabled={disabled} onClick={onCorrect} data-testid="open-member-corrections"><FilePenLine aria-hidden="true" size={17} />修改会员记录</button> : null}{deletionControl}</div>
     </div>
     <dl className="member-profile-fields">
       <div><dt>姓名</dt><dd>{member.member.full_name}</dd></div>
@@ -773,7 +773,7 @@ export function MembershipRepairDialog({ view, summary, stays, loading, loadErro
         <div className="span-two"><strong>{view.member.full_name} · {card.product_name}</strong>
           <p className="muted compact">有效收款 {formatMinor(summary.paymentTotalMinor, card.currency)}，与成交价相差 {formatMinor(gap, card.currency)}。</p>
         </div>
-        <label className="span-two">原住宿订单<select data-testid="membership-repair-stay" required value={selected?.order.id ?? ""} disabled={loading || reading || !candidates.length}
+        <label className="span-two">原住宿订单<select data-copilot="draft" data-testid="membership-repair-stay" required value={selected?.order.id ?? ""} disabled={loading || reading || !candidates.length}
           onChange={event => { setOrderId(event.target.value); setError(undefined); }}>
           <option value="">{loading ? "正在载入已退房住宿" : candidates.length ? "请选择要转入的原住宿" : "暂无匹配住宿"}</option>
           {candidates.map(item => <option key={item.order.id} value={item.order.id}>{stayOrderOptionLabel(item)} · {formatMinor(gap, card.currency)}</option>)}
@@ -781,7 +781,7 @@ export function MembershipRepairDialog({ view, summary, stays, loading, loadErro
         <div className="span-two" aria-live="polite">
           {!!loadError && <InlineError context="read" error={loadError} title="历史住宿未能完整载入" />}
           {!loading && !loadError && !candidates.length ? <p className="muted compact">当前未找到手机号、房型和金额匹配的已退房企微住宿。请核对原订单和主住人资料。</p> : null}
-          {hasMore || loadError ? <button type="button" className="button button-secondary button-small" disabled={loading || reading} onClick={loadMore}>{loadError ? "重试载入住宿" : "载入更多历史住宿"}</button> : null}
+          {hasMore || loadError ? <button data-copilot="open" type="button" className="button button-secondary button-small" disabled={loading || reading} onClick={loadMore}>{loadError ? "重试载入住宿" : "载入更多历史住宿"}</button> : null}
           <InlineError context="read" error={error} title="暂时无法补办" />
         </div>
         <p className="span-two form-field-note">下一步仅核对，不改账。确认补办后，会员有效期将从住宿首晚起算，并扣除已住夜数。</p>
@@ -961,60 +961,60 @@ export function MemberCorrectionDialog({ propertyId, view, availableCommands, st
   return <Modal title="修改会员记录" onClose={onClose} footer={null}>
     <form className="modal-form" onSubmit={submit}>
       <div className="form-grid">
-        <label className="span-two">修改类型<select value={mode} onChange={(event) => { setMode(event.target.value as MemberCorrectionCommandType); setValidationError(undefined); }} data-testid="member-correction-mode">
+        <label className="span-two">修改类型<select data-copilot="draft" value={mode} onChange={(event) => { setMode(event.target.value as MemberCorrectionCommandType); setValidationError(undefined); }} data-testid="member-correction-mode">
           {availableCommands.map((commandType) => <option key={commandType} value={commandType}>{memberCorrectionLabels[commandType]}</option>)}
         </select></label>
 
         {mode === "CORRECT_MEMBER_PROFILE" ? <>
-          <label>姓名<input value={fullName} onChange={(event) => setFullName(event.target.value)} required maxLength={200} data-testid="correct-member-full-name" /></label>
-          <label>昵称<input value={nickname} onChange={(event) => setNickname(event.target.value)} required maxLength={200} data-testid="correct-member-nickname" /></label>
+          <label>姓名<input data-copilot="draft" value={fullName} onChange={(event) => setFullName(event.target.value)} required maxLength={200} data-testid="correct-member-full-name" /></label>
+          <label>昵称<input data-copilot="draft" value={nickname} onChange={(event) => setNickname(event.target.value)} required maxLength={200} data-testid="correct-member-nickname" /></label>
           <label>身份证号（选填）<input value={identityCardNumber} onChange={(event) => setIdentityCardNumber(event.target.value)} maxLength={200} data-testid="correct-member-identity" /></label>
-          <label>手机号<input value={phone} onChange={(event) => setPhone(event.target.value)} required maxLength={200} inputMode="tel" data-testid="correct-member-phone" /></label>
-          <label className="span-two">微信号<input value={wechat} onChange={(event) => setWechat(event.target.value)} required maxLength={200} data-testid="correct-member-wechat" /></label>
+          <label>手机号<input data-copilot="draft" value={phone} onChange={(event) => setPhone(event.target.value)} required maxLength={200} inputMode="tel" data-testid="correct-member-phone" /></label>
+          <label className="span-two">微信号<input data-copilot="draft" value={wechat} onChange={(event) => setWechat(event.target.value)} required maxLength={200} data-testid="correct-member-wechat" /></label>
         </> : null}
 
         {mode === "CORRECT_MEMBERSHIP_EFFECTIVE_DATE" ? <>
-          <label className="span-two">会员订单<select value={membershipOrderId} onChange={(event) => setMembershipOrderId(event.target.value)} required data-testid="effective-date-membership-order">
+          <label className="span-two">会员订单<select data-copilot="draft" value={membershipOrderId} onChange={(event) => setMembershipOrderId(event.target.value)} required data-testid="effective-date-membership-order">
             {!activeOrders.length ? <option value="">没有有效会员订单</option> : activeOrders.map((summary) => <option key={summary.order.id} value={summary.order.id}>{membershipOrderOptionLabel(summary)}</option>)}
           </select></label>
-          <label className="span-two"><span className="form-label-with-hint">会员开始日期<InfoHint label="会员开始日期说明" text={membershipStartDateHelp} /></span><input type="date" max={view.balanceAsOfDate} value={actualMembershipDate} onChange={(event) => setActualMembershipDate(event.target.value)} required data-testid="actual-membership-date" /></label>
+          <label className="span-two"><span className="form-label-with-hint">会员开始日期<InfoHint label="会员开始日期说明" text={membershipStartDateHelp} /></span><input data-copilot="draft" type="date" max={view.balanceAsOfDate} value={actualMembershipDate} onChange={(event) => setActualMembershipDate(event.target.value)} required data-testid="actual-membership-date" /></label>
           <div className="membership-product-summary span-two" aria-label="系统保持一致的会员事实"><div><span>合同截止日</span><strong>系统计算</strong></div><div><span>权益有效期</span><strong>系统计算</strong></div><div><span>资金与产品</span><strong>保持不变</strong></div><div><span>已用与剩余权益</span><strong>保持不变</strong></div></div>
         </> : null}
 
         {mode === "BACKFILL_HISTORICAL_MEMBERSHIP" ? <><InlineError error={historicalProductsError} />
-          <label className="span-two">会员产品<select value={membershipProductId} onChange={(event) => setMembershipProductId(event.target.value)} required data-testid="backfill-membership-product">
+          <label className="span-two">会员产品<select data-copilot="draft" value={membershipProductId} onChange={(event) => setMembershipProductId(event.target.value)} required data-testid="backfill-membership-product">
             <option value="">请选择与真实历史一致的产品版本</option>{historicalProducts.map((product) => <option key={product.id} value={product.id}>{product.name} · 版本{product.version} · {formatMinor(product.list_price_minor, product.currency)} · {entitlementLabel(product.entitlement_unit_kind, product.entitlement_units)} · {membershipPeriodLabel(product.validity_period)} · {productScopeLabel(product)}</option>)}
           </select></label>
-          <label><span className="form-label-with-hint">会员开始日期<InfoHint label="会员开始日期说明" text={membershipStartDateHelp} /></span><input type="date" max={view.balanceAsOfDate} value={actualMembershipDate} onChange={(event) => setActualMembershipDate(event.target.value)} required data-testid="actual-membership-date" /></label>
-          <label>真实企微收款金额（人民币元）<input type="number" min="0.01" step="0.01" inputMode="decimal" value={paymentAmountYuan} onChange={(event) => setPaymentAmountYuan(event.target.value)} required data-testid="historical-membership-payment-yuan" /></label>
-          <label><span className="form-label-with-hint">企业微信收款日期<InfoHint label="企业微信收款日期说明" text={membershipPaymentDateHelp} /></span><input type="date" max={view.balanceAsOfDate} value={paymentDate} onChange={(event) => setPaymentDate(event.target.value)} required data-testid="historical-membership-payment-date" /></label>
+          <label><span className="form-label-with-hint">会员开始日期<InfoHint label="会员开始日期说明" text={membershipStartDateHelp} /></span><input data-copilot="draft" type="date" max={view.balanceAsOfDate} value={actualMembershipDate} onChange={(event) => setActualMembershipDate(event.target.value)} required data-testid="actual-membership-date" /></label>
+          <label>真实企微收款金额（人民币元）<input data-copilot="draft" type="number" min="0.01" step="0.01" inputMode="decimal" value={paymentAmountYuan} onChange={(event) => setPaymentAmountYuan(event.target.value)} required data-testid="historical-membership-payment-yuan" /></label>
+          <label><span className="form-label-with-hint">企业微信收款日期<InfoHint label="企业微信收款日期说明" text={membershipPaymentDateHelp} /></span><input data-copilot="draft" type="date" max={view.balanceAsOfDate} value={paymentDate} onChange={(event) => setPaymentDate(event.target.value)} required data-testid="historical-membership-payment-date" /></label>
           <ExternalPaymentPicker propertyId={propertyId} value={paymentReference} amountMinor={yuanInputToMinor(paymentAmountYuan)} testId="historical-membership-payment-reference" onChange={(reference, item) => { setPaymentReference(reference); if (item?.amountMinor) { setPaymentAmountYuan(String(item.amountMinor / 100)); setPaymentDate(new Date(new Date(item.occurredAt).getTime() + 8 * 3600000).toISOString().slice(0, 10)); } }} />
-          <label className="span-two">收款备注（可选）<textarea rows={2} value={paymentNote} onChange={(event) => setPaymentNote(event.target.value)} maxLength={1000} /></label>
+          <label className="span-two">收款备注（可选）<textarea data-copilot="draft" rows={2} value={paymentNote} onChange={(event) => setPaymentNote(event.target.value)} maxLength={1000} /></label>
         </> : null}
 
         {mode === "VOID_ERRONEOUS_MEMBERSHIP_AND_RECONVERT_STAY" ? <>
           <div className="membership-payment-difference span-two" role="note"><strong>这不是退款</strong><small>这里只处理办卡记录错误且权益从未使用的情况。确实需要把钱退给会员时，不能使用本操作。</small></div>
-          <label className="span-two">错误会员订单<select value={selectedErroneousMembershipOrderId} onChange={(event) => setErroneousMembershipOrderId(event.target.value)} required data-testid="erroneous-membership-order">
+          <label className="span-two">错误会员订单<select data-copilot="draft" value={selectedErroneousMembershipOrderId} onChange={(event) => setErroneousMembershipOrderId(event.target.value)} required data-testid="erroneous-membership-order">
             {!activeOrders.length ? <option value="">没有可选择的有效会员订单</option> : activeOrders.map((summary) => <option key={summary.order.id} value={summary.order.id}>{membershipOrderOptionLabel(summary)}</option>)}
           </select></label>
-          <label className="span-two">对应历史住宿<select value={selectedSourceStayOrderId} onChange={(event) => setSourceStayOrderId(event.target.value)} required disabled={stayOrdersLoading} data-testid="membership-reconversion-source-stay">
+          <label className="span-two">对应历史住宿<select data-copilot="draft" value={selectedSourceStayOrderId} onChange={(event) => setSourceStayOrderId(event.target.value)} required disabled={stayOrdersLoading} data-testid="membership-reconversion-source-stay">
             {sourceStayNotLoaded ? <option value={selectedSourceStayOrderId}>原选住宿尚未载入，请载入更多或重新选择</option> : null}
             {!eligibleStays.length && stayOrdersLoading ? <option value="">正在载入已完成住宿</option> : !eligibleStays.length ? <option value="">{stayOrdersError ? "住宿尚未载入，请重试" : "没有身份一致的已完成企微住宿"}</option> : eligibleStays.map((candidate) => <option key={candidate.order.id} value={candidate.order.id}>{stayOrderOptionLabel(candidate)}</option>)}
           </select></label>
           <div className="span-two" aria-live="polite">
-            {stayOrdersError ? <><InlineError context="read" error={stayOrdersError} title="历史住宿未能完整载入" /><button type="button" className="button button-secondary" disabled={stayOrdersLoading} onClick={onRetryStayOrders}>重试载入住宿</button></> : null}
-            {hasMoreStayOrders && !stayOrdersError ? <button type="button" className="button button-secondary" disabled={stayOrdersLoading} onClick={onLoadMoreStayOrders}>{stayOrdersLoading ? "正在载入" : "载入更多历史住宿"}</button> : null}
+            {stayOrdersError ? <><InlineError context="read" error={stayOrdersError} title="历史住宿未能完整载入" /><button data-copilot="open" type="button" className="button button-secondary" disabled={stayOrdersLoading} onClick={onRetryStayOrders}>重试载入住宿</button></> : null}
+            {hasMoreStayOrders && !stayOrdersError ? <button data-copilot="open" type="button" className="button button-secondary" disabled={stayOrdersLoading} onClick={onLoadMoreStayOrders}>{stayOrdersLoading ? "正在载入" : "载入更多历史住宿"}</button> : null}
             {eligibleStays.length ? <p className="muted compact">已载入 {eligibleStays.length} 条身份一致的住宿；最终可用性将在核对时重新检查。</p> : null}
           </div>
-          <label className="span-two"><span className="form-label-with-hint">会员开始日期<InfoHint label="会员开始日期说明" text={membershipStartDateHelp} /></span><input type="date" max={view.balanceAsOfDate} value={actualMembershipDate} onChange={(event) => setActualMembershipDate(event.target.value)} required data-testid="actual-membership-date" /></label>
+          <label className="span-two"><span className="form-label-with-hint">会员开始日期<InfoHint label="会员开始日期说明" text={membershipStartDateHelp} /></span><input data-copilot="draft" type="date" max={view.balanceAsOfDate} value={actualMembershipDate} onChange={(event) => setActualMembershipDate(event.target.value)} required data-testid="actual-membership-date" /></label>
           <label className="span-two check-row"><input type="checkbox" checked={hasReplacementPayment} onChange={(event) => setHasReplacementPayment(event.target.checked)} data-testid="has-replacement-direct-payment" /><span>存在一笔真实企微差额收款</span></label>
           {hasReplacementPayment ? <>
-            <label><span className="form-label-with-hint">企业微信收款日期<InfoHint label="企业微信收款日期说明" text={membershipPaymentDateHelp} /></span><input type="date" max={view.balanceAsOfDate} value={replacementPaymentDate} onChange={(event) => setReplacementPaymentDate(event.target.value)} required data-testid="replacement-payment-date" /></label>
+            <label><span className="form-label-with-hint">企业微信收款日期<InfoHint label="企业微信收款日期说明" text={membershipPaymentDateHelp} /></span><input data-copilot="draft" type="date" max={view.balanceAsOfDate} value={replacementPaymentDate} onChange={(event) => setReplacementPaymentDate(event.target.value)} required data-testid="replacement-payment-date" /></label>
             <ExternalPaymentPicker propertyId={propertyId} value={replacementReference} testId="replacement-payment-reference" onChange={(reference, item) => { setReplacementReference(reference); if (item) setReplacementPaymentDate(new Date(new Date(item.occurredAt).getTime() + 8 * 3600000).toISOString().slice(0, 10)); }} />
           </> : null}
         </> : null}
 
-        <label className="span-two">事实依据和修改原因<textarea rows={4} value={evidenceNote} onChange={(event) => { setEvidenceNote(event.target.value); setValidationError(undefined); }} required maxLength={1000} data-testid="member-correction-evidence" /></label>
+        <label className="span-two">事实依据和修改原因<textarea data-copilot="draft" rows={4} value={evidenceNote} onChange={(event) => { setEvidenceNote(event.target.value); setValidationError(undefined); }} required maxLength={1000} data-testid="member-correction-evidence" /></label>
       </div>
       {validationError ? <InlineError error={new Error(validationError)} /> : null}
       <div className="form-actions"><button type="button" className="button button-secondary" onClick={onClose}>取消</button><button type="submit" className="button button-primary"><CalendarClock aria-hidden="true" size={17} />生成只读核对</button></div>
@@ -1105,8 +1105,8 @@ function CorrectEntitlementBalanceDialog({ propertyId, lot, currentBalance, draf
     <form className="modal-form" onSubmit={submit}>
       <div className="form-grid">
         <label>当前可用余额<input value={`${currentBalance} ${unit}`} disabled /></label>
-        <label>{`更正后剩余${unit}数`}<input type="number" min="0" step="1" inputMode="numeric" value={targetBalance} onChange={(event) => { setTargetBalance(event.target.value); setValidationError(undefined); }} required data-testid="target-entitlement-balance" /></label>
-        <label className="span-two">更正原因<textarea rows={3} value={reason} onChange={(event) => { setReason(event.target.value); setValidationError(undefined); }} required maxLength={1000} data-testid="entitlement-adjustment-reason" /></label>
+        <label>{`更正后剩余${unit}数`}<input data-copilot="draft" type="number" min="0" step="1" inputMode="numeric" value={targetBalance} onChange={(event) => { setTargetBalance(event.target.value); setValidationError(undefined); }} required data-testid="target-entitlement-balance" /></label>
+        <label className="span-two">更正原因<textarea data-copilot="draft" rows={3} value={reason} onChange={(event) => { setReason(event.target.value); setValidationError(undefined); }} required maxLength={1000} data-testid="entitlement-adjustment-reason" /></label>
       </div>
       {validationError ? <InlineError error={new Error(validationError)} /> : null}
       <div className="form-actions"><button type="button" className="button button-secondary" onClick={onClose}>取消</button><button type="submit" className="button button-primary">核对余额更正</button></div>
@@ -1165,7 +1165,7 @@ function MemberEntitlementsPanel({ view, disabled, targetContractId, canCorrect,
             <div><dt>初始发放</dt><dd>{lot.total_units} {unit}</dd></div>
             <div><dt>当前可用</dt><dd><strong>{available} {unit}</strong></dd></div>
           </dl>
-          {active && canCorrect ? <button type="button" className="button button-secondary button-small" disabled={disabled} onClick={() => onCorrect(lot, available)} data-testid="correct-entitlement-balance"><PencilLine aria-hidden="true" size={15} />更正余额</button> : null}
+          {active && canCorrect ? <button data-copilot="open" type="button" className="button button-secondary button-small" disabled={disabled} onClick={() => onCorrect(lot, available)} data-testid="correct-entitlement-balance"><PencilLine aria-hidden="true" size={15} />更正余额</button> : null}
         </article>;
       })}
     </div>}
@@ -1228,7 +1228,7 @@ export function MembershipOrdersPanel({ view, disabled, targetMembershipOrderId,
   return <section className="membership-orders-panel" aria-labelledby="membership-orders-heading">
       <div className="section-title-row">
       <div><span className="section-kicker">会员购买</span><h2 id="membership-orders-heading">会员订单</h2></div>
-      {canCreate ? <button type="button" className="button button-primary" onClick={onCreate} disabled={disabled || view.membershipProducts.length === 0} data-testid="create-membership-order"><CreditCard aria-hidden="true" size={17} />办理会员</button> : null}
+      {canCreate ? <button data-copilot="open" type="button" className="button button-primary" onClick={onCreate} disabled={disabled || view.membershipProducts.length === 0} data-testid="create-membership-order"><CreditCard aria-hidden="true" size={17} />办理会员</button> : null}
     </div>
     {!view.membershipOrders.length ? <EmptyState title="尚无会员订单" detail="办理会员后，可登记多笔企微收款并由工作人员明确生效。" /> : <div className="membership-order-list">
       {view.membershipOrders.map((summary) => {
@@ -1264,7 +1264,7 @@ export function MembershipOrdersPanel({ view, disabled, targetMembershipOrderId,
               : `比成交价${summary.paymentDifferenceMinor < 0 ? "少" : "多"} ${formatMinor(Math.abs(summary.paymentDifferenceMinor), order.currency)}`}
             <small>仅提示差额，不代表自动到账、结清或改价。</small>
             {onRepair && isUnusedMembershipWithGap(view, summary) ? <div className="membership-order-actions">
-              <button type="button" className="button button-secondary button-small" disabled={disabled} onClick={() => onRepair(summary)} data-testid="open-membership-repair"><BadgeCheck aria-hidden="true" size={16} />补办会员升级</button>
+              <button data-copilot="open" type="button" className="button button-secondary button-small" disabled={disabled} onClick={() => onRepair(summary)} data-testid="open-membership-repair"><BadgeCheck aria-hidden="true" size={16} />补办会员升级</button>
             </div> : null}
           </div> : null}
           {cancelled && summary.cancellation ? <div className="membership-cancellation-summary" data-testid="membership-cancellation-summary"><p><strong>取消原因：</strong>{summary.cancellation.reason}</p><p className="muted">{summary.cancellation.actor_display_name} · {formatDateTime(summary.cancellation.created_at)}</p></div> : null}
@@ -1291,20 +1291,20 @@ export function MembershipOrdersPanel({ view, disabled, targetMembershipOrderId,
                         .map(candidate => <div key={candidate.externalPaymentBillId} className="membership-refund-candidate">
                           <small>企微已退款 · {formatDateTime(candidate.occurredAt)}</small>
                           <code>{candidate.refundReference}</code>
-                          <button type="button" className="button button-secondary button-small" disabled={disabled}
+                          <button data-copilot="open" type="button" className="button button-secondary button-small" disabled={disabled}
                             onClick={() => onMatchRefund(summary, candidate)}>匹配退款 {formatMinor(candidate.amountMinor, order.currency)}</button>
                         </div>)}
                     {reversed ? <small>已由后续更正冲销</small> : fact.note ? <small>{fact.note}</small> : null}
                   </div>
-                  {order.status === "DRAFT" && fact.fact_type === "COLLECTION" && !reversed && !refunds.some(refund => refund.refund_of_fact_id === fact.fact_id) && canCorrectPayment ? <button type="button" className="button button-secondary button-small" onClick={() => onCorrect(summary, fact)} disabled={disabled}><PencilLine aria-hidden="true" size={15} />更正</button> : null}
+                  {order.status === "DRAFT" && fact.fact_type === "COLLECTION" && !reversed && !refunds.some(refund => refund.refund_of_fact_id === fact.fact_id) && canCorrectPayment ? <button data-copilot="open" type="button" className="button button-secondary button-small" onClick={() => onCorrect(summary, fact)} disabled={disabled}><PencilLine aria-hidden="true" size={15} />更正</button> : null}
                 </li>;
               })}
             </ol>}
           </section>
           {canCollect || cancellable || (order.status === "DRAFT" && canActivate) ? <div className="membership-order-actions">
-            {canCollect ? <button type="button" className="button button-secondary" onClick={() => onPayment(summary)} disabled={disabled} data-testid="record-membership-payment"><CircleDollarSign aria-hidden="true" size={17} />收款</button> : null}
-            {order.status === "DRAFT" && canActivate ? <button type="button" className="button button-primary" onClick={() => onActivate(summary)} disabled={disabled} data-testid="activate-membership-order"><BadgeCheck aria-hidden="true" size={17} />生效会员订单</button> : null}
-            {cancellable ? <button type="button" className="button button-secondary" onClick={() => onCancel?.(summary)} disabled={disabled} data-testid="cancel-membership-order">取消订单</button> : null}
+            {canCollect ? <button data-copilot="open" type="button" className="button button-secondary" onClick={() => onPayment(summary)} disabled={disabled} data-testid="record-membership-payment"><CircleDollarSign aria-hidden="true" size={17} />收款</button> : null}
+            {order.status === "DRAFT" && canActivate ? <button data-copilot="open" type="button" className="button button-primary" onClick={() => onActivate(summary)} disabled={disabled} data-testid="activate-membership-order"><BadgeCheck aria-hidden="true" size={17} />生效会员订单</button> : null}
+            {cancellable ? <button data-copilot="open" type="button" className="button button-secondary" onClick={() => onCancel?.(summary)} disabled={disabled} data-testid="cancel-membership-order">取消订单</button> : null}
           </div> : null}
         </article>;
       })}
@@ -1658,8 +1658,8 @@ export function MembersPage() {
       <div><p className="eyebrow">会员管理</p><h1>会员档案</h1><p>查询和维护当前门店的会员资料</p></div>
       <div className="page-heading-buttons" role="group" aria-label="会员档案操作">
         {principal.credentialType === "SESSION" && principalCan(principal, propertyId, "CREATE_ORDER") && <Link className="button button-secondary" to="/members/bookings">服务号预订与交互</Link>}
-        {canCreateMember ? <button className="button button-primary" type="button" onClick={() => setCreatingMember(true)} disabled={commandsBlocked} data-testid="create-member"><UserPlus aria-hidden="true" size={17} />新建会员</button> : null}
-        <button className="button button-secondary" type="button" onClick={refresh} disabled={loadingList || loadingMember}><RefreshCw className={loadingList || loadingMember ? "spin" : ""} aria-hidden="true" size={17} />刷新</button>
+        {canCreateMember ? <button data-copilot="open" className="button button-primary" type="button" onClick={() => setCreatingMember(true)} disabled={commandsBlocked} data-testid="create-member"><UserPlus aria-hidden="true" size={17} />新建会员</button> : null}
+        <button data-copilot="open" className="button button-secondary" type="button" onClick={refresh} disabled={loadingList || loadingMember}><RefreshCw className={loadingList || loadingMember ? "spin" : ""} aria-hidden="true" size={17} />刷新</button>
       </div>
     </header>
 
@@ -1677,28 +1677,28 @@ export function MembersPage() {
     {commandRecovery.pending && !recoveryPendingAllowed ? <section className="recovery-bar" role="status" data-testid="member-command-recovery-forbidden"><div><strong>原操作当前无权继续</strong><p>当前账号已没有该命令授权，恢复入口已隐藏；请由具备权限的账号处理或清理终态记录。</p></div></section> : null}
 
     <form className="member-search" role="search" aria-label="搜索会员" onSubmit={search}>
-      <label htmlFor="member-search-query">搜索会员<input id="member-search-query" value={searchInput} onChange={(event) => setSearchInput(event.target.value)} placeholder="昵称、姓名、手机号或微信号" data-testid="member-search-query" /></label>
-      <button className="button button-secondary" type="submit" disabled={loadingList}><Search aria-hidden="true" size={17} />搜索</button>
+      <label htmlFor="member-search-query">搜索会员<input data-copilot="draft" id="member-search-query" value={searchInput} onChange={(event) => setSearchInput(event.target.value)} placeholder="昵称、姓名、手机号或微信号" data-testid="member-search-query" /></label>
+      <button data-copilot="search" className="button button-secondary" type="submit" disabled={loadingList}><Search aria-hidden="true" size={17} />搜索</button>
       {searchQuery ? <button className="button button-secondary" type="button" onClick={() => { setSearchInput(""); setSearchQuery(""); setSelectedMemberId(""); setTargetContractId(undefined); setTargetMembershipOrderId(undefined); }}>清除</button> : null}
     </form>
 
     <InlineError context="read" error={error} title="无法载入会员档案" />
-    {error ? <button type="button" className="button button-secondary" onClick={refresh}>重新载入</button> : null}
+    {error ? <button data-copilot="open" type="button" className="button button-secondary" onClick={refresh}>重新载入</button> : null}
     <div className={`member-directory${currentMemberId ? " member-directory-detail-open" : ""}`}>
       <div className="member-directory-list">
         {loadingList ? <LoadingBlock label="正在载入会员列表" /> : error && !members.length ? null : !members.length ? <EmptyState title="未找到会员" detail="可更换搜索条件，或新建一位会员。" /> : <MemberList members={members} selectedMemberId={currentMemberId} onSelect={selectMember} />}
         {pageBeforeId || nextCursor ? <nav className="list-pagination" aria-label="会员分页">
-          <button type="button" className="button button-secondary" disabled={loadingList || !pageBeforeId} onClick={() => changeMemberUrl({ before: previousPages.at(-1), memberId: undefined }, previousPages.slice(0, -1))}>上一页</button>
+          <button data-copilot="open" type="button" className="button button-secondary" disabled={loadingList || !pageBeforeId} onClick={() => changeMemberUrl({ before: previousPages.at(-1), memberId: undefined }, previousPages.slice(0, -1))}>上一页</button>
           <span>本页 {members.length} 位会员</span>
-          <button type="button" className="button button-secondary" disabled={loadingList || !nextCursor} onClick={() => changeMemberUrl({ before: nextCursor ?? undefined, memberId: undefined }, [...previousPages, pageBeforeId])}>下一页</button>
+          <button data-copilot="open" type="button" className="button button-secondary" disabled={loadingList || !nextCursor} onClick={() => changeMemberUrl({ before: nextCursor ?? undefined, memberId: undefined }, [...previousPages, pageBeforeId])}>下一页</button>
         </nav> : null}
       </div>
-      {currentMemberId ? <button type="button" className="button button-secondary member-list-return" onClick={() => { setSelectedMemberId(""); changeMemberUrl({ memberId: undefined }); }}>返回会员列表</button> : null}
+      {currentMemberId ? <button data-copilot="open" type="button" className="button button-secondary member-list-return" onClick={() => { setSelectedMemberId(""); changeMemberUrl({ memberId: undefined }); }}>返回会员列表</button> : null}
       {loadingMember ? <LoadingBlock label="正在载入会员档案" /> : member ? <div className="member-detail-stack">
         {meta.wechatMemberPropertyId === propertyId && canCreateMember && principal.credentialType === "SESSION" && <WechatMemberBinding key={propertyId + member.member.id} propertyId={propertyId} memberId={member.member.id} name={member.member.full_name} />}
         {principal.credentialType === "SESSION" && principalCan(principal, propertyId, "CREATE_ORDER") && <Link to={"/members/bookings?tab=history&memberId="+encodeURIComponent(member.member.id)}>查看这位会员的服务号交互</Link>}
         <MemberProfile member={member} canCorrect={canCorrectMemberRecords} disabled={commandsBlocked} onCorrect={openMemberCorrections} deletionControl={canCorrectMemberRecords && principal.credentialType === "SESSION" ? <MemberDeletionButton key={`${propertyId}:${member.member.id}`} propertyId={propertyId} memberId={member.member.id} disabled={commandsBlocked} onDeleted={() => { setSelectedMemberId(""); setMember(undefined); setCommandNotice("会员已删除，原档案与删除记录已保留。"); refresh(); }} /> : undefined} />
-        {principalCan(principal, propertyId, "CREATE_ORDER") ? <div className="member-stay-continuation"><InfoHint label="安排住宿说明" text="前往房态选择日期与房间，自动带入当前会员。" /><button type="button" className="button button-primary" disabled={commandsBlocked} onClick={() => navigate(memberStayHref(propertyId, member.member.id))} data-testid="arrange-member-stay"><CalendarClock aria-hidden="true" size={17} />安排住宿</button></div> : null}
+        {principalCan(principal, propertyId, "CREATE_ORDER") ? <div className="member-stay-continuation"><InfoHint label="安排住宿说明" text="前往房态选择日期与房间，自动带入当前会员。" /><button data-copilot="open" type="button" className="button button-primary" disabled={commandsBlocked} onClick={() => navigate(memberStayHref(propertyId, member.member.id))} data-testid="arrange-member-stay"><CalendarClock aria-hidden="true" size={17} />安排住宿</button></div> : null}
         <MemberEntitlementsPanel view={member} disabled={commandsBlocked} canCorrect={canCorrectEntitlementBalance} {...(activeTargetContractId ? { targetContractId: activeTargetContractId } : {})} onCorrect={(lot, currentBalance) => setCorrectingEntitlement({ lot, currentBalance })} />
         <MembershipOrdersPanel
           view={member}

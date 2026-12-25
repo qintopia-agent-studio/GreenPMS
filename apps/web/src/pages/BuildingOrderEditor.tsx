@@ -34,8 +34,8 @@ export function BuildingOrderEditor({ data, draft, onClose, onSubmit }: {
         <Building2 size={18} aria-hidden="true" />
         <span className="catalog-building-name"><strong>{label(code)}</strong><small>{count ? `${count} 间启用` : "暂无启用房间"}</small></span>
         <div className="catalog-building-moves">
-          <button className="button button-secondary button-compact" aria-label={`上移 ${code} 栋`} disabled={index === 0} onClick={() => move(index, -1)}><ArrowUp size={16} aria-hidden="true" /><span>上移</span></button>
-          <button className="button button-secondary button-compact" aria-label={`下移 ${code} 栋`} disabled={index === order.length - 1} onClick={() => move(index, 1)}><ArrowDown size={16} aria-hidden="true" /><span>下移</span></button>
+          <button data-copilot="open" className="button button-secondary button-compact" aria-label={`上移 ${code} 栋`} disabled={index === 0} onClick={() => move(index, -1)}><ArrowUp size={16} aria-hidden="true" /><span>上移</span></button>
+          <button data-copilot="open" className="button button-secondary button-compact" aria-label={`下移 ${code} 栋`} disabled={index === order.length - 1} onClick={() => move(index, 1)}><ArrowDown size={16} aria-hidden="true" /><span>下移</span></button>
         </div>
       </li>;
     })}</ol>

@@ -234,22 +234,22 @@ function HistoricalStayCorrectionsDialog({ propertyId, orders, inventoryUnits, d
   return <Modal title="修改历史住宿安排" size="wide" onClose={onClose} footer={null}>
     <form className="modal-form" onSubmit={submit}>
       <div className="form-grid form-grid-two">
-        <label>查找已完成住宿<input value={candidateSearch} maxLength={200} placeholder="姓名、房号或订单编号" onChange={(event) => setCandidateSearch(event.target.value)} /></label>
-        <button type="button" className="button button-secondary" onClick={() => { setCandidateBefore(undefined); setCandidateQuery(candidateSearch.trim()); setSelectedOrderId(""); setCandidateRefresh((value) => value + 1); }}>查询住宿</button>
+        <label>查找已完成住宿<input data-copilot="draft" value={candidateSearch} maxLength={200} placeholder="姓名、房号或订单编号" onChange={(event) => setCandidateSearch(event.target.value)} /></label>
+        <button data-copilot="open" type="button" className="button button-secondary" onClick={() => { setCandidateBefore(undefined); setCandidateQuery(candidateSearch.trim()); setSelectedOrderId(""); setCandidateRefresh((value) => value + 1); }}>查询住宿</button>
         <label className="span-two">加入已完成订单
-          <select value={selectedOrderId} onChange={(event) => setSelectedOrderId(event.target.value)} disabled={page.loading}>
+          <select data-copilot="draft" value={selectedOrderId} onChange={(event) => setSelectedOrderId(event.target.value)} disabled={page.loading}>
             <option value="">{page.loading ? "正在查询住宿" : "选择订单"}</option>
             {selectableOrders.map((order) => <option key={order.id} value={order.id}>{guestName((order.current_primary_guest ?? order.primary_guest_snapshot))} · {formatDate(order.arrival_date)} 至 {formatDate(order.departure_date)} · {order.current_unit_code ?? "房源未记录"}</option>)}
           </select>
         </label>
-        <button type="button" className="button button-secondary" onClick={addOrder} disabled={!selectedOrderId || page.loading}><Plus aria-hidden="true" size={16} />加入修改清单</button>
+        <button data-copilot="open" type="button" className="button button-secondary" onClick={addOrder} disabled={!selectedOrderId || page.loading}><Plus aria-hidden="true" size={16} />加入修改清单</button>
       </div>
       <InlineError context="read" error={page.error || draftLoadError} title="住宿列表未能完整载入" />
-      {page.error || draftLoadError ? <button type="button" className="button button-secondary" onClick={() => setCandidateRefresh((value) => value + 1)}>重试读取住宿</button> : null}
+      {page.error || draftLoadError ? <button data-copilot="open" type="button" className="button button-secondary" onClick={() => setCandidateRefresh((value) => value + 1)}>重试读取住宿</button> : null}
       <div className="list-pagination" aria-label="历史住宿翻页">
-        <button type="button" className="button button-secondary" disabled={!candidateBefore || page.loading} onClick={() => { setCandidateBefore(undefined); setSelectedOrderId(""); }}>回到第一页住宿</button>
+        <button data-copilot="open" type="button" className="button button-secondary" disabled={!candidateBefore || page.loading} onClick={() => { setCandidateBefore(undefined); setSelectedOrderId(""); }}>回到第一页住宿</button>
         <span>本页 {candidates.length} 条 · 已选 {rows.length} 笔</span>
-        <button type="button" className="button button-secondary" disabled={!page.nextCursor || page.loading} onClick={() => { setCandidateBefore(page.nextCursor ?? undefined); setSelectedOrderId(""); }}>下一页住宿</button>
+        <button data-copilot="open" type="button" className="button button-secondary" disabled={!page.nextCursor || page.loading} onClick={() => { setCandidateBefore(page.nextCursor ?? undefined); setSelectedOrderId(""); }}>下一页住宿</button>
       </div>
       {!rows.length ? <EmptyState title="尚未加入订单" detail="互换日期或房源的订单必须放在同一集合中一次核对。" /> : <div className="historical-correction-list">
         {rows.map((row, index) => {
@@ -260,14 +260,14 @@ function HistoricalStayCorrectionsDialog({ propertyId, orders, inventoryUnits, d
           return <section key={row.orderId} className="historical-correction-item" aria-label={`修改 ${orderLabel}`}>
             <div className="section-title-row"><div><span className="section-kicker">{guestName((order.current_primary_guest ?? order.primary_guest_snapshot))}</span><h3>{order.current_unit_code ?? "房源未记录"} · {formatDate(order.arrival_date)} 至 {formatDate(order.departure_date)}</h3></div><button type="button" className="icon-button" title="移出修改清单" aria-label={`移出 ${orderLabel}`} onClick={() => setRows((current) => current.filter((candidate) => candidate.orderId !== row.orderId))}><Trash2 aria-hidden="true" size={17} /></button></div>
             <div className="form-grid form-grid-three">
-              <label>真实入住日期<input type="date" value={row.arrivalDate} onChange={(event) => updateRow(index, { arrivalDate: event.target.value })} required /></label>
-              <label>真实退房日期<input type="date" value={row.departureDate} onChange={(event) => updateRow(index, { departureDate: event.target.value })} required /></label>
-              <label>真实房源<select value={row.inventoryUnitId} onChange={(event) => updateRow(index, { inventoryUnitId: event.target.value })} required>{units.map((unit) => <option key={unit.id} value={unit.id}>{unit.code} · {unit.name}</option>)}</select></label>
+              <label>真实入住日期<input data-copilot="draft" type="date" value={row.arrivalDate} onChange={(event) => updateRow(index, { arrivalDate: event.target.value })} required /></label>
+              <label>真实退房日期<input data-copilot="draft" type="date" value={row.departureDate} onChange={(event) => updateRow(index, { departureDate: event.target.value })} required /></label>
+              <label>真实房源<select data-copilot="draft" value={row.inventoryUnitId} onChange={(event) => updateRow(index, { inventoryUnitId: event.target.value })} required>{units.map((unit) => <option key={unit.id} value={unit.id}>{unit.code} · {unit.name}</option>)}</select></label>
             </div>
           </section>;
         })}
       </div>}
-      <label>证据说明<textarea value={evidenceNote} onChange={(event) => setEvidenceNote(event.target.value)} required maxLength={1000} rows={3} placeholder="例如：纸质入住记录、企业微信沟通和收款日期已复核" /></label>
+      <label>证据说明<textarea data-copilot="draft" value={evidenceNote} onChange={(event) => setEvidenceNote(event.target.value)} required maxLength={1000} rows={3} placeholder="例如：纸质入住记录、企业微信沟通和收款日期已复核" /></label>
       {validationError ? <InlineError error={new Error(validationError)} /> : null}
       <div className="form-actions"><button type="button" className="button button-secondary" onClick={onClose}>取消</button><button type="submit" className="button button-primary" disabled={!rows.length || Boolean(missingDraftIds)}>生成整组核对</button></div>
     </form>
@@ -376,7 +376,7 @@ export function OrdersPage() {
   const fundsViewControl = retainedEnabled ? (
     <label className="filter-select-control">
       <span className="sr-only">资金视图</span>
-      <select aria-label="资金视图" value={retainedView ? "RETAINED" : "ORDERS"} onChange={(event) => setRetainedView(event.target.value === "RETAINED")}>
+      <select data-copilot="draft" aria-label="资金视图" value={retainedView ? "RETAINED" : "ORDERS"} onChange={(event) => setRetainedView(event.target.value === "RETAINED")}>
         <option value="ORDERS">资金视图</option>
         <option value="RETAINED">客户留存待用</option>
       </select>
@@ -389,8 +389,8 @@ export function OrdersPage() {
         <div><p className="eyebrow">订单管理</p><h1>订单</h1></div>
         <div className="page-heading-buttons">
           {principalCan(principal, propertyId, "CREATE_ORDER") ? <Link className="button button-primary" to={`/?propertyId=${encodeURIComponent(propertyId)}&createStay=1`}><Plus aria-hidden="true" size={17} />新建住宿</Link> : null}
-          {canCorrectHistoricalStays ? <button className="button button-secondary" type="button" onClick={() => setCorrectionDialogOpen(true)} disabled={commandsBlocked || loading}><PencilLine aria-hidden="true" size={17} />修改历史安排</button> : null}
-          <button className="button button-secondary" type="button" onClick={() => setRefreshToken((value) => value + 1)} disabled={loading}><RefreshCw className={loading ? "spin" : ""} aria-hidden="true" size={17} />刷新</button>
+          {canCorrectHistoricalStays ? <button data-copilot="open" className="button button-secondary" type="button" onClick={() => setCorrectionDialogOpen(true)} disabled={commandsBlocked || loading}><PencilLine aria-hidden="true" size={17} />修改历史安排</button> : null}
+          <button data-copilot="open" className="button button-secondary" type="button" onClick={() => setRefreshToken((value) => value + 1)} disabled={loading}><RefreshCw className={loading ? "spin" : ""} aria-hidden="true" size={17} />刷新</button>
         </div>
       </header>
       <InlineError error={recoveryError} title="恢复记录未完成" />
@@ -400,9 +400,9 @@ export function OrdersPage() {
       {commandRecovery.pending && recoveryPendingAllowed ? <CommandRecoveryBar recovery={commandRecovery.pending} onOpen={openRecoveryDialog} testId="orders-command-recovery" businessFacing /> : null}
       {retainedEnabled && retainedView ? <RetainedFundsList propertyId={propertyId} refreshKey={refreshToken} toolbarEnd={fundsViewControl}/> : <>
       <section className="list-toolbar orders-filter-toolbar" aria-label="订单筛选">
-        <label className="search-control"><Search aria-hidden="true" size={17} /><span className="sr-only">搜索订单</span><input type="search" value={draftQuery} maxLength={200} onChange={(event) => setDraftQuery(event.target.value)} placeholder="姓名、房号、渠道或渠道订单号" /></label>
-        <label className="filter-select-control"><span className="sr-only">按订单状态筛选</span><select aria-label="按订单状态筛选" value={status} onChange={(event) => changeStatus(event.target.value)}><option value="ALL">预订及入住状态</option>{orderListStatuses.map((option) => <option key={option} value={option}>{businessStatusLabel(option)}</option>)}</select></label>
-        <label className="filter-select-control"><span className="sr-only">按收退款核对筛选</span><select aria-label="按收退款核对筛选" value={funds ?? "ALL"} onChange={(event) => {
+        <label className="search-control"><Search aria-hidden="true" size={17} /><span className="sr-only">搜索订单</span><input data-copilot="draft" type="search" value={draftQuery} maxLength={200} onChange={(event) => setDraftQuery(event.target.value)} placeholder="姓名、房号、渠道或渠道订单号" /></label>
+        <label className="filter-select-control"><span className="sr-only">按订单状态筛选</span><select data-copilot="draft" aria-label="按订单状态筛选" value={status} onChange={(event) => changeStatus(event.target.value)}><option value="ALL">预订及入住状态</option>{orderListStatuses.map((option) => <option key={option} value={option}>{businessStatusLabel(option)}</option>)}</select></label>
+        <label className="filter-select-control"><span className="sr-only">按收退款核对筛选</span><select data-copilot="draft" aria-label="按收退款核对筛选" value={funds ?? "ALL"} onChange={(event) => {
           const next = new URLSearchParams(searchParams);
           if (event.target.value === "ALL") next.delete("funds"); else next.set("funds", event.target.value);
           next.delete("before"); setSearchParams(next, { state: null });
@@ -434,9 +434,9 @@ export function OrdersPage() {
         </div>
       )}
       <nav className="list-pagination" aria-label="订单翻页">
-        <button type="button" className="button button-secondary" disabled={loading || !beforeId} onClick={() => changePage(previousPages.at(-1), previousPages.slice(0, -1))}>{previousPages.length ? "上一页" : "回到第一页"}</button>
+        <button data-copilot="open" type="button" className="button button-secondary" disabled={loading || !beforeId} onClick={() => changePage(previousPages.at(-1), previousPages.slice(0, -1))}>{previousPages.length ? "上一页" : "回到第一页"}</button>
         <span className="muted">每页最多 50 条，按创建时间由近到远</span>
-        <button type="button" className="button button-secondary" disabled={loading || !nextCursor} onClick={() => changePage(nextCursor ?? undefined, [...previousPages, beforeId ?? ""])}>下一页</button>
+        <button data-copilot="open" type="button" className="button button-secondary" disabled={loading || !nextCursor} onClick={() => changePage(nextCursor ?? undefined, [...previousPages, beforeId ?? ""])}>下一页</button>
       </nav>
       </>}
       {correctionDialogOpen && canCorrectHistoricalStays ? <HistoricalStayCorrectionsDialog

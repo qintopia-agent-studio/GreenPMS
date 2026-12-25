@@ -38,12 +38,12 @@ export function OrderCompanionDialog({ view, occupantId, draft, onClose, onSubmi
       {removing ? <p>撤销 {occupant?.nickname || occupant?.fullName} 的误录登记，将从整个订单期间的住宿人数中移除，不作为提前离开记录。</p> : null}
       <div className="form-grid form-grid-two">
         {!removing ? <>
-          <label>昵称<input required maxLength={200} value={nickname} onChange={(event) => setNickname(event.target.value)} /></label>
-          <label>姓名<input required maxLength={200} value={fullName} onChange={(event) => setFullName(event.target.value)} /></label>
-          <label>联系电话（选填）<input inputMode="tel" maxLength={80} value={phone} onChange={(event) => setPhone(event.target.value)} /></label>
+          <label>昵称<input data-copilot="draft" required maxLength={200} value={nickname} onChange={(event) => setNickname(event.target.value)} /></label>
+          <label>姓名<input data-copilot="draft" required maxLength={200} value={fullName} onChange={(event) => setFullName(event.target.value)} /></label>
+          <label>联系电话（选填）<input data-copilot="draft" inputMode="tel" maxLength={80} value={phone} onChange={(event) => setPhone(event.target.value)} /></label>
           <label>证件号码（选填）<input maxLength={120} value={documentNumber} onChange={(event) => setDocumentNumber(event.target.value)} /></label>
         </> : null}
-        <label className="span-two">{removing ? "撤销原因" : "添加原因"}<textarea required maxLength={1000} rows={3} value={reason} onChange={(event) => setReason(event.target.value)} /></label>
+        <label className="span-two">{removing ? "撤销原因" : "添加原因"}<textarea data-copilot="draft" required maxLength={1000} rows={3} value={reason} onChange={(event) => setReason(event.target.value)} /></label>
       </div>
       <div className="form-actions"><button type="button" className="button button-secondary" onClick={onClose}>取消</button><button type="submit" className="button button-primary">继续核对</button></div>
     </form>

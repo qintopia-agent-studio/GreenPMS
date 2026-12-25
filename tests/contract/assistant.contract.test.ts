@@ -129,6 +129,26 @@ describe.sequential("AI assistant authenticated contract", () => {
     expect(await owner.selectFrom("command_executions").selectAll().execute()).toHaveLength(before.length);
     const foreignConversation = await chat(admin, { conversationId: response.json().conversationId }); expect(foreignConversation.statusCode).toBe(400);
   });
+  it("binds tool-free page rounds to the employee and keeps snapshots out of chat history and records", async () => {
+    mode = "stream-text";
+    const conversationId = (await chat()).json().conversationId;
+    const before = await rows();
+    const screen = '{"controls":[{"label":"synthetic-screen-only"}]}';
+    const denied = await chat(admin, { conversationId, screen });
+    expect(denied.statusCode).toBe(400);
+    expect((await chat(staff, { screen })).statusCode).toBe(400);
+    const result = await chat(staff, { conversationId, screen });
+    expect(result.statusCode, result.body).toBe(200);
+    expect(calls.at(-1)?.tools).toEqual([]);
+    expect(JSON.stringify(calls.at(-1)?.messages)).toContain("synthetic-screen-only");
+    expect(result.json().questionId).toBeUndefined();
+    expect(await rows()).toHaveLength(before.length);
+    mode = "guide";
+    expect((await chat(staff, { conversationId, screen })).statusCode).toBe(400);
+    mode = "stream-text";
+    expect((await chat(staff, { conversationId })).statusCode).toBe(200);
+    expect(JSON.stringify(calls.at(-1)?.messages)).not.toContain("synthetic-screen-only");
+  });
   it("passes an image only to the current turn, blocks unsolicited navigation and keeps telemetry text-only", async () => {
     const { image } = await visionChallenge();
     mode = "guide"; calls.length = 0;

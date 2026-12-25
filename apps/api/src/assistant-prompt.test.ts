@@ -90,9 +90,10 @@ describe("versioned employee operating knowledge", () => {
     { question: "清洁按钮怎么用？", ids: ["maintenance"], facts: ["清洁工作流关闭", "内部占用也不是当前可办理能力"] },
     { question: "如何改房型价格、工作人员权限和外部密钥？", ids: ["catalog", "accounts-tokens"], facts: ["设置→房型与价格", "设置→账号管理", "设置→智能体与外部访问", "不能因新增功能自动给旧Token增加能力"] }
   ];
-  scenarios.push({ question: "换一个外部智能体也能办理吗，风险确认要回PMS页面吗？", ids: ["accounts-tokens"], facts: ["账号密码及密钥管理仅网页登录", "各外部智能体共用API", "依Token身份/门店/命令权限办理", "风险确认可通过对话", "原指令覆盖必要事实不重复问", "不代人同意", "内置助手不直开上述设置、不代改权限、不提交业务"] });
+  scenarios.push({ question: "换一个外部智能体也能办理吗，风险确认要回PMS页面吗？", ids: ["accounts-tokens"], facts: ["账号密码及密钥管理仅网页登录", "各外部智能体共用API", "依Token身份/门店/命令权限办理", "风险确认可通过对话", "原指令覆盖必要事实不重复问", "不代人同意", "通过可见菜单定位设置，不代改权限、不提交业务"] });
   scenarios.push({ question: "外部智能体拿到退房预览成功回执，就能说退房完成了吗？", ids: ["accounts-tokens"], facts: ["PREVIEW:*成功回执不代表业务完成", "正式执行并回读一致才报完成", "未知用原提交身份恢复"] });
   scenarios.push({ question: "续住已经成功，却提示结果需要恢复查询，还不能新建住宿，能清空缓存重做吗？", ids: ["workspace"], facts: ["新操作可能暂时暂停", "点击查询原操作结果", "订单已经生效时不要重新办理", "请管理员排查", "不要清空浏览器记录来绕过"] });
+  scenarios.push({ question: "可以帮我建预订或打开房型设置吗？", ids: ["assistant-help"], facts: ["当前登录账号权限", "新建住宿", "经营概览和设置", "正式提交由本人完成"] });
   scenarios.push({ question: "截图能帮我续住吗，怎么中途停？", ids: ["assistant-help"], facts: ["单张原图", "测试识图", "缩略图", "帮我操作", "停止帮我操作", "继续帮我", "员工核对提交"] });
   scenarios.push({ question: "模型还在慢慢回答，超过一分钟会被停止吗？", ids: ["assistant-help"], facts: ["首响等待60秒", "连续60秒无有效进展才超时", "文字、思考、工具增量均可续期", "保活心跳不算", "持续响应无总时限", "停止即取消", "权限失效不触发备用"] });
   scenarios.push({ question: "把备用设为主用会停用旧主、让我重新对话吗？", ids: ["assistant-help"], facts: ["仅已启用的完整连接", "保留双方启用状态", "保留对话与上下文", "当前回答继续", "后续问题按新顺序", "保存连接配置仍使旧对话失效"] });

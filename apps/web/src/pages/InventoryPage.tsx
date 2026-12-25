@@ -616,7 +616,7 @@ export function TemporaryOtherRoomFields({
         <div><dt>实际安排房型</dt><dd>{roomStatusRoomTypeLabel(offer.actualRoomTypeCode)}</dd></div>
       </dl>
       <label>现场安排原因
-        <textarea
+        <textarea data-copilot="draft"
           value={reason}
           onChange={(event) => onReasonChange(event.target.value)}
           required
@@ -1371,9 +1371,9 @@ function MaintenanceDialog({ unit, arrivalDate, departureDate, writeBlocked, dra
         />
         <InlineError error={validationError} title="维修日期未通过房态校验" />
         <div className="form-grid form-grid-two">
-          <label>开始日期<input type="date" value={from} min={arrivalDate} max={addLocalDateDays(departureDate, -1)} onChange={(event) => { setFrom(event.target.value); setValidationError(undefined); }} required /></label>
-          <label>结束日期<input type="date" value={to} min={isIsoLocalDate(from) ? addLocalDateDays(from, 1) : arrivalDate} max={departureDate} onChange={(event) => { setTo(event.target.value); setValidationError(undefined); }} required /></label>
-          <label className="span-two">维修原因<textarea rows={3} value={reason} onChange={(event) => setReason(event.target.value)} required maxLength={1000} /></label>
+          <label>开始日期<input data-copilot="draft" type="date" value={from} min={arrivalDate} max={addLocalDateDays(departureDate, -1)} onChange={(event) => { setFrom(event.target.value); setValidationError(undefined); }} required /></label>
+          <label>结束日期<input data-copilot="draft" type="date" value={to} min={isIsoLocalDate(from) ? addLocalDateDays(from, 1) : arrivalDate} max={departureDate} onChange={(event) => { setTo(event.target.value); setValidationError(undefined); }} required /></label>
+          <label className="span-two">维修原因<textarea data-copilot="draft" rows={3} value={reason} onChange={(event) => setReason(event.target.value)} required maxLength={1000} /></label>
         </div>
       </form>
     </Modal>
@@ -2265,12 +2265,12 @@ function QuoteWorkbench({
           {backfill ? <fieldset className="backfill-stay-kind" data-testid="backfill-stay-kind">
             <legend>住宿类型</legend>
             <div className="segmented-control">
-              <label><input type="radio" name="backfill-stay-kind" value="PAID" checked={backfillStayKind === "PAID"} onChange={() => setBackfillStayKind("PAID")} /><span>普通住宿</span></label>
-              <label><input type="radio" name="backfill-stay-kind" value="FREE" checked={backfillStayKind === "FREE"} onChange={() => { setBackfillStayKind("FREE"); setBookingChannelCode(""); setChannelOrderReference(""); clearBackfillCollectionDraft(); }} /><span>免费入住</span></label>
+              <label><input data-copilot="draft" type="radio" name="backfill-stay-kind" value="PAID" checked={backfillStayKind === "PAID"} onChange={() => setBackfillStayKind("PAID")} /><span>普通住宿</span></label>
+              <label><input data-copilot="draft" type="radio" name="backfill-stay-kind" value="FREE" checked={backfillStayKind === "FREE"} onChange={() => { setBackfillStayKind("FREE"); setBookingChannelCode(""); setChannelOrderReference(""); clearBackfillCollectionDraft(); }} /><span>免费入住</span></label>
             </div>
           </fieldset> : null}
           {!backfill && stayType !== "FREE" ? <div className="member-benefit-controls">
-            <label className="checkbox-label"><input
+            <label className="checkbox-label"><input data-copilot="draft"
               type="checkbox"
               checked={useMemberEntitlement}
               onChange={(event) => {
@@ -2289,10 +2289,10 @@ function QuoteWorkbench({
             />本次住宿使用会员权益</label>
             {useMemberEntitlement ? <div className="form-grid quote-form" data-testid="member-benefit-picker">
               <label>搜索会员
-                <input value={memberSearch} onChange={(event) => setMemberSearch(event.target.value)} placeholder="昵称、姓名、手机号或微信号" disabled={busy || quoteRecoveryRead.kind !== "ABSENT"} data-testid="member-search" />
+                <input data-copilot="draft" value={memberSearch} onChange={(event) => setMemberSearch(event.target.value)} placeholder="昵称、姓名、手机号或微信号" disabled={busy || quoteRecoveryRead.kind !== "ABSENT"} data-testid="member-search" />
               </label>
               <label>会员档案
-                <select
+                <select data-copilot="draft"
                   value={quoteMemberId}
                   onChange={(event) => {
                     const selectedMemberId = event.target.value;
@@ -2315,8 +2315,8 @@ function QuoteWorkbench({
               </label>
               {memberChoices.loading ? <p role="status">正在查找会员…</p> : null}
               <InlineError context="read" error={memberChoices.error} title="无法查找会员" />
-              {memberChoices.error ? <button type="button" className="button button-secondary" onClick={memberChoices.retry}>重试查找</button> : null}
-              {memberChoices.nextCursor ? <button type="button" className="button button-secondary" disabled={memberChoices.loading} onClick={memberChoices.loadMore}>加载更多会员</button> : null}
+              {memberChoices.error ? <button data-copilot="open" type="button" className="button button-secondary" onClick={memberChoices.retry}>重试查找</button> : null}
+              {memberChoices.nextCursor ? <button data-copilot="open" type="button" className="button button-secondary" disabled={memberChoices.loading} onClick={memberChoices.loadMore}>加载更多会员</button> : null}
               {!memberChoices.loading && !memberChoices.error && !memberProfiles.length ? <p role="status">未找到有本店住宿合同的会员，请更换关键词或先办理会员订单。</p> : null}
             </div> : null}
             {temporaryOtherRoomDraft.offer ? <TemporaryOtherRoomFields
@@ -2372,9 +2372,9 @@ function QuoteWorkbench({
                 <fieldset className="guest-entry" data-testid="primary-guest-entry">
                   <legend>主要入住人 <span>主要联系人</span></legend>
                   <div className="form-grid">
-                    <label>昵称<input value={guestNickname} onChange={(event) => setGuestNickname(event.target.value)} required maxLength={200} data-testid="primary-guest-nickname" /></label>
-                    <label>姓名<input value={guestName} onChange={(event) => setGuestName(event.target.value)} required maxLength={GUEST_FULL_NAME_MAX_LENGTH} data-testid="primary-guest-name" /></label>
-                    <label>联系电话<input value={guestPhone} onChange={(event) => setGuestPhone(event.target.value)} inputMode="tel" maxLength={80} data-testid="primary-guest-phone" /></label>
+                    <label>昵称<input data-copilot="draft" value={guestNickname} onChange={(event) => setGuestNickname(event.target.value)} required maxLength={200} data-testid="primary-guest-nickname" /></label>
+                    <label>姓名<input data-copilot="draft" value={guestName} onChange={(event) => setGuestName(event.target.value)} required maxLength={GUEST_FULL_NAME_MAX_LENGTH} data-testid="primary-guest-name" /></label>
+                    <label>联系电话<input data-copilot="draft" value={guestPhone} onChange={(event) => setGuestPhone(event.target.value)} inputMode="tel" maxLength={80} data-testid="primary-guest-phone" /></label>
                     <label>证件号码（选填）<input value={guestDocument} onChange={(event) => setGuestDocument(event.target.value)} maxLength={120} data-testid="primary-guest-document" /></label>
                   </div>
                 </fieldset>
@@ -2387,19 +2387,19 @@ function QuoteWorkbench({
                       </button>
                     </legend>
                     <div className="form-grid">
-                      <label>昵称<input value={guest.nickname} onChange={(event) => updateAdditionalGuest(guest.key, "nickname", event.target.value)} required maxLength={200} data-testid={`additional-guest-${index}-nickname`} /></label>
-                      <label>姓名<input value={guest.fullName} onChange={(event) => updateAdditionalGuest(guest.key, "fullName", event.target.value)} required maxLength={GUEST_FULL_NAME_MAX_LENGTH} data-testid={`additional-guest-${index}-name`} /></label>
-                      <label>联系电话<input value={guest.phone} onChange={(event) => updateAdditionalGuest(guest.key, "phone", event.target.value)} inputMode="tel" maxLength={80} data-testid={`additional-guest-${index}-phone`} /></label>
+                      <label>昵称<input data-copilot="draft" value={guest.nickname} onChange={(event) => updateAdditionalGuest(guest.key, "nickname", event.target.value)} required maxLength={200} data-testid={`additional-guest-${index}-nickname`} /></label>
+                      <label>姓名<input data-copilot="draft" value={guest.fullName} onChange={(event) => updateAdditionalGuest(guest.key, "fullName", event.target.value)} required maxLength={GUEST_FULL_NAME_MAX_LENGTH} data-testid={`additional-guest-${index}-name`} /></label>
+                      <label>联系电话<input data-copilot="draft" value={guest.phone} onChange={(event) => updateAdditionalGuest(guest.key, "phone", event.target.value)} inputMode="tel" maxLength={80} data-testid={`additional-guest-${index}-phone`} /></label>
                       <label>证件号码（选填）<input value={guest.documentNumber} onChange={(event) => updateAdditionalGuest(guest.key, "documentNumber", event.target.value)} maxLength={120} data-testid={`additional-guest-${index}-document`} /></label>
                     </div>
                   </fieldset>
                 ))}
-                <button className="button button-secondary guest-add-button" type="button" onClick={addAdditionalGuest} disabled={!canAddGuest(unit.occupancyCapacity, additionalGuests.length)} data-testid="add-additional-guest">
+                <button data-copilot="open" className="button button-secondary guest-add-button" type="button" onClick={addAdditionalGuest} disabled={!canAddGuest(unit.occupancyCapacity, additionalGuests.length)} data-testid="add-additional-guest">
                   <UserPlus aria-hidden="true" size={17} />添加同行人
                 </button>
                 <div className="form-grid guest-order-fields">
                   {!useMemberEntitlement && quote.stayType !== "FREE" ? <label>订单来源渠道
-                    <select
+                    <select data-copilot="draft"
                       value={bookingChannelCode}
                       onChange={(event) => {
                         const code = event.target.value as BookingChannelCode | "";
@@ -2417,10 +2417,10 @@ function QuoteWorkbench({
                       {Object.entries(bookingChannelLabels).map(([code, label]) => <option key={code} value={code}>{label}</option>)}
                     </select>
                   </label> : null}
-                  {!useMemberEntitlement && quote.stayType !== "FREE" && bookingChannelCode && bookingChannelCode !== "WECOM" ? <label>渠道订单号（必填）<input value={channelOrderReference} onChange={(event) => setChannelOrderReference(event.target.value)} maxLength={200} required data-testid="channel-order-reference" /></label> : null}
+                  {!useMemberEntitlement && quote.stayType !== "FREE" && bookingChannelCode && bookingChannelCode !== "WECOM" ? <label>渠道订单号（必填）<input data-copilot="draft" value={channelOrderReference} onChange={(event) => setChannelOrderReference(event.target.value)} maxLength={200} required data-testid="channel-order-reference" /></label> : null}
                   {!useMemberEntitlement && quote.stayType !== "FREE" && bookingChannelCode ? <>
                     <label>{bookingChannelCode === "WECOM" ? "本单金额" : "本单渠道应结金额（必填）"}
-                      <input
+                      <input data-copilot="draft"
                         value={targetContractAmountYuan}
                         onChange={(event) => setTargetContractAmountYuan(event.target.value)}
                         inputMode="decimal"
@@ -2437,34 +2437,34 @@ function QuoteWorkbench({
                       <strong>与政策基础金额差额 {formatMoney({ currency: quote.currentContractAmount.currency, minorUnits: paidPricingDraft.differenceFromPolicyMinor })}</strong>
                     </div> : null}
                     {paidPricingDraft?.channelReasonRequired ? <label className="span-two">渠道价格差异说明
-                      <textarea value={channelPriceDifferenceReason} onChange={(event) => setChannelPriceDifferenceReason(event.target.value)} required maxLength={1000} rows={2} data-testid="channel-price-difference-reason" />
+                      <textarea data-copilot="draft" value={channelPriceDifferenceReason} onChange={(event) => setChannelPriceDifferenceReason(event.target.value)} required maxLength={1000} rows={2} data-testid="channel-price-difference-reason" />
                     </label> : null}
                     {paidPricingDraft?.manualReasonRequired ? <label className="span-two">人工调价原因
-                      <textarea value={manualPriceAdjustmentReason} onChange={(event) => setManualPriceAdjustmentReason(event.target.value)} required maxLength={1000} rows={2} data-testid="manual-price-adjustment-reason" />
+                      <textarea data-copilot="draft" value={manualPriceAdjustmentReason} onChange={(event) => setManualPriceAdjustmentReason(event.target.value)} required maxLength={1000} rows={2} data-testid="manual-price-adjustment-reason" />
                     </label> : null}
                   </> : null}
                   {backfill ? <>
-                    <label className="span-two">补录原因<textarea rows={2} value={backfillReason} onChange={(event) => setBackfillReason(event.target.value)} required maxLength={1000} data-testid="backfill-reason" /></label>
+                    <label className="span-two">补录原因<textarea data-copilot="draft" rows={2} value={backfillReason} onChange={(event) => setBackfillReason(event.target.value)} required maxLength={1000} data-testid="backfill-reason" /></label>
                     {!useMemberEntitlement && quote.stayType !== "FREE" && bookingChannelCode === "WECOM" ? <>
-                      <label>补录实收金额（元）<input inputMode="decimal" min="0" max={targetContractAmountYuan || undefined} step="0.01" pattern={"[0-9]+(?:\\.[0-9]{1,2})?"} value={backfillAmountYuan} onChange={(event) => { const value = event.target.value; setBackfillAmountYuan(value); const amountMinor = parseBackfillCollectionYuanToMinor(value); if (amountMinor === undefined || amountMinor === 0) { setBackfillMethod("WECOM"); setBackfillTransactionReference(""); setBackfillCashCollector(""); setBackfillCashNote(""); } }} placeholder="可填 0" required data-testid="backfill-amount" /></label>
+                      <label>补录实收金额（元）<input data-copilot="draft" inputMode="decimal" min="0" max={targetContractAmountYuan || undefined} step="0.01" pattern={"[0-9]+(?:\\.[0-9]{1,2})?"} value={backfillAmountYuan} onChange={(event) => { const value = event.target.value; setBackfillAmountYuan(value); const amountMinor = parseBackfillCollectionYuanToMinor(value); if (amountMinor === undefined || amountMinor === 0) { setBackfillMethod("WECOM"); setBackfillTransactionReference(""); setBackfillCashCollector(""); setBackfillCashNote(""); } }} placeholder="可填 0" required data-testid="backfill-amount" /></label>
                       {backfillCollectionAmountMinor !== undefined && backfillCollectionAmountMinor > 0 ? <>
-                        <label>收款方式<select value={backfillMethod} onChange={(event) => { setBackfillMethod(event.target.value); setBackfillTransactionReference(""); setBackfillCashCollector(""); setBackfillCashNote(""); }} data-testid="backfill-method"><option value="WECOM">企业微信</option><option value="BANK_TRANSFER">银行转账</option><option value="CASH">现金</option></select></label>
-                        {backfillMethod === "WECOM" ? <ExternalPaymentPicker propertyId={propertyId} value={backfillTransactionReference} amountMinor={backfillCollectionAmountMinor} testId="backfill-transaction-reference" onChange={(reference, item) => { setBackfillTransactionReference(reference); if (item?.amountMinor) setBackfillAmountYuan(String(item.amountMinor / 100)); }} /> : backfillMethod === "BANK_TRANSFER" ? <label>交易单号<input value={backfillTransactionReference} onChange={(event) => setBackfillTransactionReference(event.target.value)} required data-testid="backfill-transaction-reference" /></label> : null}
+                        <label>收款方式<select data-copilot="draft" value={backfillMethod} onChange={(event) => { setBackfillMethod(event.target.value); setBackfillTransactionReference(""); setBackfillCashCollector(""); setBackfillCashNote(""); }} data-testid="backfill-method"><option value="WECOM">企业微信</option><option value="BANK_TRANSFER">银行转账</option><option value="CASH">现金</option></select></label>
+                        {backfillMethod === "WECOM" ? <ExternalPaymentPicker propertyId={propertyId} value={backfillTransactionReference} amountMinor={backfillCollectionAmountMinor} testId="backfill-transaction-reference" onChange={(reference, item) => { setBackfillTransactionReference(reference); if (item?.amountMinor) setBackfillAmountYuan(String(item.amountMinor / 100)); }} /> : backfillMethod === "BANK_TRANSFER" ? <label>交易单号<input data-copilot="draft" value={backfillTransactionReference} onChange={(event) => setBackfillTransactionReference(event.target.value)} required data-testid="backfill-transaction-reference" /></label> : null}
                         {backfillMethod === "CASH" ? <>
-                          <label>收款人<input value={backfillCashCollector} onChange={(event) => setBackfillCashCollector(event.target.value)} required maxLength={200} data-testid="backfill-cash-collector" /></label>
-                          <label className="span-two">现金收款备注<textarea rows={2} value={backfillCashNote} onChange={(event) => setBackfillCashNote(event.target.value)} required maxLength={1000} data-testid="backfill-cash-note" /></label>
+                          <label>收款人<input data-copilot="draft" value={backfillCashCollector} onChange={(event) => setBackfillCashCollector(event.target.value)} required maxLength={200} data-testid="backfill-cash-collector" /></label>
+                          <label className="span-two">现金收款备注<textarea data-copilot="draft" rows={2} value={backfillCashNote} onChange={(event) => setBackfillCashNote(event.target.value)} required maxLength={1000} data-testid="backfill-cash-note" /></label>
                         </> : null}
                       </> : null}
                     </> : null}
                   </> : null}
                   {quote.stayType === "FREE" ? <>
                     <label>免费入住类型
-                      <select value={freeStayCategoryCode} onChange={(event) => setFreeStayCategoryCode(event.target.value as "VOLUNTEER" | "RECEPTION")} required data-testid="free-stay-category-code">
+                      <select data-copilot="draft" value={freeStayCategoryCode} onChange={(event) => setFreeStayCategoryCode(event.target.value as "VOLUNTEER" | "RECEPTION")} required data-testid="free-stay-category-code">
                         <option value="">请选择类型</option>
                         {Object.entries(freeStayCategoryLabels).map(([code, label]) => <option key={code} value={code}>{label}</option>)}
                       </select>
                     </label>
-                    <label className="span-two">免费入住原因<textarea rows={3} value={freeStayReason} onChange={(event) => setFreeStayReason(event.target.value)} required maxLength={1000} data-testid="free-stay-reason" /></label>
+                    <label className="span-two">免费入住原因<textarea data-copilot="draft" rows={3} value={freeStayReason} onChange={(event) => setFreeStayReason(event.target.value)} required maxLength={1000} data-testid="free-stay-reason" /></label>
                   </> : null}
                 </div>
                 {backfill ? <InlineError error={error} title="无法进入补录核对" /> : null}
@@ -5887,8 +5887,8 @@ export function InventoryPage() {
       focusSearchRequestToken={filterFocusRequestToken}
       syncing={compactSyncVisible}
       actions={!isMobile && currentPropertyAllowedActions.has("CREATE_ORDER") ? <>
-        <button type="button" className="button button-primary" onClick={() => setCreateSelectionOpen(true)} disabled={!renderedBoard || commandsBlocked}>新建住宿</button>
-        <button type="button" className="button button-secondary" onClick={requestRoomStatusRefresh} disabled={queryBusy}><RefreshCw aria-hidden="true" className={queryBusy ? "spin" : undefined} size={16} />{queryBusy ? "正在刷新" : "刷新房态"}</button>
+        <button data-copilot="open" type="button" className="button button-primary" onClick={() => setCreateSelectionOpen(true)} disabled={!renderedBoard || commandsBlocked}>新建住宿</button>
+        <button data-copilot="open" type="button" className="button button-secondary" onClick={requestRoomStatusRefresh} disabled={queryBusy}><RefreshCw aria-hidden="true" className={queryBusy ? "spin" : undefined} size={16} />{queryBusy ? "正在刷新" : "刷新房态"}</button>
       </> : null}
       onFiltersChange={applyFilters}
       onClearFilters={clearFilters}
@@ -5965,7 +5965,7 @@ export function InventoryPage() {
   const desktopSelectionContext = renderedBoard ? (<>
     {contextOrderChoices.length ? <section className="room-status-context-section" aria-label="选择订单">
       <h3>选择订单</h3>
-      <div className="room-status-quick-orders">{contextOrderChoices.map((option) => <button
+      <div className="room-status-quick-orders">{contextOrderChoices.map((option) => <button data-copilot="open"
         type="button" key={option.identity.orderId}
         onClick={() => selectOrderContextIdentity(option.identity, selectedDayDate, true, true)}
       ><strong>{option.label}</strong></button>)}</div>
@@ -6063,7 +6063,7 @@ export function InventoryPage() {
         </span>
       </span>
       {actionPresentationBlock?.actionLabel
-        ? <button
+        ? <button data-copilot="open"
             type="button"
             className="icon-button room-status-stale-retry"
             onPointerDown={() => rememberRefreshReturnFocus(document.activeElement)}
@@ -6082,7 +6082,7 @@ export function InventoryPage() {
       <h1 className="sr-only">房态运营</h1>
       {initialMemberId ? <div className="room-status-return-notice" role="status">
         {requestedMemberLookup.loading ? "正在核对会员资料…" : requestedMemberLookup.error ? "会员资料读取失败，请返回会员档案重试。" : requestedMember ? requestedMemberHasContract ? `正在为 ${requestedMember.nickname || requestedMember.full_name} 安排住宿。请选择日期与可用房间，系统将在核对时检查会员权益。` : "该会员尚无本店住宿合同，请先返回会员档案办理并生效会员订单。" : "该会员没有本店住宿合同，或档案已不可用，请返回会员页核对。"}
-        <button type="button" className="button button-secondary button-small" onClick={() => navigate(`/members?memberId=${encodeURIComponent(initialMemberId)}`)}>返回会员档案</button>
+        <button data-copilot="open" type="button" className="button button-secondary button-small" onClick={() => navigate(`/members?memberId=${encodeURIComponent(initialMemberId)}`)}>返回会员档案</button>
       </div> : null}
       {queryPhase !== "PERMISSION_DENIED" ? <InlineError error={recoveryError} title="恢复记录未收口" /> : null}
       {queryPhase !== "PERMISSION_DENIED" && commandRecovery.canDiscardCorrupt
@@ -6107,7 +6107,7 @@ export function InventoryPage() {
           ? <LoadingBlock label="正在查询房间、床位与来源事实" />
           : queryPhase === "PERMISSION_DENIED"
             ? <section className="room-status-query-failure" role="alert"><strong>无权查看当前物业房态</strong><p>当前主体没有这项读取权限，页面未保留旧房态，也不会开放任何写入动作。</p></section>
-          : <section className="room-status-query-failure" role="status"><strong>状态未知，未显示为可售</strong><p>重新查询成功前，页面不会开放房态写入。</p><button type="button" className="button button-secondary" onClick={requestRoomStatusRefresh}>重试查询</button></section>
+          : <section className="room-status-query-failure" role="status"><strong>状态未知，未显示为可售</strong><p>重新查询成功前，页面不会开放房态写入。</p><button data-copilot="open" type="button" className="button button-secondary" onClick={requestRoomStatusRefresh}>重试查询</button></section>
       ) : (
         <>
           {!isMobile ? roomStatusToolbar : null}
@@ -6118,7 +6118,7 @@ export function InventoryPage() {
               <span>当前仍显示 {renderedBoard.range.arrivalDate} 至 {addLocalDateDays(renderedBoard.range.departureDate, -1)}，仅供查看。可以选择其他日期或返回今天。</span>
               {rangeLoadFailed ? <>
                 <span>{queryError instanceof RoomStatusProjectionError ? queryError.message : "请检查网络后重试。"}</span>
-                <button type="button" className="button button-secondary" onClick={requestRoomStatusRefresh} disabled={queryBusy}>重试所选日期</button>
+                <button data-copilot="open" type="button" className="button button-secondary" onClick={requestRoomStatusRefresh} disabled={queryBusy}>重试所选日期</button>
                 <button type="button" className="button button-secondary" onClick={() => applyRange(renderedBoard.range)}>返回已显示日期</button>
               </> : null}
             </div>
@@ -6328,7 +6328,7 @@ export function InventoryPage() {
               onClose={closeDesktopContext}
               footer={<>
                 <button type="button" className="button button-secondary" onClick={closeDesktopContext}>关闭</button>
-                {desktopContextKind === "ORDER" ? <button type="button" className="button button-primary" onClick={() => openSelectedOrder()}>查看完整订单</button> : null}
+                {desktopContextKind === "ORDER" ? <button data-copilot="open" type="button" className="button button-primary" onClick={() => openSelectedOrder()}>查看完整订单</button> : null}
               </>}
             >
               {desktopContextKind === "ORDER"
@@ -6346,14 +6346,14 @@ export function InventoryPage() {
               size="mobile-fullscreen"
               modal
               onClose={closeSelectedOrderContext}
-              footer={<><button type="button" className="button button-secondary" onClick={closeSelectedOrderContext}>关闭</button><button type="button" className="button button-primary" onClick={() => openSelectedOrder()}>查看完整订单</button></>}
+              footer={<><button data-copilot="open" type="button" className="button button-secondary" onClick={closeSelectedOrderContext}>关闭</button><button data-copilot="open" type="button" className="button button-primary" onClick={() => openSelectedOrder()}>查看完整订单</button></>}
             >
               {selectedOrderContext}
             </Modal>
           ) : null}
 
           {!isMobile && desktopContextCollapsed && !pendingOrderContextIdentity && (!quickPopoverTarget || quickPopoverTarget.hover) && (selectedUnit || selectedOrderIdentity || viewState.selection || showQuoteWorkbench) ? (
-            <button type="button" className="button button-primary room-status-context-reopen" onClick={reopenDesktopContext}>
+            <button data-copilot="open" type="button" className="button button-primary room-status-context-reopen" onClick={reopenDesktopContext}>
               <PanelRightOpen aria-hidden="true" size={17} />打开{pageQuoteRecovery.kind !== "ABSENT" ? "报价恢复" : selectedOrderIdentity ? "订单详情" : "选中对象上下文"}
             </button>
           ) : null}

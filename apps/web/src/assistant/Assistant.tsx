@@ -25,9 +25,9 @@ export function entryPath(entry: AssistantEntry): string | undefined {
 interface FailedQuestion { request: AssistantChatRequest; path: string; generation: number }
 interface Message { role: "user" | "assistant"; text: string; thumbnail?: string; path?: string; entries?: AssistantEntry[]; questionId?: string; feedback?: AssistantQuestionFeedback }
 export function AssistantProvider({ children }: { children: ReactNode }) {
-  const { propertyId } = useWorkspace(), location = useLocation(), navigate = useNavigate();
+  const { propertyId, principal } = useWorkspace(), location = useLocation(), navigate = useNavigate();
   const [open, setOpen] = useState(false), [settings, setSettings] = useState<AssistantSettings>();
-  const copilot = useCopilot(propertyId, location.pathname, open);
+  const copilot = useCopilot(principal, propertyId, location.pathname, open);
   const [messages, setMessages] = useState<Message[]>([]), [draft, setDraft] = useState("");
   const [busy, setBusy] = useState(false), [error, setError] = useState<string>();
   const attachment = useImageDraft(setError);
@@ -48,13 +48,13 @@ export function AssistantProvider({ children }: { children: ReactNode }) {
   const composing = useRef(false), sending = useRef(false);
   const currentPath = useRef(location.pathname); currentPath.current = location.pathname;
   const orderId = /^\/orders\/([^/]+)$/.exec(location.pathname)?.[1];
-  const pageName = orderId ? "订单详情" : location.pathname === "/" ? "房态" : location.pathname.startsWith("/members") ? "会员" : location.pathname.startsWith("/settings") ? "设置" : location.pathname.startsWith("/today") ? "工作台" : "订单";
+  const pageName = location.pathname === "/dashboard" ? "经营概览" : orderId ? "订单详情" : location.pathname === "/" ? "房态" : location.pathname.startsWith("/members") ? "会员" : location.pathname.startsWith("/settings") ? "设置" : location.pathname.startsWith("/today") ? "工作台" : "订单";
   const suggestions = attachment.image ? [
     { title: "读预订截图", prompt: "请提取截图中的入住、离店、房型和住客信息，告诉我还缺什么。" },
     ...(orderId ? [{ title: "帮这单续住", prompt: "根据截图为当前订单准备续住建议，日期不清楚请问我。" }] : [])
   ] : [
     orderId ? { title: "帮这单续住", prompt: "这个订单想续住两晚，帮我核对房态，给出预填和试算建议。" }
-      : { title: "续住前核对房态", prompt: "客人想续住两晚，如何核对后续房态、费用并找到续住入口？" },
+      : { title: "新建预订", prompt: "帮我准备一笔新预订，先问我房间、日期和住客信息。" },
     { title: "安排在住客人换房", prompt: "客人入住后想换房，要先核对哪些房态和费用信息？帮我找到办理入口。" },
     { title: "核对会员入住权益", prompt: "办理会员入住前，怎样查找会员档案、核对合同与可用权益，并查看关联订单？" },
     { title: "核对订单与收款", prompt: "客人说已经付款，但订单还有待收款，我该核对哪些记录，再如何打开收款入口？" },
@@ -71,7 +71,7 @@ export function AssistantProvider({ children }: { children: ReactNode }) {
     let previouslyOpen = false;
     const inspect = () => {
       const next = Boolean(document.querySelector("dialog[open]"));
-      if (previouslyOpen && !next) { setGuide(undefined); copilot.stop(); }
+      if (previouslyOpen && !next) { setGuide(undefined); copilot.dialogClosed(); }
       previouslyOpen = next; setDialogOpen(next);
       setDialogHost([...document.querySelectorAll<HTMLDialogElement>("dialog:modal")].at(-1)
         ?? [...document.querySelectorAll<HTMLDialogElement>("dialog[open]")].at(-1) ?? null);
@@ -204,7 +204,7 @@ export function AssistantProvider({ children }: { children: ReactNode }) {
       setConversationId(result.conversationId);
       setMessages(current => [...current, { role: "assistant", path, text: result.text, entries: result.entries, ...(result.questionId ? { questionId: result.questionId } : {}) }]);
       const entry = result.entries[0];
-      if (entry && (image || entry.extension)) return;
+      if (entry && (image || entry.extension || !/打开|跳转|带我去/.test(message))) return;
       if (entry && currentPath.current === path) openEntry(entry);
       else if (entry) setError("你已切换页面，助手没有自动跳转。可点击回答中的入口继续。");
     } catch (e) { if (ticket === generation.current) {
@@ -229,8 +229,10 @@ export function AssistantProvider({ children }: { children: ReactNode }) {
       <header className="assistant-header"><div><Sparkles size={18} aria-hidden="true" /><strong>PMS Copilot</strong></div><div><button type="button" className="icon-button" aria-label="新建对话" title="新建对话" onClick={newConversation}><Plus size={18} /></button>{settings?.canManage ? <button type="button" className="icon-button" aria-label="模型设置" title="模型设置" onClick={() => { if (dialogOpen) { setError("请先完成或取消当前表单，再打开模型设置。"); return; } navigate("/settings/ai"); }}><Settings size={18} /></button> : null}<button type="button" className="icon-button" aria-label="关闭 AI 助手" onClick={close}><X size={19} /></button></div></header>
       {copilot.progress ? <div className="copilot-progress">
         <div role="status">
-          {copilot.running ? <strong>正在帮你操作</strong> : copilot.resume ? <strong>已停止，由你接管</strong> : null}
+          {copilot.running ? <strong>正在帮你操作</strong> : copilot.resume ? <strong>已停止，由你接管</strong> : copilot.history.length ? <strong>请核对页面 · 未代提交</strong> : null}
           <span>{copilot.progress}</span>
+          {copilot.history.length ? <details className="copilot-trail"><summary>已执行 {copilot.history.length} 步 · {copilot.history.at(-1)}</summary>
+            <ol>{copilot.history.map((step, index) => <li key={index}>{step}</li>)}</ol></details> : null}
         </div>
         {copilot.running ? <button key="stop" type="button" className="button button-danger" onClick={() => copilot.takeOver()}>
           <Square size={14} fill="currentColor" aria-hidden="true" />停止帮我操作
@@ -243,7 +245,10 @@ export function AssistantProvider({ children }: { children: ReactNode }) {
         readingPosition.current = el.scrollTop;
         followResponse.current = el.scrollHeight - el.scrollTop - el.clientHeight < 60;
       }}>
-        {!messages.length ? <div className="assistant-welcome"><MessageSquare size={27} aria-hidden="true" /><h2>需要帮你做什么？</h2><p>粘贴截图，或让我查找房态、订单与会员资料。</p>{settings && !settings.enabled ? <p className="assistant-notice">助手尚未启用，请管理员在设置中配置模型连接。</p> : null}<div className="assistant-suggestions">{suggestions.map(({ title, prompt }) => <button type="button" key={title} onClick={() => {
+        {!messages.length ? <div className="assistant-welcome"><MessageSquare size={27} aria-hidden="true" /><h2>需要帮你做什么？</h2>
+          <button type="button" className="button button-primary copilot-invite" disabled={!settings?.enabled || busy}
+            onClick={() => { setDraft(value => value || "帮我操作，"); inputRef.current?.focus(); }}>
+            <Sparkles size={16} />帮我操作</button><p>说出目标或粘贴截图，点「帮我操作」看光标定位、填写。随时可以停下接管，提交由你确认。</p>{settings && !settings.enabled ? <p className="assistant-notice">助手尚未启用，请管理员在设置中配置模型连接。</p> : null}<div className="assistant-suggestions">{suggestions.map(({ title, prompt }) => <button type="button" key={title} onClick={() => {
           if (!attachment.image) return void send(undefined, prompt);
           setDraft(prompt);
           inputRef.current?.focus();
@@ -256,8 +261,24 @@ export function AssistantProvider({ children }: { children: ReactNode }) {
           <div>原因　{entry.extension.reason || "待你补充"}</div>
           <small>打开表单，预填并试算。不会提交。</small>
           {!copilot.running && !copilot.resume ? <button type="button" className="button button-primary" disabled={busy || !!pending || dialogOpen || i !== messages.length - 1 || m.path !== location.pathname}
-            onClick={() => void copilot.start(entry.extension!)}><Sparkles size={16}/>帮我操作</button> : null}
-        </section> : <div className="assistant-entry" key={index}><button type="button" className="button button-secondary" onClick={() => openEntry(entry)}>打开{entry.label}</button><ol>{entry.steps.map(step => <li key={step}>{step}</li>)}</ol></div>)}{m.questionId ? <AssistantFeedback questionId={m.questionId} propertyId={propertyId} selected={m.feedback} onSaved={feedback => setMessages(current => current.map(message => message.questionId === m.questionId ? { ...message, feedback } : message))} /> : null}</article>)}
+            onClick={() => conversationId && void copilot.start({ conversationId, extension: entry.extension! })}><Sparkles size={16}/>帮我操作</button> : null}
+        </section> : <div className="assistant-entry" key={index}><button type="button" className="button button-secondary" onClick={() => openEntry(entry)}>打开{entry.label}</button><ol>{entry.steps.map(step => <li key={step}>{step}</li>)}</ol></div>)}
+        {m.role === "assistant" && i === messages.length - 1 && !m.entries?.some(e => e.extension) &&
+          conversationId && !busy && !copilot.running && !copilot.resume ? <section className="copilot-plan">
+            <strong>按上面的需求操作</strong>
+            <small>会将可用控件和选项交给模型逐步定位、预填。可随时接管，提交由你确认。</small>
+            <button type="button" className="button button-primary" disabled={!!pending || !settings?.enabled}
+              onClick={() => {
+                if (m.path !== location.pathname && !m.entries?.some(e => entryPath(e)?.split("?")[0] === location.pathname)) {
+                  setError("页面已切换，请在当前页面重新描述任务。");
+                  return;
+                }
+                const entry = m.entries?.[0];
+                const destination = entry && (entry.orderId || entry.memberId) ? entryPath(entry) : undefined;
+                void copilot.start({ conversationId, ...(destination ? { destination } : {}) });
+              }}><Sparkles size={16}/>帮我操作</button>
+          </section> : null}
+        {m.questionId ? <AssistantFeedback questionId={m.questionId} propertyId={propertyId} selected={m.feedback} onSaved={feedback => setMessages(current => current.map(message => message.questionId === m.questionId ? { ...message, feedback } : message))} /> : null}</article>)}
         {busy && partial ? <article className="assistant-message assistant-message-assistant assistant-message-partial"><span className="assistant-message-author">AI 助手 · 回答中</span><AssistantMessageContent text={partial} /></article> : null}
         {busy ? <p className="assistant-wait" role="status">{progress}</p> : null}
         {stopped ? <p className="assistant-wait" role="status">已停止生成，可以修改问题后重新发送。</p> : null}

@@ -1259,19 +1259,19 @@ function StayCollectionConversionDialog({ view, members, membershipProducts, uni
       {disabledReason ? <div className="form-field-note" role="status"><strong>当前暂不能升级会员</strong><span>{disabledReason}</span></div> : null}
       <div className="form-grid form-grid-two">
         <label className="span-two">目标会员
-          <select value={memberId} onChange={(event) => { setMemberId(event.target.value); setValidationError(undefined); }} disabled={Boolean(disabledReason) || matchedMembers.length === 0} required>
+          <select data-copilot="draft" value={memberId} onChange={(event) => { setMemberId(event.target.value); setValidationError(undefined); }} disabled={Boolean(disabledReason) || matchedMembers.length === 0} required>
             {matchedMembers.map((member) => <option key={member.id} value={member.id}>{memberOptionLabel(member)}</option>)}
           </select>
         </label>
         <label className="span-two">会员产品
-          <select value={productId} onChange={(event) => { setProductId(event.target.value); setTemporaryRoomConfirmed(false); setTemporaryRoomReason(""); setValidationError(undefined); }} disabled={Boolean(disabledReason) || eligibleProducts.length === 0} required>
+          <select data-copilot="draft" value={productId} onChange={(event) => { setProductId(event.target.value); setTemporaryRoomConfirmed(false); setTemporaryRoomReason(""); setValidationError(undefined); }} disabled={Boolean(disabledReason) || eligibleProducts.length === 0} required>
             {eligibleProducts.map((product) => <option key={product.id} value={product.id}>{membershipProductOptionLabel(product)}{membershipProductAllowsTemporaryUpgrade(product, view, unitMap) ? ` · 需确认${multipleRoomSegments ? "前期临时安置" : "本次临时安排"}` : ""}</option>)}
           </select>
         </label>
         {needsTemporaryRoom ? <div className="span-two form-field-note">
           <label className="check-row"><input type="checkbox" checked={temporaryRoomConfirmed} onChange={(event) => { setTemporaryRoomConfirmed(event.target.checked); setValidationError(undefined); }} /><span>{multipleRoomSegments ? "确认前期其他房间属于临时安置" : "本次临时安排其他整房"}</span></label>
           <span>{multipleRoomSegments ? "系统将按所选目标会员产品覆盖完整房间时间线，保留实际房间历史；以后仍按会员产品适用房型使用。本单续住或换房需另建订单。" : "保留当前房间，本次全部住宿夜数计入会员权益；以后仍按会员产品适用房型使用。本单续住或换房需另建订单。"}</span>
-          <label>临时安排原因<input value={temporaryRoomReason} onChange={(event) => { setTemporaryRoomReason(event.target.value); setValidationError(undefined); }} maxLength={200} required /></label>
+          <label>临时安排原因<input data-copilot="draft" value={temporaryRoomReason} onChange={(event) => { setTemporaryRoomReason(event.target.value); setValidationError(undefined); }} maxLength={200} required /></label>
         </div> : null}
         <div className="span-two conversion-transfer-card">
           <div className="conversion-transfer-heading">
@@ -1294,18 +1294,18 @@ function StayCollectionConversionDialog({ view, members, membershipProducts, uni
               ? "本订单企业微信住宿收款均已退款，升级会员将按会员成交价全额收取差额。"
             : "没有可用于升级会员的企业微信住宿收款。"}</span>}
         </div>
-        <label>会员成交价（元）<input type="number" min="1" max="21474836" step="1" inputMode="numeric" value={agreedPriceYuan} onChange={(event) => {
+        <label>会员成交价（元）<input data-copilot="draft" type="number" min="1" max="21474836" step="1" inputMode="numeric" value={agreedPriceYuan} onChange={(event) => {
           setAgreedPriceYuan(event.target.value);
           setRemainingPaymentTransactionReference("");
           setRemainingPaymentNote("");
           setValidationError(undefined);
         }} required disabled={Boolean(disabledReason)} /></label>
         <div className="form-calculated-field"><span>差额企微收款</span><strong>{remainingMinor === undefined ? "-" : formatMinor(Math.max(0, remainingMinor), view.amounts.netRecordedCollection.currency)}</strong></div>
-        {selectedProduct && agreedPriceMinor !== undefined && agreedPriceMinor !== selectedProduct.list_price_minor ? <label className="span-two">调价原因<textarea rows={2} value={priceAdjustmentReason} onChange={(event) => { setPriceAdjustmentReason(event.target.value); setValidationError(undefined); }} required maxLength={1000} /></label> : null}
+        {selectedProduct && agreedPriceMinor !== undefined && agreedPriceMinor !== selectedProduct.list_price_minor ? <label className="span-two">调价原因<textarea data-copilot="draft" rows={2} value={priceAdjustmentReason} onChange={(event) => { setPriceAdjustmentReason(event.target.value); setValidationError(undefined); }} required maxLength={1000} /></label> : null}
         {remainingMinor !== undefined && remainingMinor > 0 ? <>
           {!remainingPaymentTransactionReference ? <p className="span-two" role="status">差额尚未匹配。请在下方选择金额一致的真实企微流水后点“下一步”，已收款不要重复收取。</p> : null}
           <ExternalPaymentPicker propertyId={view.order.property_id} value={remainingPaymentTransactionReference} amountMinor={remainingMinor} label="选择差额企业微信收款" testId="conversion-remaining-payment-reference" onChange={reference => { setRemainingPaymentTransactionReference(reference); setValidationError(undefined); }} />
-          <label className="span-two">差额收款备注（选填）<textarea rows={2} value={remainingPaymentNote} onChange={(event) => setRemainingPaymentNote(event.target.value)} maxLength={1000} /></label>
+          <label className="span-two">差额收款备注（选填）<textarea data-copilot="draft" rows={2} value={remainingPaymentNote} onChange={(event) => setRemainingPaymentNote(event.target.value)} maxLength={1000} /></label>
         </> : null}
       </div>
       <div className="form-actions"><button type="button" className="button button-secondary" onClick={onClose}>取消</button><button type="submit" className="button button-primary" disabled={Boolean(disabledReason)}>下一步</button></div>
@@ -1433,7 +1433,7 @@ function CompleteStayDialog({ view, draft, onClose, onSubmit }: {
           <span>{completeStayOperatorCopy.confirmationLabel}</span>
         </label>
         <label className="span-two">说明
-          <textarea value={reasonNote} onChange={(event) => { setReasonNote(event.target.value); setValidationError(undefined); }} required maxLength={1000} rows={3} placeholder="例如：客人实际入住 8/6–8/11，8/11 已离店，当时忘记办理退房。" data-testid="complete-stay-reason" />
+          <textarea data-copilot="draft" value={reasonNote} onChange={(event) => { setReasonNote(event.target.value); setValidationError(undefined); }} required maxLength={1000} rows={3} placeholder="例如：客人实际入住 8/6–8/11，8/11 已离店，当时忘记办理退房。" data-testid="complete-stay-reason" />
         </label>
         {canRecordCollection ? (
           <label className="span-two check-row">
@@ -1443,14 +1443,14 @@ function CompleteStayDialog({ view, draft, onClose, onSubmit }: {
         ) : null}
         {canRecordCollection && recordCollection ? (
           <div className="form-grid span-two">
-            <label>实收金额（元）<input type="text" value={amountYuan} onChange={(event) => { setAmountYuan(event.target.value); setValidationError(undefined); }} required inputMode="decimal" placeholder="例如 1280.50" data-testid="complete-stay-amount" /></label>
-            <label>收款方式<select value={method} onChange={(event) => { setMethod(event.target.value); setTransactionReference(""); setValidationError(undefined); }}><option value="WECOM">企业微信</option><option value="BANK_TRANSFER">银行转账</option><option value="CASH">现金</option></select></label>
+            <label>实收金额（元）<input data-copilot="draft" type="text" value={amountYuan} onChange={(event) => { setAmountYuan(event.target.value); setValidationError(undefined); }} required inputMode="decimal" placeholder="例如 1280.50" data-testid="complete-stay-amount" /></label>
+            <label>收款方式<select data-copilot="draft" value={method} onChange={(event) => { setMethod(event.target.value); setTransactionReference(""); setValidationError(undefined); }}><option value="WECOM">企业微信</option><option value="BANK_TRANSFER">银行转账</option><option value="CASH">现金</option></select></label>
             {method === "CASH" ? <>
-              <label>收款人<input value={cashCollector} onChange={(event) => { setCashCollector(event.target.value); setValidationError(undefined); }} required maxLength={200} data-testid="complete-stay-cash-collector" /></label>
-              <label className="span-two">现金备注<textarea rows={2} value={note} onChange={(event) => { setNote(event.target.value); setValidationError(undefined); }} required maxLength={1000} data-testid="complete-stay-cash-note" /></label>
+              <label>收款人<input data-copilot="draft" value={cashCollector} onChange={(event) => { setCashCollector(event.target.value); setValidationError(undefined); }} required maxLength={200} data-testid="complete-stay-cash-collector" /></label>
+              <label className="span-two">现金备注<textarea data-copilot="draft" rows={2} value={note} onChange={(event) => { setNote(event.target.value); setValidationError(undefined); }} required maxLength={1000} data-testid="complete-stay-cash-note" /></label>
             </> : <>
-              method === "WECOM" ? <ExternalPaymentPicker propertyId={view.order.property_id} value={transactionReference} amountMinor={Math.round(Number(amountYuan) * 100) || outstandingMinor} testId="complete-stay-transaction-reference" onChange={(reference, item) => { setTransactionReference(reference); if (item?.amountMinor) setAmountYuan(collectionAmountMinorToYuanInput(item.amountMinor)); setValidationError(undefined); }} /> : <label className="span-two">银行转账单号 / 流水号<input value={transactionReference} onChange={(event) => { setTransactionReference(event.target.value); setValidationError(undefined); }} required maxLength={200} data-testid="complete-stay-transaction-reference" /></label>
-              <label className="span-two">备注（选填）<textarea rows={2} value={note} onChange={(event) => { setNote(event.target.value); setValidationError(undefined); }} maxLength={1000} /></label>
+              method === "WECOM" ? <ExternalPaymentPicker propertyId={view.order.property_id} value={transactionReference} amountMinor={Math.round(Number(amountYuan) * 100) || outstandingMinor} testId="complete-stay-transaction-reference" onChange={(reference, item) => { setTransactionReference(reference); if (item?.amountMinor) setAmountYuan(collectionAmountMinorToYuanInput(item.amountMinor)); setValidationError(undefined); }} /> : <label className="span-two">银行转账单号 / 流水号<input data-copilot="draft" value={transactionReference} onChange={(event) => { setTransactionReference(event.target.value); setValidationError(undefined); }} required maxLength={200} data-testid="complete-stay-transaction-reference" /></label>
+              <label className="span-two">备注（选填）<textarea data-copilot="draft" rows={2} value={note} onChange={(event) => { setNote(event.target.value); setValidationError(undefined); }} maxLength={1000} /></label>
             </>}
           </div>
         ) : null}
@@ -1567,24 +1567,24 @@ function OtherActionFormDialog({ action, view, initialFactId, draft, writeBlocke
                 <span>已冲销的记录不能再选；收款已有退款时，请先核对退款记录。</span>
               </div>
             ) : <>
-              <label className="span-two">选择要冲销的记录<select value={selectedReverseFact?.fact_id ?? ""} onChange={(event) => { setNote(""); setReverseFactId(event.target.value); setValidationError(undefined); }} required data-testid="reverse-fact-id">{!selectedReverseFact ? <option value="" disabled>原记录已不能冲销，请重新选择</option> : null}{reversibleFacts.map((fact) => <option key={fact.fact_id} value={fact.fact_id}>{collectionFactTypeLabel(fact.fact_type)} · {formatDateTime(fact.created_at)} · {formatMinor(fact.amount_minor, fact.currency)} · {reversalRecordLabel(fact)}</option>)}</select></label>
+              <label className="span-two">选择要冲销的记录<select data-copilot="draft" value={selectedReverseFact?.fact_id ?? ""} onChange={(event) => { setNote(""); setReverseFactId(event.target.value); setValidationError(undefined); }} required data-testid="reverse-fact-id">{!selectedReverseFact ? <option value="" disabled>原记录已不能冲销，请重新选择</option> : null}{reversibleFacts.map((fact) => <option key={fact.fact_id} value={fact.fact_id}>{collectionFactTypeLabel(fact.fact_type)} · {formatDateTime(fact.created_at)} · {formatMinor(fact.amount_minor, fact.currency)} · {reversalRecordLabel(fact)}</option>)}</select></label>
               {selectedReverseFact ? <div className="span-two form-field-note" role="status" data-testid="reverse-fact-summary">
                 <strong style={{overflowWrap: "anywhere"}}>{reversalRecordLabel(selectedReverseFact)}</strong>
                 <span>先看本单已收金额会怎样变化，再决定是否确认。</span>
               </div> : null}
-              <label className="span-two">冲销原因<textarea rows={3} value={note} onChange={(event) => { setNote(event.target.value); setValidationError(undefined); }} required maxLength={1000} data-testid="reverse-fact-note" /></label>
+              <label className="span-two">冲销原因<textarea data-copilot="draft" rows={3} value={note} onChange={(event) => { setNote(event.target.value); setValidationError(undefined); }} required maxLength={1000} data-testid="reverse-fact-note" /></label>
             </>}
           </div>
         ) : null}
         {(action === "SHORTEN_STAY" || action === "EXTEND_STAY") ? (
           <div className="form-grid">
-            <label>新离店日期<input type="date" value={newDepartureDate} min={view.order.arrival_date} onChange={(event) => setNewDepartureDate(event.target.value)} required data-testid="new-departure-date" /></label>
+            <label>新离店日期<input data-copilot="draft" type="date" value={newDepartureDate} min={view.order.arrival_date} onChange={(event) => setNewDepartureDate(event.target.value)} required data-testid="new-departure-date" /></label>
           </div>
         ) : null}
         {action === "REPRICE_ORDER" ? (
           <div className="form-grid">
-            <label>指定最终总价（元）<input type="number" min={isOrdinaryWecomStay(view.order) ? "0.01" : "0"} step={supportsDecimalStayFinalAmount(view.order) ? "0.01" : "1"} value={targetContractYuan} onChange={(event) => { setTargetContractYuan(event.target.value); setValidationError(undefined); }} required inputMode={supportsDecimalStayFinalAmount(view.order) ? "decimal" : "numeric"} data-testid="reprice-target-yuan" /></label>
-            <label>金额更正原因<textarea value={repriceReason} onChange={(event) => { setRepriceReason(event.target.value); setValidationError(undefined); }} required maxLength={1000} rows={3} data-testid="reprice-reason" /></label>
+            <label>指定最终总价（元）<input data-copilot="draft" type="number" min={isOrdinaryWecomStay(view.order) ? "0.01" : "0"} step={supportsDecimalStayFinalAmount(view.order) ? "0.01" : "1"} value={targetContractYuan} onChange={(event) => { setTargetContractYuan(event.target.value); setValidationError(undefined); }} required inputMode={supportsDecimalStayFinalAmount(view.order) ? "decimal" : "numeric"} data-testid="reprice-target-yuan" /></label>
+            <label>金额更正原因<textarea data-copilot="draft" value={repriceReason} onChange={(event) => { setRepriceReason(event.target.value); setValidationError(undefined); }} required maxLength={1000} rows={3} data-testid="reprice-reason" /></label>
           </div>
         ) : null}
         <div className="form-actions"><button type="button" className="button button-secondary" onClick={onClose}>取消</button><button type="submit" className="button button-primary" disabled={writeBlocked || (action === "REVERSE_FACT" && !selectedReverseFact)}>继续核对</button></div>
@@ -1652,9 +1652,9 @@ export function FactActions({ fact, facts, canRefund, canReverse, disabled, onRe
 
   return (
     <div className="row-actions">
-      {canRefund && fact.fact_type === "COLLECTION" ? <button className="button button-secondary fact-action-button fact-refund-button" type="button" onClick={onRefund} disabled={disabled} aria-label={`为 ${fact.transaction_reference ?? "这笔收款"} 记录退款`} data-order-action="RECORD_REFUND">退款</button> : null}
+      {canRefund && fact.fact_type === "COLLECTION" ? <button data-copilot="open" className="button button-secondary fact-action-button fact-refund-button" type="button" onClick={onRefund} disabled={disabled} aria-label={`为 ${fact.transaction_reference ?? "这笔收款"} 记录退款`} data-order-action="RECORD_REFUND">退款</button> : null}
       {canReverse ? <span className="fact-reverse-action">
-        <button ref={reverseButtonRef} className="button button-secondary fact-action-button fact-reverse-button" type="button" onClick={event => onReverse(event.currentTarget)} onMouseEnter={showReverseHelp} onMouseLeave={() => setReverseHelpPosition(undefined)} onFocus={showReverseHelp} onBlur={() => setReverseHelpPosition(undefined)} disabled={disabled} aria-label={`冲销${collectionFactTypeLabel(fact.fact_type)} ${reversalRecordLabel(fact)}`} aria-describedby={reverseHelpId} data-order-action="REVERSE_FACT">冲销</button>
+        <button data-copilot="open" ref={reverseButtonRef} className="button button-secondary fact-action-button fact-reverse-button" type="button" onClick={event => onReverse(event.currentTarget)} onMouseEnter={showReverseHelp} onMouseLeave={() => setReverseHelpPosition(undefined)} onFocus={showReverseHelp} onBlur={() => setReverseHelpPosition(undefined)} disabled={disabled} aria-label={`冲销${collectionFactTypeLabel(fact.fact_type)} ${reversalRecordLabel(fact)}`} aria-describedby={reverseHelpId} data-order-action="REVERSE_FACT">冲销</button>
         <span className="sr-only" id={reverseHelpId}>{reverseHelpText}</span>
         {reverseHelpPosition && typeof document !== "undefined" ? createPortal(
           <span className="fact-reverse-help" role="tooltip" style={reverseHelpPosition}>{reverseHelpText}</span>,
@@ -1677,7 +1677,7 @@ export function OrderActionButton({ action, blocked, showWhenDisabled = false, c
 }) {
   if (!action || (!action.enabled && !showWhenDisabled)) return null;
   return (
-    <button
+    <button data-copilot="open"
       className={className}
       type="button"
       onClick={onClick}
@@ -2219,15 +2219,15 @@ function ScopedOrderDetailPage() {
 
       <div className="detail-grid">
         <section className="detail-section order-occupants-section" aria-labelledby="guest-snapshot-heading">
-          <div className="section-title-row"><h2 id="guest-snapshot-heading">住宿人</h2><span>{occupants.length} 人</span>{enabledActions.has("MANAGE_ORDER_OCCUPANTS") ? <button type="button" className="button button-secondary" disabled={orderActionsBlocked} data-order-action="MANAGE_ORDER_OCCUPANTS" onClick={() => setCompanionAction({})}><UserPlus aria-hidden="true" size={16} />添加同住人</button> : null}</div>
+          <div className="section-title-row"><h2 id="guest-snapshot-heading">住宿人</h2><span>{occupants.length} 人</span>{enabledActions.has("MANAGE_ORDER_OCCUPANTS") ? <button data-copilot="open" type="button" className="button button-secondary" disabled={orderActionsBlocked} data-order-action="MANAGE_ORDER_OCCUPANTS" onClick={() => setCompanionAction({})}><UserPlus aria-hidden="true" size={16} />添加同住人</button> : null}</div>
           <ol className="order-occupant-list">
             {occupants.map((occupant) => (
               <li key={occupant.id} data-occupant-id={occupant.id} data-testid="order-occupant">
                 <div className="order-occupant-heading">
                   <span className="order-occupant-role">{occupant.role === "PRIMARY" ? "主要联系人" : `同行人 ${occupant.ordinal - 1}`}</span>
                   <strong>{occupant.nickname?.trim() || "历史未记录"}</strong>
-                  {enabledActions.has("CORRECT_ORDER_OCCUPANT") ? <button className="button button-secondary" type="button" onClick={() => setCorrectingOccupant(occupant)} disabled={orderActionsBlocked} data-order-action="CORRECT_ORDER_OCCUPANT" data-testid={`correct-occupant-${occupant.id}`}><Pencil aria-hidden="true" size={16} />更正资料</button> : null}
-                  {occupant.role === "ADDITIONAL" && enabledActions.has("MANAGE_ORDER_OCCUPANTS") ? <button className="button button-secondary" type="button" disabled={orderActionsBlocked} onClick={() => setCompanionAction({ occupantId: occupant.id })}><UserX aria-hidden="true" size={16} />撤销登记</button> : null}
+                  {enabledActions.has("CORRECT_ORDER_OCCUPANT") ? <button data-copilot="open" className="button button-secondary" type="button" onClick={() => setCorrectingOccupant(occupant)} disabled={orderActionsBlocked} data-order-action="CORRECT_ORDER_OCCUPANT" data-testid={`correct-occupant-${occupant.id}`}><Pencil aria-hidden="true" size={16} />更正资料</button> : null}
+                  {occupant.role === "ADDITIONAL" && enabledActions.has("MANAGE_ORDER_OCCUPANTS") ? <button data-copilot="open" className="button button-secondary" type="button" disabled={orderActionsBlocked} onClick={() => setCompanionAction({ occupantId: occupant.id })}><UserX aria-hidden="true" size={16} />撤销登记</button> : null}
                 </div>
                 <dl className="detail-list">{occupantSnapshotEntries(occupant).map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{String(value)}</dd></div>)}</dl>
               </li>

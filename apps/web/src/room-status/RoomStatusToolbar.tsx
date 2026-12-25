@@ -96,7 +96,7 @@ export function RoomStatusToolbar({
         <label className="room-status-search-field">搜索房间或床位
           <span>
             <Search aria-hidden="true" size={16} />
-            <input
+            <input data-copilot="draft"
               ref={searchInputRef}
               type="search"
               value={filters.search}
@@ -106,13 +106,13 @@ export function RoomStatusToolbar({
           </span>
         </label>
         <label>房型
-          <select value={filters.roomTypeCode} onChange={(event) => updateFilter(filters, "roomTypeCode", event.target.value, onFiltersChange)}>
+          <select data-copilot="draft" value={filters.roomTypeCode} onChange={(event) => updateFilter(filters, "roomTypeCode", event.target.value, onFiltersChange)}>
             <option value="ALL">全部房型</option>
             {filterOptions.roomTypeCodes.map((code) => <option key={code} value={code}>{filterOptions.roomTypeLabels?.[code] ?? roomStatusRoomTypeLabel(code)}</option>)}
           </select>
         </label>
         <label>状态
-          <select value={filters.status} onChange={(event) => updateFilter(filters, "status", event.target.value as RoomStatusFilters["status"], onFiltersChange)}>
+          <select data-copilot="draft" value={filters.status} onChange={(event) => updateFilter(filters, "status", event.target.value as RoomStatusFilters["status"], onFiltersChange)}>
             <option value="ALL">全部状态</option>
             {filterOptions.statuses.map((status) => <option key={status} value={status}>{statusLabels[status]}</option>)}
           </select>
@@ -121,25 +121,25 @@ export function RoomStatusToolbar({
           <span className="room-status-sync-indicator" role="status" aria-live="polite" data-testid="room-status-sync-indicator">
             {syncing ? <><RefreshCw aria-hidden="true" size={14} className="room-status-spin" />同步中…</> : null}
           </span>
-          <button type="button" className="room-status-button room-status-button-secondary advanced-filter-toggle" aria-expanded={advancedOpen} aria-controls="room-status-advanced-filters" onClick={() => setAdvancedOpen((value) => !value)}>{advancedOpen ? "收起筛选" : "更多筛选"}{advancedCount ? `（${advancedCount}）` : ""}</button>
+          <button data-copilot="open" type="button" className="room-status-button room-status-button-secondary advanced-filter-toggle" aria-expanded={advancedOpen} aria-controls="room-status-advanced-filters" onClick={() => setAdvancedOpen((value) => !value)}>{advancedOpen ? "收起筛选" : "更多筛选"}{advancedCount ? `（${advancedCount}）` : ""}</button>
           {actions ? <div className="room-status-toolbar-actions">{actions}</div> : null}
         </div>
         <div id="room-status-advanced-filters" className={`room-status-advanced-filters${advancedOpen ? " is-open" : ""}`}>
           <label>销售模式
-            <select value={filters.salesMode} onChange={(event) => updateFilter(filters, "salesMode", event.target.value as RoomStatusFilters["salesMode"], onFiltersChange)}>
+            <select data-copilot="draft" value={filters.salesMode} onChange={(event) => updateFilter(filters, "salesMode", event.target.value as RoomStatusFilters["salesMode"], onFiltersChange)}>
               <option value="ALL">全部模式</option>
               {filterOptions.salesModes.map((mode) => <option key={mode} value={mode}>{salesModeLabels[mode]}</option>)}
             </select>
           </label>
           <label>房间或床位
-            <select value={filters.kind} onChange={(event) => updateFilter(filters, "kind", event.target.value as RoomStatusFilters["kind"], onFiltersChange)}>
+            <select data-copilot="draft" value={filters.kind} onChange={(event) => updateFilter(filters, "kind", event.target.value as RoomStatusFilters["kind"], onFiltersChange)}>
               <option value="ALL">房间和床位</option>
               <option value="ROOM">房间</option>
               <option value="BED">床位</option>
             </select>
           </label>
           <label>房间容量
-            <select
+            <select data-copilot="draft"
               value={filters.minimumCapacity ?? "ALL"}
               onChange={(event) => updateFilter(filters, "minimumCapacity", event.target.value === "ALL" ? null : Number(event.target.value), onFiltersChange)}
             >
@@ -150,7 +150,7 @@ export function RoomStatusToolbar({
         </div>
         {filtersActive ? <div className="room-status-filter-summary">
           {filtersActive ? (
-            <button type="button" className="room-status-button room-status-button-secondary" onClick={onClearFilters}>
+            <button data-copilot="open" type="button" className="room-status-button room-status-button-secondary" onClick={onClearFilters}>
               <Eraser aria-hidden="true" size={16} />清除筛选
             </button>
           ) : null}

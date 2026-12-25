@@ -450,7 +450,7 @@ export function StayDateChangeDrawer({
     const form = formRef.current;
     copilot.editor.current = {
       form, view, blocked: writeBlocked || !!recovered || draft.manuallyAdjustWecomPrice,
-      date: draft.newDepartureDate, reason: draft.reason, fill: update,
+      date: draft.newDepartureDate, reason: draft.reason,
       price: currentPricePreviewReady ? "ready" : pricePreview.status === "ERROR" || previewDraft.error ? "error" : "waiting"
     };
     return () => { if (copilot.editor.current?.form === form) copilot.editor.current = null; };
@@ -483,20 +483,20 @@ export function StayDateChangeDrawer({
     <InlineError error={dateConstraintError} title="日期不符合办理条件" hideTechnicalDetails />
     <InlineError error={!actionState?.enabled ? new Error(actionState?.reason || "当前订单状态暂不能办理日期调整") : undefined} title="暂不能办理" hideTechnicalDetails />
     <InlineError error={writeBlocked ? new Error(writeBlockedReason ?? "当前页面正在恢复未完成操作或订单事实已经变化，请收口后重新打开") : undefined} title="写入已暂停" hideTechnicalDetails />
-    <form ref={formRef} onPointerDownCapture={() => copilot?.takeOver()} onKeyDownCapture={() => copilot?.takeOver()} id="stay-date-change-form" className="modal-form" onSubmit={submit}>
+    <form ref={formRef} id="stay-date-change-form" className="modal-form" onSubmit={submit}>
       <div className="form-grid form-grid-two">
-        <label>入住日期<input type="date" value={draft.newArrivalDate} min={view.effectiveArrangement.businessDate} disabled={action !== "RESCHEDULE_STAY"} onChange={(event) => update({ newArrivalDate: event.target.value })} required data-testid="stay-date-arrival" /></label>
-        <label>退房日期<input type="date" value={draft.newDepartureDate} min={(action === "SHORTEN_STAY" || mode === "ADJUST_DEPARTURE") && !canBackdate ? view.effectiveArrangement.businessDate : shiftDate(draft.newArrivalDate, 1)} {...(action === "SHORTEN_STAY" && mode !== "ADJUST_DEPARTURE" ? { max: shiftDate(view.effectiveArrangement.departureDate, -1) } : {})} onChange={(event) => { copilot?.takeOver("date"); update({ newDepartureDate: event.target.value }); }} required data-testid="stay-date-departure" /></label>
+        <label>入住日期<input data-copilot="draft" type="date" value={draft.newArrivalDate} min={view.effectiveArrangement.businessDate} disabled={action !== "RESCHEDULE_STAY"} onChange={(event) => update({ newArrivalDate: event.target.value })} required data-testid="stay-date-arrival" /></label>
+        <label>退房日期<input data-copilot="draft" type="date" value={draft.newDepartureDate} min={(action === "SHORTEN_STAY" || mode === "ADJUST_DEPARTURE") && !canBackdate ? view.effectiveArrangement.businessDate : shiftDate(draft.newArrivalDate, 1)} {...(action === "SHORTEN_STAY" && mode !== "ADJUST_DEPARTURE" ? { max: shiftDate(view.effectiveArrangement.departureDate, -1) } : {})} onChange={(event) => { update({ newDepartureDate: event.target.value }); }} required data-testid="stay-date-departure" /></label>
         {lateCheckout ? <p className="span-two" role="status">补办提前退房，实际离店日为{formatDate(draft.newDepartureDate)}，办理营业日为{formatDate(view.effectiveArrangement.businessDate)}。房费按实际住宿重算，原人工优惠不自动沿用。</p> : null}
-        <label className="span-two">{earlyCheckout ? "提前离店原因" : "住宿日期变更原因"}<textarea value={draft.reason} onChange={(event) => { copilot?.takeOver("reason"); update({ reason: event.target.value }); }} required maxLength={1000} rows={3} data-testid="stay-date-reason" /></label>
+        <label className="span-two">{earlyCheckout ? "提前离店原因" : "住宿日期变更原因"}<textarea data-copilot="draft" value={draft.reason} onChange={(event) => { update({ reason: event.target.value }); }} required maxLength={1000} rows={3} data-testid="stay-date-reason" /></label>
       </div>
 
       {externalChannel && !memberStay && !freeStay ? <section className="stay-date-pricing-section" aria-labelledby="channel-repricing-heading">
         <h3 id="channel-repricing-heading">渠道订单金额</h3>
         <p>旧金额不会自动继承。请按本次渠道合同重新填写，系统将在核对时与政策基础金额比较。</p>
         <div className="form-grid">
-          <label>本单渠道应结金额（元）<input type="number" min="0" max={maxWholeYuan} step="0.01" inputMode="decimal" value={draft.targetContractYuan} onChange={(event) => update({ targetContractYuan: event.target.value })} required data-testid="stay-date-channel-amount" /></label>
-          <label>渠道价格差异说明<textarea ref={channelReasonRef} value={draft.channelPriceDifferenceReason} onChange={(event) => update({ channelPriceDifferenceReason: event.target.value })} maxLength={1000} rows={2} aria-invalid={missingChannelReason || undefined} aria-describedby={missingChannelReason ? "channel-difference-hint channel-difference-error" : "channel-difference-hint"} data-testid="stay-date-channel-reason" /></label>
+          <label>本单渠道应结金额（元）<input data-copilot="draft" type="number" min="0" max={maxWholeYuan} step="0.01" inputMode="decimal" value={draft.targetContractYuan} onChange={(event) => update({ targetContractYuan: event.target.value })} required data-testid="stay-date-channel-amount" /></label>
+          <label>渠道价格差异说明<textarea data-copilot="draft" ref={channelReasonRef} value={draft.channelPriceDifferenceReason} onChange={(event) => update({ channelPriceDifferenceReason: event.target.value })} maxLength={1000} rows={2} aria-invalid={missingChannelReason || undefined} aria-describedby={missingChannelReason ? "channel-difference-hint channel-difference-error" : "channel-difference-hint"} data-testid="stay-date-channel-reason" /></label>
           {missingChannelReason ? <small id="channel-difference-error" className="stay-date-channel-error">本次金额差异超过 15%，请补填渠道价格差异说明。</small> : null}
           <small id="channel-difference-hint">与政策基础金额差异超过 15% 时必须填写；核对页会显示比较结果。</small>
         </div>
@@ -505,10 +505,10 @@ export function StayDateChangeDrawer({
       {wecom && !memberStay && !freeStay ? <section className="stay-date-pricing-section" aria-labelledby="wecom-repricing-heading">
         <h3 id="wecom-repricing-heading">订单金额</h3>
         <p>系统会根据新的入住和退房日期重新计算订单金额。</p>
-        <label className="stay-date-price-toggle"><input type="checkbox" role="switch" checked={draft.manuallyAdjustWecomPrice} onChange={(event) => update({ manuallyAdjustWecomPrice: event.target.checked, ...(!event.target.checked ? { targetContractYuan: "", manualPriceAdjustmentReason: "" } : {}) })} data-testid="stay-date-wecom-adjust-toggle" /><span><strong>另行调整金额</strong><small>只有本次需要使用其他金额时才打开，并填写原因。</small></span></label>
+        <label className="stay-date-price-toggle"><input data-copilot="draft" type="checkbox" role="switch" checked={draft.manuallyAdjustWecomPrice} onChange={(event) => update({ manuallyAdjustWecomPrice: event.target.checked, ...(!event.target.checked ? { targetContractYuan: "", manualPriceAdjustmentReason: "" } : {}) })} data-testid="stay-date-wecom-adjust-toggle" /><span><strong>另行调整金额</strong><small>只有本次需要使用其他金额时才打开，并填写原因。</small></span></label>
         {draft.manuallyAdjustWecomPrice ? <div className="form-grid">
-          <label>调整后订单金额（元）<input type="number" min="0.01" max={maxWholeYuan} step="0.01" inputMode="decimal" value={draft.targetContractYuan} onChange={(event) => update({ targetContractYuan: event.target.value })} required data-testid="stay-date-wecom-amount" /></label>
-          <label>人工调价原因<textarea value={draft.manualPriceAdjustmentReason} onChange={(event) => update({ manualPriceAdjustmentReason: event.target.value })} required maxLength={1000} rows={2} data-testid="stay-date-wecom-reason" /></label>
+          <label>调整后订单金额（元）<input data-copilot="draft" type="number" min="0.01" max={maxWholeYuan} step="0.01" inputMode="decimal" value={draft.targetContractYuan} onChange={(event) => update({ targetContractYuan: event.target.value })} required data-testid="stay-date-wecom-amount" /></label>
+          <label>人工调价原因<textarea data-copilot="draft" value={draft.manualPriceAdjustmentReason} onChange={(event) => update({ manualPriceAdjustmentReason: event.target.value })} required maxLength={1000} rows={2} data-testid="stay-date-wecom-reason" /></label>
         </div> : null}
       </section> : null}
 
@@ -519,8 +519,8 @@ export function StayDateChangeDrawer({
         {pricePreview.status === "LOADING" || staleReadyPreview ? <div className="stay-date-price-loading" role="status" data-testid="stay-date-price-loading"><LoaderCircle className="spin" aria-hidden="true" size={17} /><span>正在计算调整后订单金额</span></div> : null}
         {pricePreview.status === "ERROR" ? <>
           <InlineError error={pricePreview.error} title={missingChannelReason ? "缺少渠道价格差异说明" : "暂时无法核对新金额"} hideTechnicalDetails />
-          {missingChannelReason ? <button type="button" className="button button-secondary" onClick={() => channelReasonRef.current?.focus()}>去填写差异说明</button> : null}
-          {manualPriceAdjustmentNotNeeded(pricePreview.error) ? <button type="button" className="button button-secondary" onClick={() => update({ manuallyAdjustWecomPrice: false, targetContractYuan: "", manualPriceAdjustmentReason: "" })}>使用系统计算金额</button> : null}
+          {missingChannelReason ? <button data-copilot="open" type="button" className="button button-secondary" onClick={() => channelReasonRef.current?.focus()}>去填写差异说明</button> : null}
+          {manualPriceAdjustmentNotNeeded(pricePreview.error) ? <button data-copilot="open" type="button" className="button button-secondary" onClick={() => update({ manuallyAdjustWecomPrice: false, targetContractYuan: "", manualPriceAdjustmentReason: "" })}>使用系统计算金额</button> : null}
         </> : null}
         {pricePreview.status === "READY" && currentPricePreviewReady ? (() => {
           const { summary } = pricePreview;
