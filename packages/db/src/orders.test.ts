@@ -1108,6 +1108,26 @@ describe("projectOrderLifecycle", () => {
     expect(()=>projectOrderLifecycle({...input,order:{...input.order,booking_channel_code:"WECOM"}})).toThrow(/终态订单/);
   });
 
+  it("rejects a lookalike post-checkout WECOM correction even with matching version and reason", () => {
+    const input = { ...base(), order: { ...base().order, booking_channel_code: "WECOM", status: "CHECKED_OUT", version: 6, current_revision_id: "revision_4" } };
+    input.stay.status = "COMPLETED";
+    input.activeTimeline = [];
+    input.businessDate = "2026-08-04";
+    input.amendments.push(
+      amendment({ id: "amend_2", sequence: 2, type: "CHECK_IN", payload: { fromStatus: "RESERVED", toStatus: "CHECKED_IN", businessDate: "2026-08-01", effectiveDate: "2026-08-01", recordingMode: "ON_SCHEDULE" } }),
+      amendment({ id: "amend_3", sequence: 3, type: "REPRICE_ORDER", payload: { bookingChannelCode: "WECOM" } }),
+      amendment({ id: "amend_4", sequence: 4, type: "REPRICE_ORDER", payload: { bookingChannelCode: "WECOM" } }),
+      amendment({ id: "amend_5", sequence: 5, type: "CHECK_OUT", payload: { fromStatus: "CHECKED_IN", toStatus: "CHECKED_OUT", businessDate: "2026-08-03", effectiveDate: "2026-08-03", recordingMode: "ON_SCHEDULE" } }),
+      { ...amendment({ id: "amend_6", sequence: 6, type: "REPRICE_ORDER", payload: { bookingChannelCode: "WECOM" } }), reason_code: "EARLY_DEPARTURE_CORRECTION" }
+    );
+    for (const [index, id] of ["amend_3", "amend_4", "amend_6"].entries()) {
+      input.revisions.push(revision(id, "2026-08-01", "2026-08-03", 12000 + index * 100, index + 2));
+    }
+    expect(() => projectOrderLifecycle(input)).toThrow(/终态订单包含不允许/);
+    const audited = input.amendments.map(row => ({ ...row, owner_historical_payment_reprice: row.sequence === 6 }));
+    expect(projectOrderLifecycle({ ...input, amendments: audited }).fulfillment.state).toBe("CHECKED_OUT");
+  });
+
   it("requires a continuous pricing revision chain whose latest ID is the order current pointer", () => {
     const missingPointer = base();
     missingPointer.order.current_revision_id = null;
