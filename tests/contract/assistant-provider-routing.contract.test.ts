@@ -5,6 +5,7 @@ import { createDatabase, type Database } from "@qintopia/db";
 import type { FastifyInstance } from "fastify";
 import type { Kysely } from "kysely";
 import { buildServer } from "../../apps/api/src/server.ts";
+import { visionChallenge } from "../../apps/api/src/assistant-image.ts";
 import { AssistantFailure } from "../../apps/api/src/assistant-lifetime.ts";
 import type { ModelInput, ModelTransport } from "../../apps/api/src/assistant-model.ts";
 import { demo } from "../../packages/db/src/seed.ts";
@@ -132,6 +133,16 @@ describe.sequential("assistant provider failover API", () => {
     expect(calls.map(c => c.model)).toEqual(["primary", "primary", "backup"]); expect(primarySignal?.aborted).toBe(true);
     expect((await get()).json().routing).toMatchObject({ state: "backup", lastFailure: "AI_HTTP_503" });
     calls.length = 0; const second = await chat(); expect(second.json().text).toBe("backup完整回答"); expect(calls.map(c => c.model)).toEqual(["backup"]);
+  });
+  it("preserves the image across a transient retry and fallback without carrying it into the next turn", async () => {
+    const { image } = await visionChallenge();
+    mode = "primary-fails";
+    const result = await chat({ image });
+    expect(calls.map(c => c.model)).toEqual(["primary", "primary", "backup"]);
+    for (const call of calls) expect(call.messages.at(-1)?.image).toBe(image);
+    calls.length = 0;
+    await chat({ conversationId: result.json().conversationId });
+    expect(calls[0]?.messages.some(m => m.image)).toBe(false);
   });
   it("replaces an already visible draft through automatic recovery without an error terminal", async () => {
     mode = "primary-partial"; const response = await chat({}, true);

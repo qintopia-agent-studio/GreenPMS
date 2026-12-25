@@ -2,6 +2,7 @@ import { createContext, useContext, useEffect } from "react";
 import { assistantOrderActions, type AssistantEntry, type AssistantSettings } from "../../../../packages/contracts/src/assistant.ts";
 
 export interface AssistantContextValue {
+  copilot: ReturnType<typeof import("./copilot").useCopilot>;
   open: boolean; toggle: () => void; settings: AssistantSettings | undefined; refreshSettings: () => void;
   guide: AssistantEntry | undefined; pending: AssistantEntry | undefined;
   finishEntry: (error?: string) => void;

@@ -390,3 +390,125 @@ test("assistant can open after a modal form and each pane preserves the other's 
   await expect(page.getByLabel("向 AI 助手提问")).toHaveValue("未发送的助手问题");
   expect(writes).toBe(0);
 });
+
+test("Copilot shows an image proposal, points to the live extension form and yields to employee edits", async ({ page }, info) => {
+  await login(page);
+  const orderId = await order(page.request);
+  const view: OrderViewDto = await (await page.request.get("/api/v1/orders/" + orderId)).json();
+  const from = view.effectiveArrangement.departureDate;
+  const plus = (n: number) => new Date(Date.parse(from) + 86400000 * n).toISOString().slice(0, 10);
+  const extension = { propertyId, orderId, revisionId: view.order.current_revision_id!, unitId: view.currentSegment.inventoryUnitId,
+    room: view.referencedInventoryUnits[0]!.code, from, to: plus(2), reason: "行程有变" };
+  await enabledUi(page);
+  let sent = 0, confirms = 0;
+  page.on("request", req => { if (req.url().endsWith("/confirm")) confirms++; });
+  await page.route("**/api/v1/assistant/chat", async route => {
+    sent++;
+    expect(route.request().postDataJSON().image).toMatch(/^data:image\/png;base64,/);
+    await route.fulfill({ json: { conversationId: "copilot", text: "行程有变，希望续住两晚。", entries: [
+      { page: "order", orderId, action: "EXTEND_STAY", ...assistantGuides.EXTEND_STAY, extension }
+    ] } });
+  });
+  await page.goto("/orders/" + orderId);
+  const button = (name: string) => page.getByRole("button", { name, exact: true });
+  await button("AI 助手").filter({visible:true}).click();
+  const composer = page.locator(".assistant-composer");
+  const buffer = await page.locator(".assistant-welcome h2").screenshot();
+  await composer.locator("input[type=file]").first().setInputFiles({ name:"test.png", mimeType:"image/png", buffer });
+  await expect(page.getByAltText("待发送图片")).toBeVisible();
+  await button("移除图片").click();
+  expect(sent).toBe(0);
+  await expect(button("发送")).toBeDisabled();
+  for (const event of ["paste", "drop"]) {
+    await composer.evaluate((node, args) => {
+      const files = new DataTransfer();
+      files.items.add(new File([Uint8Array.from(atob(args.value), c => c.charCodeAt(0))], "test.png", { type: "image/png" }));
+      node.dispatchEvent(args.event === "paste" ? new ClipboardEvent("paste", { bubbles: true, clipboardData: files })
+        : new DragEvent("drop", { bubbles: true, dataTransfer: files }));
+    }, { event, value: buffer.toString("base64") });
+    await expect(page.getByAltText("待发送图片")).toBeVisible();
+    let releasePrice: (() => void) | undefined;
+    if (event === "drop") {
+      await page.getByLabel("向 AI 助手提问").fill("续两晚");
+      const delayed = new Promise<void>(resolve => { releasePrice = resolve; });
+      await page.route("**/api/v1/command-previews", async route => {
+        const response = await route.fetch();
+        await delayed;
+        await route.fulfill({ response });
+      }, { times: 1 });
+    } else {
+      await page.getByRole("button", { name: /帮这单续住/ }).click();
+      await expect(page.getByLabel("向 AI 助手提问")).toHaveValue(/当前订单/);
+      expect(sent).toBe(0);
+      await page.getByLabel("向 AI 助手提问").fill("");
+    }
+    await button("发送").click();
+    const sentMessage = page.locator(".assistant-message-user").last();
+    const thumbnail = sentMessage.getByAltText("已发送图片");
+    await expect(thumbnail).toBeVisible();
+    await expect.poll(() => thumbnail.evaluate(img => (img as HTMLImageElement).naturalWidth)).toBeGreaterThan(0);
+    await expect(sentMessage.locator(".assistant-message-text")).toHaveText(event === "drop" ? "续两晚" : "");
+    const start = button("帮我操作").last();
+    await expect(start).toBeEnabled();
+    await expect(page.locator("#stay-date-change-form")).toHaveCount(0);
+    await start.click();
+    if (event === "paste") {
+      await button("停止帮我操作").click();
+      await expect(page.locator(".copilot-progress")).toContainText("已停止，由你接管");
+      await expect(page.locator("#stay-date-change-form")).toHaveCount(0);
+      await button("继续帮我").click();
+    }
+    const date = page.getByTestId("stay-date-departure"), reason = page.getByTestId("stay-date-reason");
+    await expect(date).toHaveValue(plus(2), { timeout: 12000 });
+    if (event === "paste") {
+      await expect(button("停止帮我操作")).toBeInViewport({ ratio: 1 });
+      await button("停止帮我操作").click();
+      await expect(page.locator(".copilot-progress")).toContainText("已停止，由你接管");
+      await expect(button("停止帮我操作")).toHaveCount(0);
+      await expect(page.locator(".copilot-cursor")).toHaveCount(0);
+      await expect(reason).toHaveValue("");
+      await date.fill(plus(3));
+      await button("继续帮我").click();
+      await expect(reason).toHaveValue(extension.reason);
+      await expect(page.locator(".copilot-progress")).toContainText("已试算");
+      await expect(date).toHaveValue(plus(3));
+    } else {
+      await expect(page.locator(".copilot-cursor")).toBeVisible();
+      await page.screenshot({ path: info.outputPath("copilot.png") });
+      await expect(reason).toHaveValue(extension.reason);
+      await expect(page.getByTestId("stay-date-price-loading")).toBeVisible();
+      await date.fill(plus(3));
+      releasePrice!();
+      await expect(page.locator(".copilot-cursor")).toHaveCount(0);
+      await expect(button("继续帮我")).toBeVisible();
+      await reason.fill("手动更新");
+      await button("继续帮我").click();
+      await expect(reason).toHaveValue("手动更新");
+      await expect(date).toHaveValue(plus(3));
+      await expect(page.locator(".copilot-progress")).toContainText("已试算");
+    }
+    await page.locator(".stay-date-change-drawer").getByRole("button", {name:"取消",exact:true}).click();
+    await expect(page.locator(".copilot-progress")).toHaveCount(0);
+  }
+  const start = button("帮我操作").last();
+  await page.locator('[data-order-action="ADJUST_DEPARTURE"]').click();
+  await page.getByTestId("stay-date-reason").fill("已有草稿");
+  await expect(start).toBeDisabled();
+  await expect(page.getByTestId("stay-date-reason")).toHaveValue("已有草稿");
+  await page.locator(".stay-date-change-drawer").getByRole("button", {name:"取消",exact:true}).click();
+  // A stale suggestion must recheck the employee's current access.
+  await page.route("**/api/v1/orders/" + orderId, async route => {
+    const response = await route.fetch();
+    const latest: OrderViewDto = await response.json();
+    await route.fulfill({ response, json: { ...latest, allowedActions: latest.allowedActions.filter(action => action.code !== "EXTEND_STAY") } });
+  }, { times: 1 });
+  await start.click();
+  await expect(page.locator(".copilot-progress")).toContainText("已停止");
+  await expect(page.locator("#stay-date-change-form")).toHaveCount(0);
+  expect(confirms).toBe(0);
+  expect(sent).toBe(2);
+  await expect(page.getByAltText("已发送图片")).toHaveCount(2);
+  await button("新建对话").click();
+  await expect(page.getByAltText("已发送图片")).toHaveCount(0);
+  expect((await (await page.request.get("/api/v1/orders/" + orderId)).json()).effectiveArrangement.departureDate).toBe(from);
+});

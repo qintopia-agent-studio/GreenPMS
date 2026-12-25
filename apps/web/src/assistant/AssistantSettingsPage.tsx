@@ -50,9 +50,10 @@ function ScopedAssistantSettings({ propertyId }: { propertyId: string }) {
       ...(["baseUrl", "model", "apiKey"].includes(key) ? { testToken: undefined } : {}) } }));
     setNotice("");
   }
-  const testProvider = (role: AssistantProviderRole) => perform(`test-${role}`, async () => {
+  const testProvider = (role: AssistantProviderRole, vision = false) => perform(`test-${role}`, async () => {
     if (!saved) return;
-    const result = await api.assistantTest(providerPayload(propertyId, saved, role, drafts[role]));
+    const result = await api.assistantTest({ ...providerPayload(propertyId, saved, role, drafts[role]), ...(vision ? { vision } : {}) });
+    if (vision) { if (mounted.current) setNotice(`${providerTitles[role]}：${result.message}`); return; }
     if (!mounted.current) return;
     setDrafts(previous => ({ ...previous, [role]: { ...previous[role], testToken: result.testToken } }));
     setNotice(`${providerTitles[role]}：${result.message} 请保存配置以记录本次测试。`);
@@ -141,8 +142,8 @@ function ScopedAssistantSettings({ propertyId }: { propertyId: string }) {
           <div className="assistant-provider-footer">
             {saveBlockReason ? <p className="assistant-setting-hint" role="status">{saveBlockReason}</p> : null}
             <p className="assistant-setting-hint">保存配置会使原对话失效，并停止正在生成的回答。</p>
-            <div className="assistant-settings-help assistant-test-cost"><p className="assistant-setting-hint">测试连接可能产生费用，按服务商规则计算。</p><InfoHint label="测试请求说明" text="测试连接和恢复检查只发送简短的合成请求，不发送业务资料。" /></div>
-            <div className="assistant-settings-actions"><button type="button" className="button button-secondary" disabled={Boolean(busy) || !saved.keyReady || !validFields || needsNewKey} onClick={() => void testProvider(role)}><PlugZap size={17} />{busy === `test-${role}` ? "正在测试…" : "测试连接"}</button><button type="submit" className="button button-primary" disabled={Boolean(busy) || !canSave || !saved.keyReady && !onlyDisabling}><Save size={17} />{busy === `save-${role}` ? "正在保存…" : "保存配置"}</button></div>
+            <div className="assistant-settings-help assistant-test-cost"><p className="assistant-setting-hint">测试连接和测试识图可能产生费用，按服务商规则计算。</p><InfoHint label="测试请求说明" text="测试连接和恢复检查只发送简短的合成请求，不发送业务资料。" /></div>
+            <div className="assistant-settings-actions"><button type="button" className="button button-secondary" disabled={Boolean(busy) || !saved.keyReady || !validFields || needsNewKey} onClick={() => void testProvider(role)}><PlugZap size={17} />{busy === `test-${role}` ? "正在测试…" : "测试连接"}</button><button type="button" className="button button-secondary" disabled={Boolean(busy) || !saved.keyReady || !validFields || needsNewKey} onClick={() => void testProvider(role, true)}>测试识图</button><button type="submit" className="button button-primary" disabled={Boolean(busy) || !canSave || !saved.keyReady && !onlyDisabling}><Save size={17} />{busy === `save-${role}` ? "正在保存…" : "保存配置"}</button></div>
           </div>
         </form>;
       })}
