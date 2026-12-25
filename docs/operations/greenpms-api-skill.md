@@ -74,3 +74,24 @@ node --import tsx tests/helpers/run-database-test-suite.ts -- \
 ```
 
 合同测试仅连接隔离测试库，以受限数据库角色提供本地 HTTPS API；验证真实执行器的报价、建单、入住、退房以及提交成功后丢响应的恢复。测试中的收退款及客房数据均为合成数据。不要将测试连接指向生产库。Skill 前向场景测试与真实模型/群聊验收分别记录。
+
+## 岸岸普通员工能力核对
+
+以发布版本的 `ordinaryStaffCommandGrants` 和当前功能开关为准。新增普通员工操作时，同一功能 PR 要覆盖令牌调用、预览与确认、失败恢复、业务结果回读、执行器和业务指引。既有命令新增输入分支、独立查询或写接口时，补相应令牌契约测试，核对页面与接口使用相同业务约束。仅有命令名不能证明所有分支可用。
+
+1. 开发时运行 `npx vitest run apps/api/src/staff-skill.test.ts`。常规单测会用实际执行器检查普通员工命令能否识别预览与确认结构，以及操作包业务指引是否覆盖。测试不连接生产，不持有密钥。
+2. 正式发布时核对本店、岸岸身份、普通员工角色和原令牌。沿用既有权限管理和审计，按本次变更的员工操作逐项同步，安装对应操作包并保留现场指引。禁止向所有令牌批量追加权限。权限减少或发现额外权限时核实差异，禁止通过扩大角色、改用管理员令牌或跳过校验消除差异。
+3. 在目标版本的仓库根目录导出有效命令名。把命令名和同版本核对脚本交给岸岸的受控运行环境。两端不共享凭据。
+
+   ```bash
+   node --import tsx --input-type=module -e 'import {ordinaryStaffCommandGrants,commandFeatureEnabled} from "@qintopia/domain"; console.log(ordinaryStaffCommandGrants.filter(commandFeatureEnabled).join("\n"))' > staff-commands.txt
+   ```
+
+4. 在岸岸原有密钥作用域中以已安装操作包目录运行。以下示例使用 Bash，参数只包含路径和命令名。
+
+   ```bash
+   readarray -t commands < staff-commands.txt
+   python3 -B scripts/skills/check-staff-api.py "$SKILL_DIR" "${commands[@]}"
+   ```
+
+脚本仅 GET 当前身份和 OpenAPI，不创建业务预览或写入。成功要求令牌可写、门店有效权限与清单完全一致、执行器支持并有操作说明。核对缺项、超出范围、接口或执行器不支持、指引遗漏四类差异。失败时定位并修复后再回读。记录版本、差异和核对结果，不保存密钥。另行验收新增分支和真实对话，不能以此检查代替实际业务验收。
