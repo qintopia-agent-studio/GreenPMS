@@ -2,7 +2,7 @@
 name: greenpms-api
 description: 通过 Green PMS API 办理住宿、会员、收退款登记和维修等日常业务。用于员工对话办理、查询办理结果或恢复超时操作；使用固定脚本完成预览、正式提交与业务回读。
 metadata:
-  version: "1.1.0"
+  version: "1.1.1"
   hermes:
     required_environment_variables:
       - GREENPMS_BASE_URL
@@ -13,6 +13,10 @@ metadata:
 # Green PMS 对话办理
 
 员工说清业务需求后，连续完成 API 办理；只在对象不明、缺少业务事实或出现新的风险决定时追问。任何模型和运行时都使用同一套 API，权限由 Key 对应的身份、门店、命令上限及当前服务端规则决定。既有门店职责和业务授权要求继续适用。
+
+## 提前离店与余款
+
+在住客人实际早于原计划离店，走与网页“调整退房日期”相同的 `SHORTEN_STAY`，包括普通企微直订跨日补办。先读[业务索引](references/business.md)的“提前离店”段。默认按正常价格重算，原优惠不自动延续。退房和登记客户留存是两次独立操作，勿用普通退房、退款或事后调价代替。
 
 ## 使用固定执行器
 

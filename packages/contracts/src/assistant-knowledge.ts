@@ -13,7 +13,7 @@ export interface AssistantKnowledgeTopic {
   sources: readonly string[];
   content: string;
 }
-export const assistantKnowledgeRevision = "2026-12-25.1";
+export const assistantKnowledgeRevision = "2026-12-25.2";
 export const assistantKnowledgeBaseline = "1.9.1";
 
 export const assistantKnowledgeTopics: readonly AssistantKnowledgeTopic[] = [
@@ -92,15 +92,13 @@ export const assistantKnowledgeTopics: readonly AssistantKnowledgeTopic[] = [
   {
     id: "check-in-out", title: "入住、退房与住宿结束", commands: ["CHECK_IN", "CHECK_OUT", "COMPLETE_STAY"],
     sources: ["packages/db/src/orders.ts", "apps/web/src/pages/OrderDetailPage.tsx", "待开发项/房态与订单运营流程分步开发计划.md"],
-    content: `打开确定的订单，查看可操作状态，再选择办理入住或办理退房；核对实际日期、住宿安排和预览后确认。预订不等于已入住，计划离店日到了也不等于已实际退房。
-提前离店时按正式缩短/提前退房流程核对剩余日期、价格和会员权益，不直接改数据库日期。入住当天不通过缩短或提前退房处理未使用房间，查看撤销入住的条件。
-住宿结束与资金结清分开：已退房不代表已退款或已结清；订单仍有款项待处理时继续在资金区按真实事实处理。`
+    content: `订单内办理入住或退房，核对日期和安排再确认。预订不等于已入住，到期不等于已退房。入住当天不能提前退房，未使用查撤销入住条件。退房不自动退款或结清，余款到资金区处理。`
   },
   {
     id: "stay-changes", title: "改期、续住、缩短与换房", commands: ["RESCHEDULE_STAY", "EXTEND_STAY", "SHORTEN_STAY", "MOVE_UNIT"],
-    sources: ["apps/web/src/pages/OrderDetailPage.tsx", "packages/db/src/orders.ts", "docs/implementation/catalog-snapshot-fix/README.md"],
-    content: `从订单操作区选择改期、续住、缩短或换房，填写生效日期、目标日期和需要的目标房间/床位。核对库存、价格、住宿安排及会员覆盖变化，然后由员工确认。续住不是新建一张重复订单。
-换房需核对整房/床位类型、目标房型和实际换房日期；不要承诺任意房型免费换住。已发布价格变化不会简单覆盖所有历史订单，变更费用以服务端预览为准。冲突或预览过期时刷新重做核对，不反复点击确认。`
+    sources: ["apps/web/src/pages/OrderDetailPage.tsx", "packages/db/src/orders.ts", "docs/implementation/catalog-snapshot-fix/README.md", "待开发项/QinTopia-PMS-第4步-4.3-实施规格.md"],
+    content: `订单内改期、续住、缩短或换房，核对日期、房间、库存、价格和会员权益。续住不重复建单。换房核对房型和生效日，不保证免费。锁定政策按有效住期重算，冲突或过期刷新预览。
+普通企微直订在住单从房态或订单详情选“调整退房日期”，填实际离店日和原因。须晚于入住、早于原退房日。已到或超过原退房日也可补办。会员、免费和外部渠道不可跨日补办。原人工优惠不自动沿用，需优惠手动调价填原因。核对实际离店日和办理营业日后确认，无需重复退房。核实归属和意向后另办“登记客户留存”。`
   },
   {
     id: "cancel-no-show", title: "取消、未到与资金后续", commands: ["CANCEL_ORDER", "MARK_NO_SHOW"],

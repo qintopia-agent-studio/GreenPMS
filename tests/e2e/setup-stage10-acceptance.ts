@@ -69,7 +69,7 @@ export interface Stage10AcceptanceFixture {
   inHouseShortening: Stage10StayFixture;
   earlyCheckout: Stage10StayFixture;
   arrivalDayBlocked: Stage10StayFixture;
-  retrospectiveBlocked: Stage10StayFixture;
+  lateEarlyCheckout: Stage10StayFixture;
   balancedCollection: Stage10StayFixture;
   supplementCollection: Stage10StayFixture;
   externalChannel: Stage10ChannelFixture;
@@ -361,10 +361,10 @@ export async function prepareStage10Acceptance(
       departureDate: addDays(businessDate, 2),
       newDepartureDate: businessDate
     });
-    const retrospectiveBlocked = await createStay(db, businessDate, {
+    const lateEarlyCheckout = await createStay(db, businessDate, {
       key: `${suffix}-retrospective`,
       unitCode: retrospectiveUnit,
-      nickname: `追溯日期拒绝-${suffix}`,
+      nickname: `跨日补办提前退房-${suffix}`,
       arrivalDate,
       departureDate,
       newDepartureDate: addDays(businessDate, -1)
@@ -454,7 +454,7 @@ export async function prepareStage10Acceptance(
     await checkInOnArrival(db, inHouseShortening, `${suffix}-shorten`);
     await checkInOnArrival(db, earlyCheckout, `${suffix}-early-checkout`);
     await checkInOnArrival(db, arrivalDayBlocked, `${suffix}-arrival-day`);
-    await checkInOnArrival(db, retrospectiveBlocked, `${suffix}-retrospective`);
+    await checkInOnArrival(db, lateEarlyCheckout, `${suffix}-retrospective`);
     await checkInOnArrival(db, balancedCollection, `${suffix}-balanced`);
     await checkInOnArrival(db, supplementCollection, `${suffix}-supplement`);
     await checkInOnArrival(db, externalChannel, `${suffix}-external`);
@@ -483,7 +483,7 @@ export async function prepareStage10Acceptance(
       inHouseShortening,
       earlyCheckout,
       arrivalDayBlocked,
-      retrospectiveBlocked,
+      lateEarlyCheckout,
       balancedCollection,
       supplementCollection,
       externalChannel: {

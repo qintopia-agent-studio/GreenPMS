@@ -1919,6 +1919,55 @@ describe.sequential("4.3 checked-in SHORTEN_STAY", () => {
     });
   });
 
+  it.each([-1, 0, 1])("records an earlier actual departure on a WECOM stay with planned departure offset %i", async offset => {
+    const today = await propertyLocalToday(db, demo.propertyId);
+    const arrivalDate = shiftDate(today, -4);
+    const actual = shiftDate(today, -2);
+    const { orderId } = await createPaidOrder({
+      prefix: "late-early", arrivalDate, departureDate: shiftDate(today, offset), channel: "WECOM", targetDeltaMinor: -1000
+    });
+    await markHistoricalOrderInHouse(orderId, arrivalDate);
+    const before = await businessSnapshot(orderId);
+    const grants = new Set(["SHORTEN_STAY"]);
+    expect((await getOrderView(db, orderId, "WRITE", grants)).allowedActions)
+      .toContainEqual(expect.objectContaining({ code: "SHORTEN_STAY", enabled: true }));
+    const input = { propertyId: demo.propertyId, orderId, newDepartureDate: actual };
+    const prepared = await preview({ commandType: "SHORTEN_STAY", input }, "late-early");
+    expect(prepared.preview.effect).toMatchObject({
+      completionMode: "EARLY_CHECK_OUT", businessDate: today, after: { departureDate: actual, nights: 2 },
+      pricingDecision: { pricingBasis: "POLICY", manualAdjustmentMinor: 0 }
+    });
+    const selected = offset === 0 ? await preview({ commandType: "SHORTEN_STAY", input: {
+      ...input, targetCurrentContractAmountMinor: 11234, manualPriceAdjustmentReason: "本次单独确认优惠"
+    } }, "late-price") : prepared;
+    const key = metadata("late-early-confirm");
+    const receipt = await confirm(selected, "late-early", key);
+    expect(receipt.result).toMatchObject({
+      completionMode: "EARLY_CHECK_OUT", departureDate: actual,
+      fulfillmentTiming: { effectiveDate: actual, recordedBusinessDate: today, recordingMode: "LATE_RECORDED" }
+    });
+    expect((await confirm(selected, "late-early", key)).commandId).toBe(receipt.commandId);
+    const view = await getOrderView(db, orderId);
+    expect(view.fulfillment.checkOut).toMatchObject({ plannedBusinessDate: actual, recordedBusinessDate: today, recordingMode: "LATE_RECORDED" });
+    expect(view.effectiveArrangement.departureDate).toBe(actual);
+    if (offset === 0) expect(view.amounts.currentContractAmount.minorUnits).toBe(11234);
+    const after = await businessSnapshot(orderId);
+    expect(after.order).toMatchObject({ status: "CHECKED_OUT", version: before.order.version + 2 });
+    expect(after.facts).toEqual(before.facts);
+    expect(after.claims.every((claim: { active: boolean }) => !claim.active)).toBe(true);
+    await expect(preview({ commandType: "SHORTEN_STAY", input }, "late-again")).rejects.toThrow("只有在住订单");
+  });
+
+  it("keeps channel retrospective shortening closed", async () => {
+    const today = await propertyLocalToday(db, demo.propertyId);
+    const arrivalDate = shiftDate(today, -3);
+    const { orderId } = await createPaidOrder({ prefix: "late-channel", arrivalDate, departureDate: shiftDate(today, 1), channel: "CTRIP" });
+    await markHistoricalOrderInHouse(orderId, arrivalDate);
+    await expect(preview({ commandType: "SHORTEN_STAY", input: {
+      propertyId: demo.propertyId, orderId, newDepartureDate: shiftDate(today, -1)
+    } }, "late-channel")).rejects.toThrow("不能早于当前营业日期");
+  });
+
   it("serializes two valid shortening Previews into one consistent version and amendment chain", async () => {
     const businessDate = await propertyLocalToday(db, demo.propertyId);
     const created = await createPaidOrder({
@@ -2096,7 +2145,7 @@ describe.sequential("4.3 checked-in SHORTEN_STAY", () => {
 
   it.each([
     ["arrival-day", 0, 1, 0, "入住当天"],
-    ["retrospective", -2, 2, -1, "不能早于当前营业日期"]
+    ["no-night", -2, 2, -2, "退房日期必须晚于入住日期"]
   ])("rejects %s shortening without changing business facts", async (_label, arrivalOffset, departureOffset, newDepartureOffset, message) => {
     const businessDate = await propertyLocalToday(db, demo.propertyId);
     const created = await createPaidOrder({

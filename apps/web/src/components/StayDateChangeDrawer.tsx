@@ -1,3 +1,4 @@
+import { supportsLateEarlyCheckout } from "@qintopia/contracts";
 import { ordinaryWecomAmountError, parseChannelYuanToMinor, parsePositiveStayFinalYuanToMinor, supportsDecimalStayFinalAmount } from "../channel-amount";
 import { CalendarMinus2, CalendarPlus2, CalendarRange, LoaderCircle, LogOut } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
@@ -213,7 +214,7 @@ export function buildStayDateChangeRequest(
     if (draft.newDepartureDate >= view.effectiveArrangement.departureDate) {
       throw new Error("缩短后的退房日期必须早于原计划退房日");
     }
-    if (draft.newDepartureDate < view.effectiveArrangement.businessDate) {
+    if (draft.newDepartureDate < view.effectiveArrangement.businessDate && !supportsLateEarlyCheckout(view.order)) {
       throw new Error("新的退房日期不能早于当前营业日期");
     }
     if (view.effectiveArrangement.arrivalDate >= view.effectiveArrangement.businessDate) {
@@ -249,7 +250,7 @@ export function buildStayDateChangeRequest(
   }
   const request: CommandRequest & { bookingChannelCode: string | null } = {
     commandType: resolvedAction,
-    title: resolvedAction === "RESCHEDULE_STAY" ? "调整住宿日期" : resolvedAction === "EXTEND_STAY" ? "延长住宿" : draft.newDepartureDate === view.effectiveArrangement.businessDate ? "提前退房" : "缩短住宿",
+    title: resolvedAction === "RESCHEDULE_STAY" ? "调整住宿日期" : resolvedAction === "EXTEND_STAY" ? "延长住宿" : draft.newDepartureDate <= view.effectiveArrangement.businessDate ? "提前退房" : "缩短住宿",
     description: externalChannelStay
       ? resolvedAction === "RESCHEDULE_STAY"
         ? "系统将按新日期核对完整库存、政策基础金额、本单渠道应结金额和渠道价格差异说明。"
@@ -431,10 +432,12 @@ export function StayDateChangeDrawer({
     }
   }
 
-  const earlyCheckout = resolvedAction === "SHORTEN_STAY" && draft.newDepartureDate === view.effectiveArrangement.businessDate;
+  const canBackdate = supportsLateEarlyCheckout(view.order);
+  const earlyCheckout = resolvedAction === "SHORTEN_STAY" && draft.newDepartureDate <= view.effectiveArrangement.businessDate;
+  const lateCheckout = earlyCheckout && draft.newDepartureDate < view.effectiveArrangement.businessDate && canBackdate;
   const dateConstraintError = (action === "SHORTEN_STAY" || mode === "ADJUST_DEPARTURE")
     && isLocalDate(draft.newDepartureDate)
-    && draft.newDepartureDate < view.effectiveArrangement.businessDate
+    && !canBackdate && draft.newDepartureDate < view.effectiveArrangement.businessDate
     ? new Error("新的退房日期不能早于当前营业日期")
     : undefined;
   const currentPricePreviewReady = stayDatePreviewIdentityMatches(pricePreview, previewSignature, previewSemanticSignature);
@@ -469,7 +472,8 @@ export function StayDateChangeDrawer({
     <form id="stay-date-change-form" className="modal-form" onSubmit={submit}>
       <div className="form-grid form-grid-two">
         <label>入住日期<input type="date" value={draft.newArrivalDate} min={view.effectiveArrangement.businessDate} disabled={action !== "RESCHEDULE_STAY"} onChange={(event) => update({ newArrivalDate: event.target.value })} required data-testid="stay-date-arrival" /></label>
-        <label>退房日期<input type="date" value={draft.newDepartureDate} min={action === "SHORTEN_STAY" || mode === "ADJUST_DEPARTURE" ? view.effectiveArrangement.businessDate : shiftDate(draft.newArrivalDate, 1)} {...(action === "SHORTEN_STAY" && mode !== "ADJUST_DEPARTURE" ? { max: shiftDate(view.effectiveArrangement.departureDate, -1) } : {})} onChange={(event) => update({ newDepartureDate: event.target.value })} required data-testid="stay-date-departure" /></label>
+        <label>退房日期<input type="date" value={draft.newDepartureDate} min={(action === "SHORTEN_STAY" || mode === "ADJUST_DEPARTURE") && !canBackdate ? view.effectiveArrangement.businessDate : shiftDate(draft.newArrivalDate, 1)} {...(action === "SHORTEN_STAY" && mode !== "ADJUST_DEPARTURE" ? { max: shiftDate(view.effectiveArrangement.departureDate, -1) } : {})} onChange={(event) => update({ newDepartureDate: event.target.value })} required data-testid="stay-date-departure" /></label>
+        {lateCheckout ? <p className="span-two" role="status">补办提前退房，实际离店日为{formatDate(draft.newDepartureDate)}，办理营业日为{formatDate(view.effectiveArrangement.businessDate)}。房费按实际住宿重算，原人工优惠不自动沿用。</p> : null}
         <label className="span-two">{earlyCheckout ? "提前离店原因" : "住宿日期变更原因"}<textarea value={draft.reason} onChange={(event) => update({ reason: event.target.value })} required maxLength={1000} rows={3} data-testid="stay-date-reason" /></label>
       </div>
 

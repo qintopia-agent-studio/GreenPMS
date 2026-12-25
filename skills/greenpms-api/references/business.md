@@ -26,7 +26,7 @@
 | --- | --- |
 | 报价和建单 | `quote` 执行 `CREATE_QUOTE`，再以 quoteId `CREATE_ORDER`；成功后读取新 orderId、日期、房源、金额和状态 |
 | 入住/普通退房 | `CHECK_IN` → CHECKED_IN/IN_HOUSE 和入住事实；`CHECK_OUT` → CHECKED_OUT/COMPLETED 和退房事实。日期/状态不符时依服务端反馈处理，不用普通退房代替缩住 |
-| 预订改期/续住/缩住 | `RESCHEDULE_STAY` / `EXTEND_STAY` / `SHORTEN_STAY`；同一订单的新日期、当前计价和生效库存。缩住不等于已经退房 |
+| 预订改期/续住/缩住 | `RESCHEDULE_STAY` / `EXTEND_STAY` / `SHORTEN_STAY`；同一订单的新日期、当前计价和生效库存。按 completionMode 区分继续在住与已退房 |
 | 换房 | `MOVE_UNIT`；核对生效日后的目标房间、此前历史安排和金额/权益变化 |
 | 同住人 | `MANAGE_ORDER_OCCUPANTS`；核对增删目标和人数，主要入住人不可作为普通同行人删除 |
 | 调价 | `REPRICE_ORDER`；确认授权的目标金额，核对当前合同金额；不自动登记收退款 |
@@ -35,6 +35,17 @@
 | 补齐漏记的已完成住宿 | `COMPLETE_STAY`；须确认实际完成事实，回读入住/退房履约都存在且仅一次，不编造实际发生 |
 
 `CREATE_ORDER` 和 `COMPLETE_STAY` 的确认原因由执行器从预览 effect 中原样确定，预览输出 `confirmationReason`。这几类提交省略 `--reason` 即可：普通建单使用 `CREATE_STANDARD_ORDER` 和空 note；补录建单使用 `BACKFILL_STAY` 及锁定补录原因；临时换类建单使用 `TEMPORARY_OTHER_ROOM` 及锁定安排原因；`COMPLETE_STAY` 使用 `COMPLETE_STAY` 及预览的 `reasonNote`。传入不同文字会在本地拒绝，预览仍可使用；改为省略 `--reason`，无需重新预览。原因原文已在预览中确认，不要在正式提交时补写一段新总结。`--confirmed` 仍要求员工意图覆盖效果和必要业务事实。
+
+普通付费建单若省略 `bookingChannelCode` 后收到明确的渠道校验错误，按已核实的订房渠道补齐后再新建预览；渠道不明时先核实，不编造渠道订单号。`PREVIEW_UNKNOWN` 若附有明确的 HTTP 400 校验拒绝，按错误正文处理；只有预览响应丢失时才用同一状态文件与相同输入重放。关联已有收款前，核对流水归属、可分配余额和订单差额；建单与关联后分别回读，不把已预订误报为已入住。
+
+会员住宿报价若明确拒绝当前房型，并提示可临时安排到其他整间房，先核查原权益适用房型的库存。向负责人说明保留指定房号需确认临时跨房型安排，或改订适用房型；不要把原先指定房号并要求核销权益视为已确认例外。获确认后才按当前契约重新报价并预览建单。全额使用会员权益的住宿建单不填渠道或渠道订单号；临时跨房型建单传已确认的安排原因，入住后回读权益状态，区分预订占用与入住核销。
+
+### 提前离店
+
+1. 以门店营业日解析“昨天”，核准唯一在住单。实际离店日须晚于入住、早于计划离店。已到或超过计划日仍在住，普通企微直订可跨日补办。会员、免费、外部渠道不可跨日补办，已退房不可重复提交。普通迟录 CHECK_OUT 只按原计划日生效。
+2. 先核对订单 SHORTEN_STAY 和门店权限。若同时要求留存，先核对 me 的该店 RETAIN_ORDER_FUNDS、留存开关、原企微流水可用份额、既有留存、款项归属和客户意向。条件不明先核实。以 orderId 和 newDepartureDate 预览 SHORTEN_STAY，不传原优惠。只有本次明确优惠才传 targetCurrentContractAmountMinor（整数分）和 manualPriceAdjustmentReason。
+3. 核对 before、after、businessDate、实住晚数、重算价、净收及差额。未来缩短是 SHORTEN_IN_HOUSE，仍在住。当天和补办均应为 EARLY_CHECK_OUT，确认后回读 CHECKED_OUT、COMPLETED、退房日期和 fulfillment.checkOut。补办回执 fulfillmentTiming 应有 effectiveDate 为实际离店日、recordedBusinessDate 为办理日、recordingMode 为 LATE_RECORDED。禁止再提交 CHECK_OUT。
+4. 超收参考额不等于已留存或已退款。若明确留存，用独立状态文件预览 RETAIN_ORDER_FUNDS，传 orderId、sourceFactId（有效原收款份额）、amountMinor、ownerName、ownerContact（联系方式或核验依据）、confirmationNote。核对 remainingBefore 后按授权提交，回读 /api/v2/retained-funds?propertyId=…&orderId=…&status=ALL，核对 retainedFundId 对应的来源、归属和 remainingMinor。不得重复收款或退款。退房成功而留存失败，分别报告，先恢复原回执，只补未成功的步骤。
 
 ## 会员与资金
 
@@ -49,6 +60,8 @@
 | 已冲销房费仍被占用，匹配到指定住宿订单 | 使用 `match-lodging 流水号 元金额 目标订单号`。管理员写 Token 明确获准释放、收款及冲销后，可预览、按原份额逐笔释放、匹配并取回两类回执和两个余额。 |
 | 冲正 | `REVERSE_FACT`；确认具体错误事实，核对追加冲正及保留原记录，不将冲正解释为外部退款 |
 | 留存/使用/释放/退留存款 | `RETAIN_ORDER_FUNDS`、`APPLY_RETAINED_FUNDS`、`RELEASE_RETAINED_FUNDS`、`REFUND_RETAINED_FUNDS`；确认款项归属和用途授权，核对留存、使用、释放、退款及剩余额度；内部划转不新增现金 |
+
+一笔外部流水混含房费与非住宿费用时，先确认各部分金额和归属；若 PMS 没有对应非住宿科目且客服确认拆分，仅按房费份额提交 `RECORD_COLLECTION`，不要抬高住宿合同价或把非住宿费用挂为住宿超收。回读住宿订单的资金事实与差额，再用原流水 ID 核对已分配金额和未分配余额；未分配余额不等于另一账已入账。
 
 会员操作一般回读 `/api/v1/members/{已知memberId}?propertyId={门店}`；memberId 可来自原输入或正式结果，不能把 membershipOrderId 当 memberId。资金操作一般回读对应订单、必要资金事实和留存/分配列表；不因净额为0就宣称收退两边均已对平。
 

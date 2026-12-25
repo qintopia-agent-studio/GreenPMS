@@ -4,6 +4,7 @@ import { projectCatalogUnitNames } from "./room-catalog-labels.ts";
 import { currentPrimaryGuest, projectCurrentOrderOccupants } from "./current-order-guests.ts";
 import { sql, type Kysely, type Transaction } from "kysely";
 import {
+  supportsLateEarlyCheckout,
   currentReleaseFeatures,
   DomainError,
   orderActionCodes,
@@ -520,7 +521,7 @@ export function orderAllowedActions(
   accessLevel: AccessLevel,
   status: string,
   hasRefundableCollection: boolean,
-  fulfillmentDates?: { businessDate: string; arrivalDate: string; departureDate: string; localTime?: string },
+  fulfillmentDates?: { businessDate: string; arrivalDate: string; departureDate: string; localTime?: string; canBackdateCheckout?: boolean },
   hasFutureMove = false,
   bookingChannelCode: string | null = null,
   hasTransferableCollection = false,
@@ -589,7 +590,8 @@ export function orderAllowedActions(
       } else if (code === "SHORTEN_STAY") {
         if (fulfillmentDates.arrivalDate >= fulfillmentDates.businessDate) {
           fulfillmentDisabledReason = "入住当天暂不办理缩短或提前退房；未实际使用房间时请使用后续的撤销入住流程";
-        } else if (fulfillmentDates.businessDate >= fulfillmentDates.departureDate) {
+        } else if (fulfillmentDates.businessDate >= fulfillmentDates.departureDate
+          && !(fulfillmentDates.canBackdateCheckout && enumerateServiceDates(fulfillmentDates.arrivalDate, fulfillmentDates.departureDate).length > 1)) {
           fulfillmentDisabledReason = fulfillmentDates.businessDate === fulfillmentDates.departureDate
             ? "已到计划退房日，请使用普通退房"
             : "已超过计划退房日，请使用迟录退房";
@@ -1985,6 +1987,7 @@ export async function getOrderViewSnapshot(
      businessDate,
      arrivalDate: context.order.arrival_date,
      departureDate: context.order.departure_date,
+     canBackdateCheckout: supportsLateEarlyCheckout(context.order),
      localTime: localClock.time
    }, lifecycle.effectiveArrangement.intervals.slice(1).some((interval) => interval.arrivalDate >= businessDate), context.order.booking_channel_code, hasTransferableCollection(facts, transfers, context.revision.currency), membershipConversion !== null, {
      stayStatus: context.stay.status,

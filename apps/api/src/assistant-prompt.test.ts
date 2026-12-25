@@ -28,6 +28,7 @@ describe("versioned employee operating knowledge", () => {
 
   // These are required evidence supplied to the model, not proof of a live model's answer quality.
   const scenarios = [
+    { question: "企微客人昨天提前离店，今天到原退房日才发现仍在住，优惠和余款怎么办？", ids: ["stay-changes"], facts: ["调整退房日期", "已到或超过原退房日也可补办", "原人工优惠不自动沿用", "实际离店日和办理营业日", "登记客户留存"] },
     { question: "会员预订在哪里排房，权益不足扣款吗，如何查通知？", ids:["wechat-member-entitlements"], facts:["权益不足请联系服务号客服","待排房不占房","确认排房后建单并预留权益","设置→会员通知","交互记录","平台受理不能证明送达"] },
     { question: "老会员怎样绑定服务号，何时收到到期提醒？", ids: ["wechat-member-entitlements"], facts: ["预留手机号和短信验证码自助绑定", "换绑先解除原微信", "金额和住客资料不展示", "默认60天和30天", "一次性授权对应一条"] },
     { question: "员工能改20夜半年套餐吗，停售影响旧会员吗？", ids: ["membership-catalog"], facts: ["员工和Token不能管理", "20夜用了5+3剩12", "DRAFT也已锁定规格", "停售不影响老会员", "补录须选真实历史版本", "未查询不能猜商品或余额"] },

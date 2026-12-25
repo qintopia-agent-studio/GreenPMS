@@ -9,7 +9,7 @@ import { sql } from "kysely";
 import { buildCheckoutReversalEffect } from "./checkout-reversal.ts";
 import { buildCompanionEffect } from "./companions.ts";
 import { buildRefundReconciliation, refundReconciliationOperation } from "../wecom-refund-reconciliation.ts";
-import { backfillCollectionMethods, currentReleaseFeatures, DomainError, freeStayCategoryCodes, type BackfillCollectionMethod, type CommandCapability, type CommandCatalogType, type CommandType, type CoverageItemDto, type FreeStayCategoryCode, type InventoryUnitKind, type StayType, type StoredQuoteDto, type TemporaryOtherRoomArrangementDto } from "@qintopia/contracts";
+import { supportsLateEarlyCheckout, backfillCollectionMethods, currentReleaseFeatures, DomainError, freeStayCategoryCodes, type BackfillCollectionMethod, type CommandCapability, type CommandCatalogType, type CommandType, type CoverageItemDto, type FreeStayCategoryCode, type InventoryUnitKind, type StayType, type StoredQuoteDto, type TemporaryOtherRoomArrangementDto } from "@qintopia/contracts";
 import {
   amountSummary,
   calculatePricing,
@@ -2433,7 +2433,8 @@ async function buildRawCommandEffect(db: DbExecutor, commandType: CommandType, r
         409
       );
     }
-    if (businessDate >= context.order.departure_date) {
+    const canBackdate = supportsLateEarlyCheckout(context.order);
+    if (!canBackdate && businessDate >= context.order.departure_date) {
       throw new DomainError(
         "INVALID_ORDER_STATE",
         businessDate === context.order.departure_date
@@ -2447,7 +2448,7 @@ async function buildRawCommandEffect(db: DbExecutor, commandType: CommandType, r
     if (newDepartureDate >= context.order.departure_date) {
       throw new DomainError("VALIDATION_ERROR", "新的退房日期必须早于原计划退房日期");
     }
-    if (newDepartureDate < businessDate) {
+    if (newDepartureDate < businessDate && !canBackdate) {
       throw new DomainError("VALIDATION_ERROR", "新的退房日期不能早于当前营业日期");
     }
     if (newDepartureDate <= context.order.arrival_date) {
@@ -2456,7 +2457,12 @@ async function buildRawCommandEffect(db: DbExecutor, commandType: CommandType, r
     if (temporaryOtherRoomEvidence) {
       assertNoTemporaryOtherRoomStayPricingInputs(input);
     }
-    const completionMode = newDepartureDate === businessDate ? "EARLY_CHECK_OUT" : "SHORTEN_IN_HOUSE";
+    if (newDepartureDate < businessDate && currentTimeline.some((day, index) =>
+      index > 0 && day.serviceDate >= newDepartureDate && day.serviceDate < businessDate
+      && day.inventoryUnitId !== currentTimeline[index - 1]!.inventoryUnitId)) {
+      throw new DomainError("INVALID_ORDER_STATE", "补办日期与已发生的换房记录冲突，请先核对实际住宿安排", 409);
+    }
+    const completionMode = newDepartureDate <= businessDate ? "EARLY_CHECK_OUT" : "SHORTEN_IN_HOUSE";
     const oldDates = currentTimeline.map((item) => item.serviceDate);
     const newDates = enumerateServiceDates(context.order.arrival_date, newDepartureDate);
     const inventoryChange = dateDiff(oldDates, newDates);

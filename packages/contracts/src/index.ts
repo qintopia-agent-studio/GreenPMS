@@ -19,6 +19,17 @@ export type StayType = (typeof stayTypes)[number];
 export const bookingChannelCodes = ["YOUMUDAO", "CTRIP", "MEITUAN", "WECOM"] as const;
 export type BookingChannelCode = (typeof bookingChannelCodes)[number];
 
+/** Eligibility only. Status, permission, dates and inventory are checked by SHORTEN_STAY. */
+export function supportsLateEarlyCheckout(order: {
+  booking_channel_code?: string | null;
+  stay_type: string;
+  member_id?: string | null;
+  member_contract_id?: string | null;
+}): boolean {
+  return order.booking_channel_code === "WECOM" && order.stay_type !== "FREE"
+    && order.member_id == null && order.member_contract_id == null;
+}
+
 export const createOrderPricingBasisCodes = [
   "POLICY",
   "CHANNEL_CONTRACT",
