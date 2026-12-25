@@ -2,6 +2,18 @@
 
 每个部署版本使用独立 Git 标签和 GitHub Release，优化说明与升级说明随代码保存。版本规则及发布步骤见 [发布约定](docs/releases/README.md)。
 
+## [1.36.0](https://github.com/qintopia-agent-studio/GreenPMS/compare/v1.35.0...v1.36.0) (2026-12-25)
+
+
+### Features
+
+* **assistant:** 支持 PMS Copilot 原图问答、续住引导与人工接管 ([#196](https://github.com/qintopia-agent-studio/GreenPMS/issues/196)) ([8a2e828](https://github.com/qintopia-agent-studio/GreenPMS/commit/8a2e8289e05ada738995ee99edeb5958aae7ac19))
+
+
+### Bug Fixes
+
+* **assistant:** 补齐角色授权问答并要求业务变更同步 UI 与 API ([#194](https://github.com/qintopia-agent-studio/GreenPMS/issues/194)) ([71bb9d7](https://github.com/qintopia-agent-studio/GreenPMS/commit/71bb9d725cdeb2e210793d9161f54fafb36e9410))
+
 ## [1.35.0](https://github.com/qintopia-agent-studio/GreenPMS/compare/v1.34.0...v1.35.0) (2026-12-25)
 
 
