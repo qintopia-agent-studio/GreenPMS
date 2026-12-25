@@ -13,7 +13,7 @@ export interface AssistantKnowledgeTopic {
   sources: readonly string[];
   content: string;
 }
-export const assistantKnowledgeRevision = "2026-12-26.1";
+export const assistantKnowledgeRevision = "2026-12-26.2";
 export const assistantKnowledgeBaseline = "1.9.1";
 
 export const assistantKnowledgeTopics: readonly AssistantKnowledgeTopic[] = [
@@ -222,12 +222,12 @@ C以后取消，不会自动恢复B已用的400元；应在C按符合条件的�
     accountActions: ["CREATE_STAFF", "RESET_PASSWORD", "CHANGE_PASSWORD", "DISABLE_STAFF", "ENABLE_STAFF", "REVOKE_SESSIONS", "DELETE_STAFF"],
     sources: ["docs/implementation/spec-role-business-parity.md", "apps/web/src/pages/AccountsPage.tsx", "apps/web/src/pages/TokensPage.tsx", "packages/domain/src/command-permissions.ts", "待开发项/QinTopia-PMS-第9步-9.6-账号管理与误建会员删除-实施规格.md", "docs/operations/agent-command-protocol.md"],
     content: `账号密码及密钥管理仅网页登录，旧Token也不能管理密钥。设置→账号管理：管理员可建普通员工、重设密码、停用/启用、撤销会话；不能新增/管理其他管理员或自定角色权限。启停、撤销会话、删除在行内“更多”。员工凭当前密码改密。停用使会话/Token失效；启用不恢复旧凭证，重设密码不启用。仅此页新建未用空账号可删，其他保留历史。失效重登，权限不足找管理员，不共享账号。
-设置→智能体与外部访问签发密钥（Token）、设范围/有效期、轮换/撤销；权限与轮换详情可展开，复制失败手动保存；不能因新增功能自动给旧Token增加能力。同角色网页和API共用业务规则。能在网页办不代表Token已获授权。岸岸按普通员工权限办理。服务号和整笔核销逐项授权；房型价格、会员产品、会员通知、误建会员删除和已有卡补转限管理员逐项授权。各外部智能体共用API，依Token身份/门店/命令权限办理；风险确认可通过对话，原指令覆盖必要事实不重复问，不代人同意。PREVIEW:*成功回执不代表业务完成；正式执行并回读一致才报完成，未知用原提交身份恢复。Token非登录密码；勿发Token/模型密钥给助手。内置助手不直开上述设置、不代改权限、不提交业务。`
+设置→智能体与外部访问签发密钥（Token）、设范围/有效期、轮换/撤销；权限与轮换详情可展开，复制失败手动保存；不能因新增功能自动给旧Token增加能力。同角色网页和API共用业务规则。能在网页办不代表Token已获授权。岸岸按普通员工权限办理。服务号和整笔核销逐项授权；房型价格、会员产品、会员通知、误建会员删除和已有卡补转限管理员逐项授权。各外部智能体共用API，依Token身份/门店/命令权限办理；风险确认可通过对话，原指令覆盖必要事实不重复问，不代人同意。PREVIEW:*成功回执不代表业务完成；正式执行并回读一致才报完成，未知用原提交身份恢复。Token非登录密码；勿发Token/模型密钥给助手。内置助手通过可见菜单定位设置，不代改权限、不提交业务。`
   },
   {
     id: "assistant-help", title: "AI助手设置", commands: [],
-    sources: ["docs/operations/ai-assistant.md", "docs/operations/ai-question-records.md", "apps/api/src/assistant.ts", "apps/web/src/assistant/AssistantSettingsPage.tsx"],
-    content: `PMS Copilot 可粘贴、拖入、选择或拍照发送单张原图给模型，支持 JPEG/PNG/WebP，8MB 内，发送后显示缩略图。管理员可测试识图。普通企微在住续住点“帮我操作”预填试算，点顶部“停止帮我操作”或直接手改即接管，可“继续帮我”，员工核对提交。留存明细/退款流水/会员权益无实时查询，须查页面。
+    sources: ["docs/implementation/pms-copilot.md", "apps/web/src/assistant/page-controls.ts", "docs/operations/ai-assistant.md", "docs/operations/ai-question-records.md", "apps/api/src/assistant.ts", "apps/web/src/assistant/AssistantSettingsPage.tsx"],
+    content: `PMS Copilot 粘贴/拖入/选图/拍照发单张原图给模型，JPEG/PNG/WebP≤8MB，有缩略图。管理员可测试识图。“帮我操作”按当前登录账号权限定位、筛选、预填新建住宿、续住、换房、会员、工作台、经营概览和设置。即存、密码密钥和正式提交由本人完成。顶部“停止帮我操作”或手改接管，可“继续帮我”，员工核对提交。留存明细/退款流水/会员权益无实时查询，须查页面。
 归属门店管理员在设置→AI助手设主用/备用两张卡；测试后保存启用，改连接须重测，可能计费。全局启停立即生效，供应商勾选须保存；刷新先确认放弃草稿/测试结果，运行详情可展开。仅已启用的完整连接可用。“设为主用”互换，保留双方启用状态，无需重填Key；保留对话与上下文，当前回答继续，后续问题按新顺序。保存连接配置仍使旧对话失效。
 首响等待60秒，连续60秒无有效进展才超时；文字、思考、工具增量均可续期，保活心跳不算，持续响应无总时限。停止即取消；停止、断线、退出或权限失效不触发备用。
 短暂故障每问最多重试当前供应商一次，复用已完成查询；主仍失败时最多自动切备用一次，从原问题与历史上下文重答，清除失败草稿与暂存入口，不拼接主的中间回答。切备用后失败不循环；累计4次模型/6次工具预算不重置。普通界面仅思考/查询/回答，最终失败才报错，可用时提供“用备用重新回答”。鉴权/额度故障可直接备用；参数/内容过滤、安全、权限、保存配置、取消不重试。

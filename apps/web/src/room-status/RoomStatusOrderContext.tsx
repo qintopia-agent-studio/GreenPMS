@@ -182,7 +182,7 @@ function ArrangementIntervals({
       return <li key={`${interval.inventoryUnitId}:${interval.arrivalDate}:${interval.departureDate}`}>
         <strong>{arrangement.intervals.length > 1 ? `第 ${index + 1} 段 · ` : ""}{unit ? `${unit.code} ${unit.name}` : "房源名称暂不可用"}</strong>
         <span>{formatDate(interval.arrivalDate)} 至 {formatDate(interval.departureDate)}</span>
-        <button type="button" className="room-status-text-button" onClick={() => onLocateRange(interval)}><Crosshair aria-hidden="true" size={15} />{actionLabel}</button>
+        <button data-copilot="open" type="button" className="room-status-text-button" onClick={() => onLocateRange(interval)}><Crosshair aria-hidden="true" size={15} />{actionLabel}</button>
       </li>;
     })}
   </ol>;
@@ -333,7 +333,7 @@ export function RoomStatusOrderContext({
           {heldMembershipSummary ? <p>{heldMembershipSummary}</p> : null}
         </div>
         {onOpenMember
-          ? <button type="button" className="room-status-text-button" onClick={() => onOpenMember(memberProfileTarget)}>查看会员档案<ArrowRight aria-hidden="true" size={15} /></button>
+          ? <button data-copilot="open" type="button" className="room-status-text-button" onClick={() => onOpenMember(memberProfileTarget)}>查看会员档案<ArrowRight aria-hidden="true" size={15} /></button>
           : <Link className="room-status-text-button" to={`/members?memberId=${encodeURIComponent(memberProfileTarget.memberId)}&contractId=${encodeURIComponent(memberProfileTarget.contractId)}`}>查看会员档案<ArrowRight aria-hidden="true" size={15} /></Link>}
       </section> : null}
 
@@ -361,7 +361,7 @@ export function RoomStatusOrderContext({
             <li key={occupant.id}>
               <div><strong>{occupantLabel(occupant)}</strong><span>{occupant.role === "PRIMARY" ? "主要联系人" : `同行人 ${Math.max(1, occupant.ordinal - 1)}`}</span></div>
               <small>{occupant.fullName || "姓名未记录"}{occupant.phone ? ` · ${occupant.phone}` : ""}</small>
-              {canCorrectOccupants ? <button type="button" className="room-status-text-button" disabled={writeBlocked} onClick={() => onCorrectOccupant(occupant)}><FilePenLine aria-hidden="true" size={15} />更正资料</button> : null}
+              {canCorrectOccupants ? <button data-copilot="open" type="button" className="room-status-text-button" disabled={writeBlocked} onClick={() => onCorrectOccupant(occupant)}><FilePenLine aria-hidden="true" size={15} />更正资料</button> : null}
             </li>
           ))}
         </ol>
@@ -407,7 +407,7 @@ export function RoomStatusOrderContext({
                 {item.fundsSummary.refundReferenceAmount.minorUnits > 0 ? <span>退款参考 {formatMoney(item.fundsSummary.refundReferenceAmount)} · 目前尚未登记退款</span> : null}
               </>}
               <small>{item.actor?.displayName ?? "系统记录"} · {formatDateTime(item.recordedAt)}</small>
-              {item.after.intervals.map((interval, intervalIndex) => <button key={`${interval.inventoryUnitId}:${interval.arrivalDate}`} type="button" className="room-status-text-button" onClick={() => onLocateRange(interval)}><Crosshair aria-hidden="true" size={15} />{item.after.intervals.length > 1 ? `定位调整后第 ${intervalIndex + 1} 段` : "定位调整后安排"}</button>)}
+              {item.after.intervals.map((interval, intervalIndex) => <button data-copilot="open" key={`${interval.inventoryUnitId}:${interval.arrivalDate}`} type="button" className="room-status-text-button" onClick={() => onLocateRange(interval)}><Crosshair aria-hidden="true" size={15} />{item.after.intervals.length > 1 ? `定位调整后第 ${intervalIndex + 1} 段` : "定位调整后安排"}</button>)}
             </li>;
           })}
         </ol>
@@ -449,16 +449,16 @@ export function RoomStatusOrderContext({
             ? <InfoHint text={dateActionBlockedReasons.join("；")} label="订单操作说明" />
             : null}
         </div>
-        {primaryActionPlacement === "CONTENT" ? <button type="button" className="room-status-button" onClick={() => onOpenOrder()}>查看完整订单<ArrowRight aria-hidden="true" size={16} /></button> : null}
+        {primaryActionPlacement === "CONTENT" ? <button data-copilot="open" type="button" className="room-status-button" onClick={() => onOpenOrder()}>查看完整订单<ArrowRight aria-hidden="true" size={16} /></button> : null}
         {fulfillmentActions.length || lifecycleActions.length || dateActions.length || departureAdjustmentAction || moveUnitEnabled || routedActions.length || stayMembershipUpgradeVisible ? <ul>
-          {fulfillmentActions.map((action) => <li key={action.code}><button type="button" className="room-status-button" disabled={writeBlocked} data-room-status-action-mode="inline" onClick={() => onFulfillmentAction(action.code)}>{actionLabels[action.code]}</button></li>)}
-          {dateActions.map((action) => <li key={action.code}><button type="button" className="room-status-button" disabled={writeBlocked} data-room-status-action={action.code} data-room-status-action-mode="inline" onClick={() => onDateAction?.(action.code, "DATE_CHANGE")}>{actionLabels[action.code]}</button></li>)}
-          {departureAdjustmentAction ? <li><button type="button" className="room-status-button" disabled={writeBlocked} data-room-status-action="ADJUST_DEPARTURE" data-room-status-action-mode="inline" onClick={() => onDateAction?.(departureAdjustmentAction, "ADJUST_DEPARTURE")}>调整退房日期</button></li> : null}
-          {moveUnitEnabled ? <li><button type="button" className="room-status-button" disabled={writeBlocked} data-room-status-action="MOVE_UNIT" data-room-status-action-mode="inline" onClick={onMoveUnit}>换房</button></li> : null}
-          {lifecycleActions.map((action) => <li key={action.code}><button type="button" className="room-status-button" disabled={writeBlocked || !onLifecycleAction} data-room-status-action={action.code} data-room-status-action-mode="inline" onClick={() => onLifecycleAction?.(action.code)}>{actionLabels[action.code]}</button></li>)}
-          {routedActions.map((action) => <li key={action.code}><button type="button" className="room-status-button" data-room-status-action-mode="order-detail" onClick={() => onOpenOrder(action.code)}>{actionLabels[action.code]}<ArrowRight aria-hidden="true" size={16} /></button></li>)}
+          {fulfillmentActions.map((action) => <li key={action.code}><button data-copilot="open" type="button" className="room-status-button" disabled={writeBlocked} data-room-status-action-mode="inline" onClick={() => onFulfillmentAction(action.code)}>{actionLabels[action.code]}</button></li>)}
+          {dateActions.map((action) => <li key={action.code}><button data-copilot="open" type="button" className="room-status-button" disabled={writeBlocked} data-room-status-action={action.code} data-room-status-action-mode="inline" onClick={() => onDateAction?.(action.code, "DATE_CHANGE")}>{actionLabels[action.code]}</button></li>)}
+          {departureAdjustmentAction ? <li><button data-copilot="open" type="button" className="room-status-button" disabled={writeBlocked} data-room-status-action="ADJUST_DEPARTURE" data-room-status-action-mode="inline" onClick={() => onDateAction?.(departureAdjustmentAction, "ADJUST_DEPARTURE")}>调整退房日期</button></li> : null}
+          {moveUnitEnabled ? <li><button data-copilot="open" type="button" className="room-status-button" disabled={writeBlocked} data-room-status-action="MOVE_UNIT" data-room-status-action-mode="inline" onClick={onMoveUnit}>换房</button></li> : null}
+          {lifecycleActions.map((action) => <li key={action.code}><button data-copilot="open" type="button" className="room-status-button" disabled={writeBlocked || !onLifecycleAction} data-room-status-action={action.code} data-room-status-action-mode="inline" onClick={() => onLifecycleAction?.(action.code)}>{actionLabels[action.code]}</button></li>)}
+          {routedActions.map((action) => <li key={action.code}><button data-copilot="open" type="button" className="room-status-button" data-room-status-action-mode="order-detail" onClick={() => onOpenOrder(action.code)}>{actionLabels[action.code]}<ArrowRight aria-hidden="true" size={16} /></button></li>)}
           {stayMembershipUpgradeVisible && stayMembershipUpgradeAction ? <li>
-            <button
+            <button data-copilot="open"
               type="button"
               className="room-status-button"
               disabled={writeBlocked || !stayMembershipUpgradeAction.enabled}

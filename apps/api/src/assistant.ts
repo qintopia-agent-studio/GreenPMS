@@ -3,7 +3,7 @@ import { validateAssistantImage, visionChallenge } from "./assistant-image.ts";
 import { membershipProductsForProperty, membershipVersion } from "../../../packages/db/src/membership-catalog.ts";
 import { randomUUID } from "node:crypto";
 import { setTimeout as retryDelay } from "node:timers/promises";
-import { buildAssistantSystemPrompt } from "./assistant-prompt.ts";
+import { buildAssistantSystemPrompt, pagePlannerPrompt } from "./assistant-prompt.ts";
 import { paymentAllocationEnabled } from "../../../packages/db/src/payment-allocation.ts";
 import { Type, type TSchema } from "@sinclair/typebox";
 import { Value } from "@sinclair/typebox/value";
@@ -31,7 +31,7 @@ const text = (maxLength = 120) => Type.String({ maxLength });
 const querySchema = Type.Object({ propertyId: Id }, { additionalProperties: false });
 const settingsSchema = Type.Object({ propertyId: Id, expectedVersion: Type.Integer({ minimum: 0 }), enabled: Type.Boolean(), baseUrl: Type.String({ minLength: 1, maxLength: 2048 }), model: Type.String({ minLength: 1, maxLength: 120, pattern: "\\S" }), apiKey: Type.Optional(Type.String({ minLength: 1, maxLength: 4096, pattern: "^[^\\s]+$" })), provider: Type.Optional(Type.Union([Type.Literal("primary"), Type.Literal("backup")])), name: Type.Optional(Type.String({ minLength: 1, maxLength: 80, pattern: "\\S" })), providerEnabled: Type.Optional(Type.Boolean()), testToken: Type.Optional(Type.String({ maxLength: 100 })) }, { additionalProperties: false });
 const testSchema = Type.Object({ ...settingsSchema.properties, vision: Type.Optional(Type.Boolean()) }, { additionalProperties: false });
-const chatSchema = Type.Object({ image: Type.Optional(Type.String({ minLength: 1, maxLength: 11_185_000 })), propertyId: Id, message: Type.String({ minLength: 1, maxLength: 4000, pattern: "\\S" }), conversationId: Type.Optional(Id), page: text(200), orderId: Type.Optional(Id), source: Type.Optional(Type.Union([Type.Literal("USER"), Type.Literal("SUGGESTION"), Type.Literal("UNKNOWN")])), useBackup: Type.Optional(Type.Boolean()) }, { additionalProperties: false });
+const chatSchema = Type.Object({ screen: Type.Optional(Type.String({ minLength: 2, maxLength: 28000 })), image: Type.Optional(Type.String({ minLength: 1, maxLength: 11_185_000 })), propertyId: Id, message: Type.String({ minLength: 1, maxLength: 4000, pattern: "\\S" }), conversationId: Type.Optional(Id), page: text(200), orderId: Type.Optional(Id), source: Type.Optional(Type.Union([Type.Literal("USER"), Type.Literal("SUGGESTION"), Type.Literal("UNKNOWN")])), useBackup: Type.Optional(Type.Boolean()) }, { additionalProperties: false });
 const failures = { 400: ErrorResponse, 401: ErrorResponse, 403: ErrorResponse, 404: ErrorResponse, 409: ErrorResponse, 429: ErrorResponse, 500: ErrorResponse };
 const providerResponse = Type.Object({ name: Type.String(), enabled: Type.Boolean(), baseUrl: Type.String(), model: Type.String(), hasKey: Type.Boolean(), testedAt: Type.Union([Type.String(), Type.Null()]) });
 const routingResponse = Type.Object({ state: Type.Union(["primary", "backup", "checking", "unavailable"].map(value => Type.Literal(value))), retryAfter: Type.Union([Type.String(), Type.Null()]), lastFailure: Type.Union([Type.String(), Type.Null()]), lastCheckedAt: Type.Union([Type.String(), Type.Null()]) });
@@ -53,7 +53,7 @@ const descriptions: Record<keyof typeof toolSchemas, string> = {
   search_members: "按姓名、昵称或手机号搜索当前门店会员，最多20条，隐藏证件和完整手机号。",
   availability: "查询指定入住到离店日期（不含离店日）的可用房间和床位；最多31晚，只读、不预订。",
   order_details: "读取当前门店订单摘要及当前可用操作；涉及此单金额和可操作性必须先读。",
-  open_entry: "当用户要求操作帮助或打开入口时，直接打开正式页面/表单并附操作说明，不提交。订单操作必须有真实orderId；没有唯一目标时先查询并澄清。一次只打开一个最相关入口。文字或图片明确要续住时用page=order、action=EXTEND_STAY和nights（增加晚数）或departure（新退房日YYYY-MM-DD），reason只填原话中的原因。提供建议，等待点帮我操作。只问规则不调用，只要求打开入口不传续住参数。"
+  open_entry: "仅当要求直接打开入口或需要定位具体订单、会员时提供页面入口。其它任务说明可点帮我操作，尚未打开或执行。订单操作必须有真实orderId；没有唯一目标时先查询并澄清。一次只打开一个最相关入口。文字或图片明确要续住时用page=order、action=EXTEND_STAY和nights（增加晚数）或departure（新退房日YYYY-MM-DD），reason只填原话中的原因。提供建议，等待点帮我操作。只问规则不调用，只要求打开入口不传续住参数。"
 };
 export const assistantTools: ModelTool[] = Object.entries(toolSchemas).map(([name, parameters]) => ({ type: "function", function: { name, description: descriptions[name as keyof typeof descriptions], parameters } }));
 // Value.Check does not install format validators here; date bounds are independently checked below.
@@ -247,6 +247,7 @@ export function registerAssistant(app: FastifyInstance, db: Kysely<Database>, tr
   });
   app.post("/api/v1/assistant/chat", { bodyLimit: 12 * 1024 * 1024, validatorCompiler: guard(chatSchema), config: { compress: false, rateLimit: { max: 20, timeWindow: "1 minute" } }, schema: { tags: ["queries"], body: chatSchema, response: { 200: Type.Object({ conversationId: Id, text: Type.String(), entries: Type.Array(entrySchema), questionId: Type.Optional(Id) }), ...failures } } }, async (request, reply) => {
     const body = request.body as AssistantChatRequest, principal = await currentUser(db, request, body.propertyId);
+    if (body.screen && (!body.conversationId || body.image)) throw aiError("请先发送本轮需求，再开始界面操作。");
     if (body.image) await validateAssistantImage(body.image);
     const startedAt = Date.now(), id = body.conversationId ?? randomUUID(), toolsUsed = new Set<string>();
     const knownConversation = conversations.get(id);
@@ -259,7 +260,7 @@ export function registerAssistant(app: FastifyInstance, db: Kysely<Database>, tr
       progress();
       return result;
     };
-    const questionRecord = beginAssistantQuestion(db, app.log, principal, body, recordConversation);
+    const questionRecord = body.screen ? Promise.resolve(undefined) : beginAssistantQuestion(db, app.log, principal, body, recordConversation);
     let questionId: string | undefined;
     let recordedOutcome: "ANSWERED" | "FAILED" = "FAILED", recordedError: string | null = null;
     try {
@@ -321,7 +322,7 @@ export function registerAssistant(app: FastifyInstance, db: Kysely<Database>, tr
       if (name === "open_entry") {
         const page = args.page as AssistantEntry["page"];
         const propose = args.nights !== undefined || args.departure !== undefined || args.reason !== undefined;
-        if (propose && args.action !== "EXTEND_STAY") throw aiError("预填仅支持续住。");
+        if (propose && args.action !== "EXTEND_STAY") throw aiError("增加晚数和新退房日期只用于续住建议。");
         if (body.image && !propose) return { opened: false, message: "图片仅供参考，先向员工说明，不自动打开入口。" };
         if (args.action && page !== "order" || args.orderId && page !== "order" || args.memberId && page !== "members") throw aiError("操作入口参数不匹配。");
         let entry: AssistantEntry;
@@ -348,8 +349,14 @@ export function registerAssistant(app: FastifyInstance, db: Kysely<Database>, tr
               if (!to) return { suggested: false, message: "请核对新退房日期与增加的晚数。" };
               const plan = { propertyId: body.propertyId, orderId: args.orderId, unitId, revisionId: view.order.current_revision_id ?? "",
                 room, from, to, reason: args.reason?.trim() ?? "" };
-              if (!extensionEligible(view, plan))
-                return { suggested: false, message: "此单或日期不符合普通企微直订按政策价续住条件，请人工核对。" };
+              if (!extensionEligible(view, plan)) {
+                if (!to || to <= from || view.order.status !== "CHECKED_IN" || view.effectiveArrangement.businessDate > from)
+                  return { suggested: false, message: "请核对在住状态和有效退房日期。" };
+                // Special pricing and membership must use the full adjustment
+                // form. The page planner can guide it without assuming a price.
+                entries.push(entry);
+                return { suggested: true, room, from, to, message: "请点帮我操作，按原页面核对渠道价格、会员权益和特殊条件。尚未试算或提交。" };
+              }
               entry.extension = plan;
               entries.push(entry);
               return { suggested: true, room, from, to, reason: plan.reason, message: "已准备建议，待员工点帮我操作。尚未打开、试算或提交。" };
@@ -374,8 +381,11 @@ export function registerAssistant(app: FastifyInstance, db: Kysely<Database>, tr
       lifetime.start();
       if (router.needsProbe(settings)) void router.probe(settings, signal => runRecovery(settings, signal));
       const today = await wait(propertyLocalToday(db, body.propertyId));
-      const membershipProducts = await wait(membershipProductsForProperty(db, body.propertyId));
-      const messages: ModelMessage[] = [{ role: "system", content: buildAssistantSystemPrompt({
+      const membershipProducts = body.screen ? [] : await wait(membershipProductsForProperty(db, body.propertyId));
+      const messages: ModelMessage[] = body.screen ? [
+        { role: "system", content: pagePlannerPrompt(today, principal.propertyAccess.get(body.propertyId) === "WRITE") },
+        { role: "user", content: JSON.stringify({ conversation: conversation.messages.slice(-8), screen: body.screen }) }
+      ] : [{ role: "system", content: buildAssistantSystemPrompt({
         membershipProducts: membershipProducts.map(membershipVersion), today, page: body.page, ...(body.orderId ? { orderId: body.orderId } : {}), paymentAllocationEnabled: paymentAllocationEnabled()
       }) }, ...conversation.messages, { role: "user", content: body.message, ...(body.image ? { image: body.image } : {}) }];
       // Only successful earlier conversation turns survive a provider hand-off.
@@ -393,7 +403,7 @@ export function registerAssistant(app: FastifyInstance, db: Kysely<Database>, tr
         lifetime.signal.addEventListener("abort", cancelAttempt, { once: true });
         if (lifetime.signal.aborted) cancelAttempt();
         try {
-          response = await wait(transport({ ...providerCredentials(settings, selectedProvider), messages, tools: assistantTools, signal: attempt.signal,
+          response = await wait(transport({ ...providerCredentials(settings, selectedProvider), messages, tools: body.screen ? [] : assistantTools, signal: attempt.signal,
             onProgress: async () => {
               attempt.signal.throwIfAborted(); progress();
               // Reasoning/tool-only streams and legacy JSON callers also need live authorization.
@@ -448,11 +458,12 @@ export function registerAssistant(app: FastifyInstance, db: Kysely<Database>, tr
           const answer = response.content?.trim(); if (!answer) throw aiError("模型未返回回答，请重试。");
           const result: AssistantChatReply = { conversationId: id, text: answer, entries: entries.slice(-1), ...(questionId ? { questionId } : {}) };
           await lifetime.emit({ type: "done", result });
-          conversation.messages = [...conversation.messages, { role: "user", content: body.message }, { role: "assistant", content: answer }].slice(-12) as ModelMessage[];
+          if (!body.screen) conversation.messages = [...conversation.messages, { role: "user", content: body.message }, { role: "assistant", content: answer }].slice(-12) as ModelMessage[];
           conversation.expiresAt = Date.now() + 900_000;
           recordedOutcome = "ANSWERED";
           return lifetime.streaming ? reply : result;
         }
+        if (body.screen) throw aiError("界面操作不能调用工具，请重新开始。");
         messages.push({ role: "assistant", content: response.content, ...(response.reasoning_content ? { reasoning_content: response.reasoning_content } : {}), tool_calls: response.tool_calls });
         for (const tool of response.tool_calls) {
           if (++calls > 6) throw aiError("本轮查询步骤过多，请把需求拆成更具体的问题。");

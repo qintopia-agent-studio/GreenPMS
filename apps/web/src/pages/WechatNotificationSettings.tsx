@@ -73,13 +73,13 @@ function TemplateEditor({
       <p>模板标题与字段来自微信公众平台，请按审核通过的字段名对应下方内容。</p>
       <label>
         微信模板 ID
-        <input value={value.id} maxLength={160} onChange={(e) => change({ ...value, id: e.target.value })} />
+        <input data-copilot="draft" value={value.id} maxLength={160} onChange={(e) => change({ ...value, id: e.target.value })} />
       </label>
       <div className="wx-fields">
         {fields[kind].map((f) => (
           <label key={f}>
             {noticeFieldNames[f]}字段
-            <input
+            <input data-copilot="draft"
               placeholder={examples[f]}
               value={value.keys[f] ?? ""}
               maxLength={32}
@@ -93,7 +93,7 @@ function TemplateEditor({
         {kind === "booking" && Object.keys(preview).length > 0 && (
           <label>
             预览排房结果
-            <select value={sampleStatus} onChange={(e) => setSampleStatus(e.target.value)}>
+            <select data-copilot="draft" value={sampleStatus} onChange={(e) => setSampleStatus(e.target.value)}>
               <option>已确认</option>
               <option>无法安排</option>
             </select>
@@ -187,7 +187,7 @@ function Editor({ property }: { property: string }) {
       {error && (
         <p role="alert">
           {error}{" "}
-          <button className="button" onClick={() => setReload((n) => n + 1)}>
+          <button data-copilot="open" className="button" onClick={() => setReload((n) => n + 1)}>
             重新读取设置
           </button>
         </p>
@@ -212,7 +212,7 @@ function Editor({ property }: { property: string }) {
           <section className="wx-card">
             <h2>权益到期提醒</h2>
             <label className="wx-switch">
-              <input
+              <input data-copilot="draft"
                 type="checkbox"
                 checked={rules.expiryEnabled}
                 onChange={(e) => setRules({ ...rules, expiryEnabled: e.target.checked })}
@@ -221,14 +221,14 @@ function Editor({ property }: { property: string }) {
             </label>
             <label>
               到期前提醒天数
-              <input value={days} onChange={(e) => setDays(e.target.value)} required />
+              <input data-copilot="draft" value={days} onChange={(e) => setDays(e.target.value)} required />
             </label>
             <TemplateEditor kind="expiry" value={expiry} change={setExpiry} />
           </section>
           <section className="wx-card">
             <h2>住宿预订结果</h2>
             <label className="wx-switch">
-              <input
+              <input data-copilot="draft"
                 type="checkbox"
                 checked={rules.bookingEnabled}
                 onChange={(e) => setRules({ ...rules, bookingEnabled: e.target.checked })}
@@ -240,7 +240,7 @@ function Editor({ property }: { property: string }) {
           <section className="wx-card">
             <h2>首次绑定短信</h2>
             <label className="wx-switch">
-              <input
+              <input data-copilot="draft"
                 type="checkbox"
                 checked={rules.smsEnabled}
                 onChange={(e) => setRules({ ...rules, smsEnabled: e.target.checked })}
@@ -250,7 +250,7 @@ function Editor({ property }: { property: string }) {
             <div className="wx-fields">
               <label>
                 腾讯云审核通过的签名
-                <input
+                <input data-copilot="draft"
                   value={rules.smsSign}
                   maxLength={64}
                   onChange={(e) => setRules({ ...rules, smsSign: e.target.value })}
@@ -258,7 +258,7 @@ function Editor({ property }: { property: string }) {
               </label>
               <label>
                 验证码模板 ID
-                <input
+                <input data-copilot="draft"
                   value={rules.smsTemplate}
                   inputMode="numeric"
                   maxLength={30}

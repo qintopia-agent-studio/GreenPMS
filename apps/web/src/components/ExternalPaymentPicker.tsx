@@ -106,7 +106,7 @@ function PaymentPicker({ propertyId, kind = "COLLECTION", value, onChange, amoun
     setSelected(item); onChange(item.reference, item); setOpen(false); setFull(false);
   }
   const options = (data?.items ?? []).map(item => <li key={item.id}>
-    <button type="button" className="external-payment-option" disabled={!paymentSelectable(item, allocationMode, allowRefundedSource) || disabled}
+    <button data-copilot="open" type="button" className="external-payment-option" disabled={!paymentSelectable(item, allocationMode, allowRefundedSource) || disabled}
       onClick={() => choose(item)}>
       <span className="external-payment-primary"><strong>{item.nickname || "昵称未取得"}</strong>
         <strong>{item.amountMinor === null ? "金额待核实" : formatMinor(item.amountMinor, "CNY")}</strong></span>
@@ -117,14 +117,14 @@ function PaymentPicker({ propertyId, kind = "COLLECTION", value, onChange, amoun
       {full ? <small>编号：{item.reference}{item.originalTransactionReference ? ` · 原收款：${item.originalTransactionReference}` : ""}
         {item.orderId ? ` · 订单：${item.orderId}` : item.membershipOrderId ? ` · 会员订单：${item.membershipOrderId}` : ""}</small> : null}
     </button>
-    {item.kind === "COLLECTION" && item.refundSummary && item.refundSummary.unassignedMinor > 0 && !allowRefundedSource ? <div className="external-payment-refund-notice"><small>这笔收款已有退款尚未归属，请先核对关联退款。</small>{onReconcile ? <button type="button" className="button button-secondary button-small" disabled={disabled} onClick={() => { onReconcile(item); setOpen(false); setFull(false); }}>核对关联退款</button> : null}</div> : null}
+    {item.kind === "COLLECTION" && item.refundSummary && item.refundSummary.unassignedMinor > 0 && !allowRefundedSource ? <div className="external-payment-refund-notice"><small>这笔收款已有退款尚未归属，请先核对关联退款。</small>{onReconcile ? <button data-copilot="open" type="button" className="button button-secondary button-small" disabled={disabled} onClick={() => { onReconcile(item); setOpen(false); setFull(false); }}>核对关联退款</button> : null}</div> : null}
     {allocationMode && "allocations" in item && item.allocations.length ? <details><summary>查看分配明细</summary><ul>{item.allocations.map(part => <li key={part.id}>订单 {part.orderId} · {formatMinor(part.amountMinor, "CNY")} · {part.released ? "已撤销分配" : "有效分配"}</li>)}</ul></details> : null}
     {!full ? <details><summary>查看编号</summary><code>{item.reference}</code></details> : null}
   </li>);
   return <div className="external-payment-picker span-two" data-testid={testId ? `${testId}-picker` : undefined}>
     {data?.enabled ? <>
       <span className="external-payment-label" id={`${listId}-label`}>{title}</span>
-      <button type="button" className="external-payment-trigger" aria-labelledby={`${listId}-label`}
+      <button data-copilot="open" type="button" className="external-payment-trigger" aria-labelledby={`${listId}-label`}
         aria-expanded={open} aria-controls={listId} disabled={disabled} onClick={() => setOpen(!open)}>
         {selected && (selected.reference === value || selected.id === billId) ? paymentOptionText(selected) : value ? `已暂选 · ${value}` : billId ? "正在载入原选流水…" : "按付款人、金额和时间选择"}<span aria-hidden="true">⌄</span>
       </button>
@@ -132,10 +132,10 @@ function PaymentPicker({ propertyId, kind = "COLLECTION", value, onChange, amoun
       {open ? <div className="external-payment-dropdown" id={listId} onKeyDown={event => { if (event.key === "Escape") { event.stopPropagation(); setOpen(false); } }}>
         <ul aria-label="推荐收退款">{options}</ul>
         {!options.length ? <p>暂未找到推荐流水。</p> : null}
-        <button type="button" className="button button-secondary" onClick={() => { setFull(true); setOpen(false); }}>查找完整清单</button>
+        <button data-copilot="open" type="button" className="button button-secondary" onClick={() => { setFull(true); setOpen(false); }}>查找完整清单</button>
       </div> : null}
     </> : <label>{kind === "REFUND" ? "企业微信退款单号" : "企业微信交易单号"}
-      <input value={value} onChange={event => onChange(event.target.value)} required maxLength={200}
+      <input data-copilot="draft" value={value} onChange={event => onChange(event.target.value)} required maxLength={200}
         data-testid={testId} disabled={disabled || !data || failure} />
     </label>}
     {resolveFailure ? <p role="alert">暂时无法核实原选流水，填写内容已保留；核实前不能继续。<button type="button" className="button button-secondary button-small" onClick={() => setResolveAttempt(attempt => attempt + 1)}>重试原选流水</button></p> : null}
@@ -145,18 +145,18 @@ function PaymentPicker({ propertyId, kind = "COLLECTION", value, onChange, amoun
       : data ? "尚未启用流水同步，请填写真实单号。" : "正在读取收退款…"}</small>
     {full ? <Modal title={title + " · 完整清单"} onClose={() => setFull(false)} size="wide" className="external-payment-modal">
       <div className="external-payment-filters">
-        <label>付款人昵称 / 单号<input value={query} maxLength={200} onChange={e => setQuery(e.target.value)} /></label>
-        <label>金额（元）<input type="number" min="0.01" step="0.01" value={filterAmount} onChange={e => setFilterAmount(e.target.value)} /></label>
-        <label>从<input type="date" value={start} onChange={e => setStart(e.target.value)} /></label>
-        <label>至<input type="date" value={end} onChange={e => setEnd(e.target.value)} /></label>
-        <label>处理状态<select value={status} onChange={e => setStatus(e.target.value)}>
+        <label>付款人昵称 / 单号<input data-copilot="draft" value={query} maxLength={200} onChange={e => setQuery(e.target.value)} /></label>
+        <label>金额（元）<input data-copilot="draft" type="number" min="0.01" step="0.01" value={filterAmount} onChange={e => setFilterAmount(e.target.value)} /></label>
+        <label>从<input data-copilot="draft" type="date" value={start} onChange={e => setStart(e.target.value)} /></label>
+        <label>至<input data-copilot="draft" type="date" value={end} onChange={e => setEnd(e.target.value)} /></label>
+        <label>处理状态<select data-copilot="draft" value={status} onChange={e => setStatus(e.target.value)}>
           <option value="AVAILABLE">待匹配</option>{allocationMode ? <option value="PARTIALLY_MATCHED">部分分配</option> : null}<option value="ALL">全部</option><option value="MATCHED">已匹配</option>
         </select></label>
       </div>
       <ul className="external-payment-full-list" aria-label="完整收退款清单">{options}</ul>
       {!options.length ? <p>没有符合条件的流水。</p> : null}
-      {beforeId ? <button type="button" className="button button-secondary" onClick={() => setBeforeId("")}>回到首页</button> : null}
-      {data?.hasMore && data.nextBeforeId ? <button type="button" className="button button-secondary" onClick={() => setBeforeId(data.nextBeforeId!)}>下一页</button> : null}
+      {beforeId ? <button data-copilot="open" type="button" className="button button-secondary" onClick={() => setBeforeId("")}>回到首页</button> : null}
+      {data?.hasMore && data.nextBeforeId ? <button data-copilot="open" type="button" className="button button-secondary" onClick={() => setBeforeId(data.nextBeforeId!)}>下一页</button> : null}
     </Modal> : null}
   </div>;
 }

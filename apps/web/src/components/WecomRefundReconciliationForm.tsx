@@ -63,7 +63,7 @@ export function WecomRefundReconciliationForm({ view, draft, editingDraft, initi
           onResolve={item => { setSource(item); if (item) setSourceReference(item.reference); }}
           onChange={(reference, item) => { setSourceReference(reference); setSourceBillId(item?.id ?? ""); setSource(item); setSourceAmountYuan(item ? collectionAmountMinorToYuanInput(remaining(item)) : ""); setRefunds([{ key: nextKey, billId: "", reference: "", amountYuan: "" }]); setNextKey(value => value + 1); setError(undefined); }} />
         {sourceRecordedMinor > 0 ? <p className="span-two form-field-note" role="status">本订单已登记此原收款 {formatMinor(sourceRecordedMinor, "CNY")}。已登记部分请返回选择已有原收款，只补退款；这里仅补尚未登记的份额，不要重复填写整笔收款。</p> : null}
-        <label>本单补记收款（元）<input inputMode="decimal" value={sourceAmountYuan} onChange={event => setSourceAmountYuan(event.target.value)} data-testid="reconciliation-source-amount" /></label>
+        <label>本单补记收款（元）<input data-copilot="draft" inputMode="decimal" value={sourceAmountYuan} onChange={event => setSourceAmountYuan(event.target.value)} data-testid="reconciliation-source-amount" /></label>
         {source ? <p className="form-field-note">原流水 {formatMinor(source.amountMinor ?? 0, "CNY")} · 尚未分配 {formatMinor(remaining(source), "CNY")}</p> : null}
       </div>
       {sourceBillId ? <div className="reconciliation-refunds">{refunds.map((row, index) => <fieldset key={row.key} className="reconciliation-refund-row">
@@ -73,15 +73,15 @@ export function WecomRefundReconciliationForm({ view, draft, editingDraft, initi
           onResolve={item => update(row.key, { item, ...(item ? { reference: item.reference } : {}) })}
           onChange={(reference, item) => update(row.key, { reference, billId: item?.id ?? "", item,
             amountYuan: item ? collectionAmountMinorToYuanInput(Math.min(remaining(item), Math.max(0, sourceAmount - refunds.filter(other => other.key !== row.key).reduce((total, other) => total + (collectionAmountYuanInputToMinor(other.amountYuan) ?? 0), 0)))) : "" })} />
-        <label>本单第 {index + 1} 笔退款（元）<input inputMode="decimal" value={row.amountYuan} onChange={event => update(row.key, { amountYuan: event.target.value })} data-testid={`reconciliation-refund-amount-${index}`} /></label>
+        <label>本单第 {index + 1} 笔退款（元）<input data-copilot="draft" inputMode="decimal" value={row.amountYuan} onChange={event => update(row.key, { amountYuan: event.target.value })} data-testid={`reconciliation-refund-amount-${index}`} /></label>
         {row.item ? <small>该退款尚未分配 {formatMinor(remaining(row.item), "CNY")}</small> : null}
         {refunds.length > 1 ? <button type="button" className="button button-secondary button-small" onClick={() => setRefunds(rows => rows.filter(other => other.key !== row.key))}>移除第 {index + 1} 笔</button> : null}
       </fieldset>)}
-        <button type="button" className="button button-secondary" disabled={refunds.length >= 50 || Boolean(blocked)} onClick={() => { setRefunds(rows => [...rows, { key: nextKey, billId: "", reference: "", amountYuan: "" }]); setNextKey(value => value + 1); }}>添加另一笔关联退款</button>
+        <button data-copilot="open" type="button" className="button button-secondary" disabled={refunds.length >= 50 || Boolean(blocked)} onClick={() => { setRefunds(rows => [...rows, { key: nextKey, billId: "", reference: "", amountYuan: "" }]); setNextKey(value => value + 1); }}>添加另一笔关联退款</button>
       </div> : null}
       <p className="form-field-note" aria-live="polite">本次补记收款 {formatMinor(sourceAmount, "CNY")} · 退款 {formatMinor(totalRefund, "CNY")} · 净影响 {formatMinor(sourceAmount - totalRefund, "CNY")}</p>
-      <label>退款原因和补记说明<textarea rows={3} value={note} onChange={event => setNote(event.target.value)} required maxLength={1000} data-testid="reconciliation-note" /></label>
-      <div className="form-actions"><button type="button" className="button button-secondary" onClick={() => onBack({ sourceBillId, sourceAmountYuan, refunds: refunds.map(({ billId, amountYuan }) => ({ billId, amountYuan })), note })}>返回选择已有原收款</button><button type="submit" className="button button-primary" disabled={Boolean(blocked)}>下一步</button></div>
+      <label>退款原因和补记说明<textarea data-copilot="draft" rows={3} value={note} onChange={event => setNote(event.target.value)} required maxLength={1000} data-testid="reconciliation-note" /></label>
+      <div className="form-actions"><button data-copilot="open" type="button" className="button button-secondary" onClick={() => onBack({ sourceBillId, sourceAmountYuan, refunds: refunds.map(({ billId, amountYuan }) => ({ billId, amountYuan })), note })}>返回选择已有原收款</button><button data-copilot="open" type="submit" className="button button-primary" disabled={Boolean(blocked)}>下一步</button></div>
     </form>
   </Modal>;
 }

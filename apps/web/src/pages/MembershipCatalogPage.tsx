@@ -42,26 +42,26 @@ function Editor({ entry, copy, rooms, draft, onSubmit, onClose }: { entry?: Memb
       <InlineError error={error} />
       <div className="field">
         <div className="membership-field-heading"><label htmlFor="membership-name">产品名称</label><InfoHint label="会员产品修改说明" text="只影响此后新建订单；已建订单与已售权益保持原规格。" /></div>
-        <input id="membership-name" required maxLength={100} value={name} onChange={e=>setName(e.target.value)} />
+        <input data-copilot="draft" id="membership-name" required maxLength={100} value={name} onChange={e=>setName(e.target.value)} />
       </div>
       <div className="catalog-form-pair">
-        <label className="field"><span>售价（元）</span><input required inputMode="numeric" value={price} onChange={e=>setPrice(e.target.value)} /></label>
+        <label className="field"><span>售价（元）</span><input data-copilot="draft" required inputMode="numeric" value={price} onChange={e=>setPrice(e.target.value)} /></label>
         <div className="field">
           <div className="membership-field-heading"><label htmlFor="membership-units">总夜数</label><InfoHint label="总夜数说明" text="所选房型共享这份总额度。整房按间夜、床位按床夜计算，不是每种房型各有一份额度。" /></div>
-          <input id="membership-units" required inputMode="numeric" value={units} onChange={e=>setUnits(e.target.value)} />
+          <input data-copilot="draft" id="membership-units" required inputMode="numeric" value={units} onChange={e=>setUnits(e.target.value)} />
         </div>
       </div>
       <fieldset className="membership-scope">
         <legend><span>适用房型</span><InfoHint label="适用房型说明" text="可选择多个房型，共享总夜数。整房与床位不能混选。" /></legend>
         <div className="membership-scope-options">{rooms.types.filter(t=>t.active).map(t=><label key={t.code} className={`membership-scope-option${scope.includes(t.code) ? " is-selected" : ""}`}>
-          <input type="checkbox" aria-label={`${t.name}（${t.saleMode==="ROOM"?"间夜":"床夜"}）`} checked={scope.includes(t.code)} onChange={e=>setScope(e.target.checked?[...scope,t.code]:scope.filter(code=>code!==t.code))}/>
+          <input data-copilot="draft" type="checkbox" aria-label={`${t.name}（${t.saleMode==="ROOM"?"间夜":"床夜"}）`} checked={scope.includes(t.code)} onChange={e=>setScope(e.target.checked?[...scope,t.code]:scope.filter(code=>code!==t.code))}/>
           <span>{t.name}</span><small>{t.saleMode==="ROOM"?"间夜":"床夜"}</small>
         </label>)}</div>
       </fieldset>
       <div className="field">
         <div className="membership-field-heading"><label htmlFor="membership-period">有效期</label><InfoHint label="有效期说明" text="从会员生效日一次加上指定的月数或年数；目标月没有对应日期时取月底，到期当天仍可使用。" /></div>
-        <div className="membership-period"><input id="membership-period" required inputMode="numeric" value={period} onChange={e=>setPeriod(e.target.value)} />
-          <select aria-label="期限单位" value={periodUnit} onChange={e=>setPeriodUnit(e.target.value)}><option value="M">个月</option><option value="Y">年</option></select></div>
+        <div className="membership-period"><input data-copilot="draft" id="membership-period" required inputMode="numeric" value={period} onChange={e=>setPeriod(e.target.value)} />
+          <select data-copilot="draft" aria-label="期限单位" value={periodUnit} onChange={e=>setPeriodUnit(e.target.value)}><option value="M">个月</option><option value="Y">年</option></select></div>
       </div>
     </form></Modal>;
 
@@ -84,7 +84,7 @@ export function MembershipCatalogPage() {
   function submit(input:MembershipCatalogInput) { setRecovering(false);setCommand({commandType:"MANAGE_MEMBERSHIP_CATALOG",input:{...input},title:"核对会员产品",
     description:"核对完整规格及影响，填写原因后确认。",initialReason:{code:"MEMBERSHIP_CATALOG_CHANGE",note:draftReason}}); }
   if(!canManage)return <EmptyState title="仅管理员可管理会员产品" detail="普通工作人员可在会员页面办理在售产品。"/>;
-  return <div className="membership-catalog-page"><header className="page-heading membership-page-heading"><div className="membership-page-title"><h1>会员产品</h1><InfoHint label="会员产品说明" text="配置会员售价、房型、总夜数和有效期。修改和停售只影响此后的新订单，已建订单及已售权益保持原规格。" /></div><div className="page-heading-actions catalog-page-actions"><button className="button button-secondary" disabled={loading} onClick={()=>void refresh()}>刷新</button><button className="button button-primary" disabled={blocked} onClick={()=>{setDraft(undefined);setDraftReason("");setEditor({});}}>新增产品</button></div></header>
+  return <div className="membership-catalog-page"><header className="page-heading membership-page-heading"><div className="membership-page-title"><h1>会员产品</h1><InfoHint label="会员产品说明" text="配置会员售价、房型、总夜数和有效期。修改和停售只影响此后的新订单，已建订单及已售权益保持原规格。" /></div><div className="page-heading-actions catalog-page-actions"><button data-copilot="open" className="button button-secondary" disabled={loading} onClick={()=>void refresh()}>刷新</button><button data-copilot="open" className="button button-primary" disabled={blocked} onClick={()=>{setDraft(undefined);setDraftReason("");setEditor({});}}>新增产品</button></div></header>
     {notice?<p className="catalog-notice" role="status">{notice}</p>:null}<InlineError error={error}/>
     {recovery.pending ? <CommandRecoveryBar recovery={recovery.pending} businessFacing onOpen={()=>{if(recovery.pending){setCommand(recoveryCommandRequest(recovery.pending));setRecovering(true);}}}/> : null}
     {recovery.canDiscardCorrupt ? <DamagedCommandRecoveryNotice error={recovery.error} onDiscard={recovery.discardCorruptAfterReview}/> : <InlineError error={recovery.error}/>}
@@ -108,9 +108,9 @@ export function MembershipCatalogPage() {
           <td role="cell" className="membership-product-scope"><span className="membership-cell-label">适用房型</span>{entry.current.allowedRoomTypeCodes.map(code=><span className="membership-room-type" key={code}>{rooms?.types.find(type=>type.code===code)?.name ?? code}</span>)}</td>
           <td role="cell" className="membership-product-validity"><span className="membership-cell-label">有效期</span>{membershipPeriodLabel(entry.current.validityPeriod)}</td>
           <td role="cell" className="membership-product-actions"><div className="membership-row-actions">
-            <button className="membership-row-button membership-row-edit" disabled={blocked} onClick={()=>{setDraft(undefined);setDraftReason("");setEditor({entry});}}>编辑</button>
-            <button className="membership-row-button" disabled={blocked} onClick={()=>{setDraft(undefined);setDraftReason("");setEditor({entry,copy:true});}}>复制</button>
-            <button className="membership-row-button" disabled={blocked} onClick={()=>submit({propertyId,expectedRoomCatalogVersion:rooms!.version,action:"SET_SALE_STATUS",code:entry.code,expectedRevision:entry.revision,saleStatus:entry.saleStatus==="ON_SALE"?"OFF_SALE":"ON_SALE"})}>{entry.saleStatus==="ON_SALE"?"停售":"恢复销售"}</button>
+            <button data-copilot="open" className="membership-row-button membership-row-edit" disabled={blocked} onClick={()=>{setDraft(undefined);setDraftReason("");setEditor({entry});}}>编辑</button>
+            <button data-copilot="open" className="membership-row-button" disabled={blocked} onClick={()=>{setDraft(undefined);setDraftReason("");setEditor({entry,copy:true});}}>复制</button>
+            <button data-copilot="open" className="membership-row-button" disabled={blocked} onClick={()=>submit({propertyId,expectedRoomCatalogVersion:rooms!.version,action:"SET_SALE_STATUS",code:entry.code,expectedRevision:entry.revision,saleStatus:entry.saleStatus==="ON_SALE"?"OFF_SALE":"ON_SALE"})}>{entry.saleStatus==="ON_SALE"?"停售":"恢复销售"}</button>
           </div></td>
         </tr>)}</tbody>
       </table>

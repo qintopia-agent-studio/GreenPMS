@@ -178,7 +178,7 @@ export function TodayPage() {
     <div className="today-page">
       <header className="page-heading page-heading-actions">
         <div><p className="eyebrow">前台日常</p><h1>工作台</h1></div>
-        <div className="today-date"><CalendarDays aria-hidden="true" size={17} /><label><span className="sr-only">营业日期</span><input type="date" value={browsingDate} onChange={(event) => { if (event.target.value) { dateEdited.current = true; setBrowsingDate(event.target.value); } }} /></label><button className="button button-secondary button-small" type="button" onClick={() => { dateEdited.current = false; setBrowsingDate(currentBusinessDate); }}>今天</button><button className="icon-button" type="button" onClick={() => setRefreshToken((value) => value + 1)} aria-label="刷新工作台" title="刷新"><RefreshCw className={loading || exceptions.state.loading || paymentReconciliation.state.loading ? "spin" : ""} aria-hidden="true" size={18} /></button></div>
+        <div className="today-date"><CalendarDays aria-hidden="true" size={17} /><label><span className="sr-only">营业日期</span><input data-copilot="draft" type="date" value={browsingDate} onChange={(event) => { if (event.target.value) { dateEdited.current = true; setBrowsingDate(event.target.value); } }} /></label><button data-copilot="open" className="button button-secondary button-small" type="button" onClick={() => { dateEdited.current = false; setBrowsingDate(currentBusinessDate); }}>今天</button><button data-copilot="open" className="icon-button" type="button" onClick={() => setRefreshToken((value) => value + 1)} aria-label="刷新工作台" title="刷新"><RefreshCw className={loading || exceptions.state.loading || paymentReconciliation.state.loading ? "spin" : ""} aria-hidden="true" size={18} /></button></div>
       </header>
       <InlineError error={recoveryError} title="恢复记录未收口" />
       {commandRecovery.canDiscardCorrupt
@@ -189,15 +189,15 @@ export function TodayPage() {
       {commandRecovery.pending && recoveryPendingAllowed ? <CommandRecoveryBar recovery={commandRecovery.pending} onOpen={openRecoveryDialog} testId="today-command-recovery" /> : null}
       {commandRecovery.pending && !recoveryPendingAllowed ? <section className="recovery-bar" role="status" data-testid="today-command-recovery-forbidden"><div><strong>原操作当前无权继续</strong><p>当前账号已没有该命令授权，恢复入口已隐藏；只读查看不受影响。</p></div></section> : null}
       <div className="today-tabs" role="tablist" aria-label="工作台分类">
-          {tabs.map((item) => <button key={item.id} type="button" role="tab" aria-selected={tab === item.id} aria-controls="today-tabpanel" id={`tab-${item.id}`} onClick={() => setTab(item.id)}><span>{item.label}</span><strong title={item.id === "EXCEPTIONS" ? "待处理事项数" : undefined}>{item.id === "EXCEPTIONS" ? exceptionCounts.total ?? "—" : loading || error ? "—" : buckets[item.id].length}</strong></button>)}
+          {tabs.map((item) => <button data-copilot="open" key={item.id} type="button" role="tab" aria-selected={tab === item.id} aria-controls="today-tabpanel" id={`tab-${item.id}`} onClick={() => setTab(item.id)}><span>{item.label}</span><strong title={item.id === "EXCEPTIONS" ? "待处理事项数" : undefined}>{item.id === "EXCEPTIONS" ? exceptionCounts.total ?? "—" : loading || error ? "—" : buckets[item.id].length}</strong></button>)}
       </div>
       {tab !== "EXCEPTIONS" ? <InlineError context="read" error={error} title="无法载入工作台" /> : null}
-      {tab !== "EXCEPTIONS" && error ? <button className="button button-secondary" type="button" onClick={() => setRefreshToken((value) => value + 1)}>重新载入工作台</button> : null}
+      {tab !== "EXCEPTIONS" && error ? <button data-copilot="open" className="button button-secondary" type="button" onClick={() => setRefreshToken((value) => value + 1)}>重新载入工作台</button> : null}
       <section id="today-tabpanel" className="today-queue" role="tabpanel" aria-labelledby={`tab-${tab}`} tabIndex={0}>
         {tab === "EXCEPTIONS" ? <>
           <div className="exception-group-switch" role="group" aria-label="异常分类">
-            <button type="button" aria-pressed={exceptionGroup === "BUSINESS"} onClick={() => setExceptionGroup("BUSINESS")}><span>业务异常</span><strong title="待处理事项数">{exceptionCounts.business ?? "—"}</strong></button>
-            <button type="button" aria-pressed={exceptionGroup === "FINANCIAL"} onClick={() => setExceptionGroup("FINANCIAL")}><span>财务异常</span><strong title="待处理事项数">{exceptionCounts.financial ?? "—"}</strong></button>
+            <button data-copilot="open" type="button" aria-pressed={exceptionGroup === "BUSINESS"} onClick={() => setExceptionGroup("BUSINESS")}><span>业务异常</span><strong title="待处理事项数">{exceptionCounts.business ?? "—"}</strong></button>
+            <button data-copilot="open" type="button" aria-pressed={exceptionGroup === "FINANCIAL"} onClick={() => setExceptionGroup("FINANCIAL")}><span>财务异常</span><strong title="待处理事项数">{exceptionCounts.financial ?? "—"}</strong></button>
           </div>
           <WorkbenchExceptionsQueue {...exceptions} group={exceptionGroup} />
           {exceptionGroup === "FINANCIAL" ? <PaymentReconciliationQueue {...paymentReconciliation} /> : null}
@@ -210,9 +210,9 @@ export function TodayPage() {
             </div>
             <StatusBadge value={order.status} label={todayQueueStatusLabel(tab, order, currentBusinessDate)} />
             <div className="queue-actions">
-              {tab === "ARRIVALS" && canCheckIn && todayArrivalActionAllowed(order, browsingDate, currentBusinessDate) ? <button className="button button-primary" type="button" onClick={() => directCommand(order, "CHECK_IN", "办理入住")} disabled={commandsBlocked}><LogIn aria-hidden="true" size={17} />入住</button> : null}
+              {tab === "ARRIVALS" && canCheckIn && todayArrivalActionAllowed(order, browsingDate, currentBusinessDate) ? <button data-copilot="open" className="button button-primary" type="button" onClick={() => directCommand(order, "CHECK_IN", "办理入住")} disabled={commandsBlocked}><LogIn aria-hidden="true" size={17} />入住</button> : null}
               {tab === "ARRIVALS" && canCheckIn && !todayArrivalActionAllowed(order, browsingDate, currentBusinessDate) ? <span className="queue-action-hint">营业日当天可办理入住</span> : null}
-              {tab === "DEPARTURES" && canCheckOut ? <button className="button button-primary" type="button" onClick={() => directCommand(order, "CHECK_OUT", "办理退房")} disabled={commandsBlocked}><LogOut aria-hidden="true" size={17} />退房</button> : null}
+              {tab === "DEPARTURES" && canCheckOut ? <button data-copilot="open" className="button button-primary" type="button" onClick={() => directCommand(order, "CHECK_OUT", "办理退房")} disabled={commandsBlocked}><LogOut aria-hidden="true" size={17} />退房</button> : null}
               {tab === "IN_HOUSE" && canCheckOut ? <Link className="button button-primary" to={`/orders/${encodeURIComponent(order.id)}?action=CHECK_OUT`}><LogOut aria-hidden="true" size={17} />退房</Link> : null}
               <Link className="icon-button" to={`/orders/${encodeURIComponent(order.id)}`} aria-label={`查看${guestName((order.current_primary_guest ?? order.primary_guest_snapshot))}的订单`} title="查看订单"><ChevronRight aria-hidden="true" size={19} /></Link>
             </div>

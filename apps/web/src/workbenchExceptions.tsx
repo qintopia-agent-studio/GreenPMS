@@ -35,8 +35,8 @@ export function WorkbenchExceptionsQueue({ state, retry, nextPage, firstPage, gr
     {loading ? <LoadingBlock label="正在载入当前异常事项" /> : error ? <div className="queue-exceptions-feedback">
       <InlineError context="read" error={error} title="暂时看不到这些订单" />
       <p>列表没有加载出来，还不能确定有哪些问题。</p>
-      <button className="button button-secondary" type="button" onClick={retry}>重新加载</button>
-      {page > 1 ? <button className="button button-secondary" type="button" onClick={firstPage}>回到首页</button> : null}
+      <button data-copilot="open" className="button button-secondary" type="button" onClick={retry}>重新加载</button>
+      {page > 1 ? <button data-copilot="open" className="button button-secondary" type="button" onClick={firstPage}>回到首页</button> : null}
     </div> : data ? <>
       {data.items.length === 0 ? <EmptyState title={page > 1 || data.totalOrders > 0 ? "这一页没有订单了" : business ? "目前没有业务异常" : "目前没有订单款项问题"} detail={data.totalOrders === 0 ? business ? "没有需要处理的入住、退房或房间问题。" : "企微收退款的记录请继续看下方清单。" : "清单可能已经更新，请回到首页查看。"} /> : data.items.map((item) => <article className="queue-row queue-exception-row" key={item.orderId}>
         <div className="queue-icon" aria-hidden="true"><AlertTriangle size={19} /></div>
@@ -52,7 +52,7 @@ export function WorkbenchExceptionsQueue({ state, retry, nextPage, firstPage, gr
       </article>)}
       <div className="queue-exceptions-pagination" aria-label="异常分页">
         <span>第 {page} 页 · 本页 {data.items.length} 个订单 / 共 {data.totalOrders} 个订单</span>
-        <div><button className="button button-secondary button-small" type="button" onClick={firstPage} disabled={page === 1}>回到首页</button><button className="button button-secondary button-small" type="button" onClick={nextPage} disabled={!data.nextCursor}>下一页</button></div>
+        <div><button data-copilot="open" className="button button-secondary button-small" type="button" onClick={firstPage} disabled={page === 1}>回到首页</button><button data-copilot="open" className="button button-secondary button-small" type="button" onClick={nextPage} disabled={!data.nextCursor}>下一页</button></div>
       </div>
     </> : null}
   </section>;

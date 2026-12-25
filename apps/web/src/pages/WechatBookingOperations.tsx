@@ -76,7 +76,7 @@ function Decision({
       {error && (
         <p role="alert">
           {error}{" "}
-          <button className="button" onClick={() => setLoad((n) => n + 1)}>
+          <button data-copilot="open" className="button" onClick={() => setLoad((n) => n + 1)}>
             重新核对
           </button>
         </p>
@@ -86,7 +86,7 @@ function Decision({
           {units.length ? (
             <label>
               分配房间或床位
-              <select value={unit} onChange={(e) => setUnit(e.target.value)}>
+              <select data-copilot="draft" value={unit} onChange={(e) => setUnit(e.target.value)}>
                 <option value="">请选择</option>
                 {units.map((u) => (
                   <option key={u.id} value={u.id}>
@@ -114,7 +114,7 @@ function Decision({
           </button>
         </>
       ) : (
-        <button className="button" disabled={busy} onClick={() => setDecline(true)}>
+        <button data-copilot="open" className="button" disabled={busy} onClick={() => setDecline(true)}>
           未能安排
         </button>
       )}
@@ -145,13 +145,13 @@ export default function WechatBookingOperations() {
           <Link to="/members">返回会员档案</Link>
           <h1>服务号预订与交互</h1>
         </div>
-        <button className="button button-secondary" onClick={() => setReload((n) => n + 1)}>
+        <button data-copilot="open" className="button button-secondary" onClick={() => setReload((n) => n + 1)}>
           刷新
         </button>
       </header>
       <nav className="wx-tabs" aria-label="运营视图">
         {Object.entries({ pending: "待排房", bookings: "预订记录", history: "交互记录" }).map(([k, v]) => (
-          <button
+          <button data-copilot="open"
             className="button"
             key={k}
             aria-pressed={tab === k}
@@ -164,7 +164,7 @@ export default function WechatBookingOperations() {
       {member && (
         <p>
           仅看所选会员{" "}
-          <button className="button" onClick={() => update({ memberId: "", offset: "" })}>
+          <button data-copilot="open" className="button" onClick={() => update({ memberId: "", offset: "" })}>
             查看全部会员
           </button>
         </p>
@@ -172,7 +172,7 @@ export default function WechatBookingOperations() {
       {tab === "history" && (
         <label>
           发送或记录状态
-          <select value={filter} onChange={(e) => update({ state: e.target.value, offset: "" })}>
+          <select data-copilot="draft" value={filter} onChange={(e) => update({ state: e.target.value, offset: "" })}>
             <option value="">全部状态</option>
             {Object.entries(deliveryState).map(([k, v]) => (
               <option key={k} value={k}>
@@ -283,7 +283,7 @@ function Records({
               <Decision property={property} booking={b} done={done} />
             ) : (
               <p>
-                <button className="button" onClick={() => setSelected(b.id)}>
+                <button data-copilot="open" className="button" onClick={() => setSelected(b.id)}>
                   处理申请
                 </button>
               </p>
@@ -326,12 +326,12 @@ function Records({
       ))}
       <div className="wx-tabs">
         {offset > 0 && (
-          <button className="button" onClick={() => page(Math.max(0, offset - 30))}>
+          <button data-copilot="open" className="button" onClick={() => page(Math.max(0, offset - 30))}>
             上一页
           </button>
         )}
         {more && (
-          <button className="button" onClick={() => page(offset + 30)}>
+          <button data-copilot="open" className="button" onClick={() => page(offset + 30)}>
             下一页
           </button>
         )}

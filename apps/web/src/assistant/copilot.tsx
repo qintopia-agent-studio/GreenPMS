@@ -3,7 +3,8 @@ import { useLayoutEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { extensionEligible, type ExtensionPlan } from "../../../../packages/contracts/src/copilot.ts";
 import { api } from "../api";
-import type { OrderViewDto } from "../types";
+import type { OrderViewDto, PrincipalDto } from "../types";
+import { activeLayer, applyStep, changed, controlFor, current, pageSnapshot, parseBatch, type Control, type Step } from "./page-controls";
 
 export interface ExtensionEditor {
   form: HTMLFormElement;
@@ -12,127 +13,241 @@ export interface ExtensionEditor {
   date: string;
   reason: string;
   price: "waiting" | "ready" | "error";
-  fill: (patch: { newDepartureDate?: string; reason?: string }) => void;
 }
-
+interface Plan {
+  conversationId: string;
+  extension?: ExtensionPlan;
+  destination?: string;
+}
 interface Task {
-  plan: ExtensionPlan;
+  plan: Plan;
   form?: HTMLFormElement;
-  touched: Set<string>;
+  touched: Set<HTMLElement>;
+  done: string[];
+  expectedPath?: string;
+  changing?: boolean;
+  lastPath: string;
+  layer: HTMLDialogElement | undefined;
+}
+const pathFor = (plan: ExtensionPlan) => "/orders/" + encodeURIComponent(plan.orderId);
+function grants(p: PrincipalDto, id: string) {
+  return JSON.stringify([p.subjectId, p.credentialType, p.propertyAccess[id],
+    [...p.allowedActions[id] ?? []].sort(), [...p.propertyCommandGrants[id] ?? []].sort()]);
 }
 
-const changed = "订单、权限或表单已变化，已停止。请重新核对。";
-const pathFor = (plan: ExtensionPlan) => "/orders/" + encodeURIComponent(plan.orderId);
-
-// Only the visible order button and the mounted date editor participate.
-// A cancelled run cannot advance after a delayed read or animation.
-export function useCopilot(propertyId: string, path: string, open: boolean) {
+export function useCopilot(principal: PrincipalDto, propertyId: string, path: string, open: boolean) {
   const navigate = useNavigate();
   const editor = useRef<ExtensionEditor | null>(null);
-  const current = useRef<Task | null>(null);
+  const taskRef = useRef<Task | null>(null);
   const controller = useRef<AbortController | null>(null);
+  const issuing = useRef(false);
   const route = useRef(path);
   const [progress, setProgress] = useState("");
   const [running, setRunning] = useState(false);
   const [target, setTarget] = useState<HTMLElement | null>(null);
+  const [history, setHistory] = useState<string[]>([]);
 
   function stop(message = "", keep = false) {
     controller.current?.abort();
     controller.current = null;
-    if (!keep) current.current = null;
+    if (!keep) taskRef.current = null;
     setTarget(null);
     setRunning(false);
     setProgress(message);
+    if (!message) setHistory([]);
   }
-  function takeOver(field?: string) {
-    if (field) current.current?.touched.add(field);
-    if (controller.current) stop(current.current?.form ? "已保留填写内容，未提交。" : "未提交。", true);
-    else if (field && !current.current) setProgress("");
+  function dialogClosed() {
+    // The room selection dialog hands off to the quote editor on activation.
+    if (!taskRef.current?.changing) stop();
   }
-  useLayoutEffect(() => () => controller.current?.abort(), []);
+  function takeOver() {
+    if (controller.current) stop("已暂停后续步骤，保留当前内容。未提交。", true);
+  }
   useLayoutEffect(() => {
-    const task = current.current;
-    if (task && path !== route.current && path !== pathFor(task.plan)) stop();
+    function interrupt(e: Event) {
+      const task = taskRef.current;
+      if (!task || issuing.current || !(e.target instanceof Element) || e.target.closest(".assistant-portal")) return;
+      if ((e.type === "input" || e.type === "change") && e.target instanceof HTMLElement) task.touched.add(e.target);
+      takeOver();
+    }
+    const leave = () => stop();
+    const visibility = () => { if (document.hidden) takeOver(); };
+    document.addEventListener("visibilitychange", visibility);
+    const events = ["pointerdown", "keydown", "input", "change", "click"];
+    for (const name of events) document.addEventListener(name, interrupt, true);
+    window.addEventListener("popstate", leave);
+    return () => {
+      controller.current?.abort();
+      for (const name of events) document.removeEventListener(name, interrupt, true);
+      document.removeEventListener("visibilitychange", visibility);
+      window.removeEventListener("popstate", leave);
+    };
+  }, []);
+  useLayoutEffect(() => {
+    const task = taskRef.current;
+    if (task && path !== route.current && path !== task.expectedPath) stop(changed);
     else if (!open) takeOver();
     route.current = path;
   }, [open, path]);
 
-  async function start(plan: ExtensionPlan, resume = false) {
-    if (controller.current || plan.propertyId !== propertyId || !open) return;
-    const task: Task = resume && current.current ? current.current : { plan, touched: new Set() };
-    if (!task.form && document.querySelector("dialog[open]")) return stop("请先处理已打开的表单。");
-    current.current = task;
+  async function start(plan: Plan, prior?: Task) {
+    if (controller.current || !open) return;
+    const task: Task = prior ?? { plan, touched: new Set(), done: [], lastPath: path, layer: activeLayer() };
+    if (prior && (task.lastPath !== path || task.layer !== activeLayer())) return stop(changed);
+    taskRef.current = task;
+    setHistory([...task.done]);
     const cancel = new AbortController();
     controller.current = cancel;
     const signal = cancel.signal;
     setRunning(true);
-    setProgress("正在重新核对订单与权限");
-    const pause = async (ms: number) => {
+    setProgress("正在核对页面和权限");
+    async function pause(ms: number) {
       await new Promise(resolve => window.setTimeout(resolve, ms));
       signal.throwIfAborted();
-    };
+    }
     async function locate<T>(read: () => T | null | undefined, timeout = 15000): Promise<T> {
       const until = Date.now() + timeout;
       while (Date.now() < until) {
         signal.throwIfAborted();
         const value = read();
         if (value) return value;
-        await pause(60);
+        await pause(80);
       }
       throw new Error("等待页面响应超时，请在当前页面核对。");
     }
-    async function point(el: HTMLElement | null, label: string) {
+    async function authorize() {
+      const fresh = await api.me();
       signal.throwIfAborted();
-      if (!el || !el.getClientRects().length || el.matches(":disabled")) throw new Error(changed);
+      if (grants(fresh, propertyId) !== grants(principal, propertyId) || !fresh.propertyAccess[propertyId]) throw new Error(changed);
+    }
+    function remember(label: string) {
+      task.done.push(label);
+      task.lastPath = route.current;
+      task.layer = activeLayer();
+      setHistory([...task.done]);
+    }
+    async function execute(c: Control, step: Step, check?: () => unknown) {
+      signal.throwIfAborted();
+      if (task.done.length >= 32 || !current(c) || task.touched.has(c.el) && step.op === "fill") throw new Error(changed);
+      const label = ({ fill: "填写", click: "点击", point: "定位", hover: "指向" })[step.op] + "「" + c.label.slice(0, 32) + "」";
       setProgress(label);
-      el.scrollIntoView({ block: "center", inline: "nearest", behavior: "instant" });
-      setTarget(el);
-      await pause(1500);
-      if (!el.getClientRects().length || el.matches(":disabled")) throw new Error(changed);
+      c.el.scrollIntoView({ block: "center", inline: "nearest", behavior: "instant" });
+      setTarget(c.el);
+      await pause(1100);
+      if (document.visibilityState !== "visible") throw new Error("页面已切至后台，已停止。");
+      check?.();
+      if (step.op === "click" && c.el instanceof HTMLAnchorElement) task.expectedPath = c.el.pathname;
+      task.changing = true;
+      try {
+        issuing.current = true;
+        try { applyStep(c, step); } finally { issuing.current = false; }
+        if (step.op === "hover") {
+          try { await pause(700); }
+          finally {
+            c.el.dispatchEvent(new PointerEvent("pointerout", { bubbles: true, pointerType: "mouse" }));
+            c.el.dispatchEvent(new MouseEvent("mouseout", { bubbles: true }));
+          }
+        } else await pause(160);
+      }
+      finally { task.changing = false; }
+      delete task.expectedPath;
+      if (step.op === "fill") {
+        const el = c.el;
+        const expected = el instanceof HTMLSelectElement ? c.options[Number(step.value)]?.value : step.value;
+        const value = el instanceof HTMLInputElement && ["radio", "checkbox"].includes(el.type) ? String(el.checked)
+          : (el as HTMLInputElement).value;
+        if (!el.isConnected || value !== expected) throw new Error("页面未保留「" + c.label + "」的值，请核对。");
+      }
+      remember(label);
     }
-    function active() {
-      const state = editor.current;
-      if (!state || state.form !== task.form || !state.form.isConnected || state.blocked ||
-        route.current !== pathFor(plan) || !extensionEligible(state.view, plan)) throw new Error(changed);
-      return state;
+    async function go(pathname: string) {
+      if (location.pathname + location.search === pathname) return;
+      if (activeLayer()) throw new Error("请先处理打开的表单。");
+      task.expectedPath = pathname.split("?")[0]!;
+      setProgress("正在打开核对过的业务页面");
+      navigate(pathname);
+      await locate(() => route.current === task.expectedPath);
+      delete task.expectedPath;
+      remember("打开目标页面");
     }
-    try {
-      const view = await api.order(plan.orderId, signal);
+    // A verified extension supplies exact controls and values to the shared
+    // executor. The mounted editor remains the authority for dates and pricing.
+    async function extensionSteps(p: ExtensionPlan) {
+      if (p.propertyId !== propertyId) throw new Error(changed);
+      const view = await api.order(p.orderId, signal);
       signal.throwIfAborted();
-      if (!extensionEligible(view, plan)) throw new Error(changed);
+      if (!extensionEligible(view, p)) throw new Error(changed);
       if (!task.form) {
-        if (document.querySelector("dialog[open]")) throw new Error(changed);
-        if (route.current !== pathFor(plan)) navigate(pathFor(plan));
-        const button = await locate(() => route.current === pathFor(plan)
-          ? document.querySelector<HTMLButtonElement>('.order-detail-page [data-order-action="ADJUST_DEPARTURE"]') : null);
-        await point(button, "打开「调整退房日期」");
-        if (document.querySelector("dialog[open]") || route.current !== pathFor(plan)) throw new Error(changed);
-        button.click();
+        if (activeLayer()) throw new Error(changed);
+        if (route.current !== pathFor(p)) await go(pathFor(p));
+        const button = await locate(() => document.querySelector<HTMLElement>('.order-detail-page [data-order-action="ADJUST_DEPARTURE"]'));
+        await execute(controlFor(button), { id: 0, op: "click" });
         task.form = await locate(() => editor.current?.form, 2500);
       }
-      if (!task.touched.has("date") && active().date === plan.from) {
-        await point(task.form.querySelector('[data-testid="stay-date-departure"]'), "填写退房日期 · " + plan.to);
-        if (active().date !== plan.from) throw new Error(changed);
-        active().fill({ newDepartureDate: plan.to });
-        await locate(() => active().date === plan.to, 2000);
+      function active() {
+        const state = editor.current;
+        if (!state || state.form !== task.form || !state.form.isConnected || state.blocked ||
+          route.current !== pathFor(p) || !extensionEligible(state.view, p)) throw new Error(changed);
+        return state;
       }
-      if (active().date <= plan.from) throw new Error("请选晚于原退房日的新日期。");
-      if (plan.reason && !task.touched.has("reason") && !active().reason) {
-        await point(task.form.querySelector('[data-testid="stay-date-reason"]'), "填写住宿日期变更原因");
-        if (!active().reason) active().fill({ reason: plan.reason });
+      const date = task.form.querySelector<HTMLElement>('[data-testid="stay-date-departure"]');
+      const reason = task.form.querySelector<HTMLElement>('[data-testid="stay-date-reason"]');
+      if (!date || !reason) throw new Error(changed);
+      if (!task.touched.has(date) && active().date === p.from) {
+        await execute(controlFor(date), { id: 0, op: "fill", value: p.to }, active);
       }
-      await point(task.form.querySelector("#stay-date-price-result-heading"), "核对库存与费用");
+      if (active().date <= p.from) throw new Error("请选晚于原退房日的新日期。");
+      if (p.reason && !task.touched.has(reason) && !active().reason) {
+        await execute(controlFor(reason), { id: 0, op: "fill", value: p.reason }, active);
+      }
+      const result = task.form.querySelector<HTMLElement>("#stay-date-price-result-heading");
+      if (!result) throw new Error(changed);
+      await execute(controlFor(result), { id: 0, op: "point" }, active);
       await locate(() => active().price !== "waiting", 30000);
-      const state = active();
-      if (state.price !== "ready") throw new Error("试算未通过，请查看表单提示。未提交。");
-      stop(state.reason.trim() ? "已试算，请核对表单。订单未变更。" : "已试算，请补充变更原因。订单未变更。");
+      if (active().price !== "ready") throw new Error("试算未通过，请查看表单提示。未提交。");
+      return active().reason.trim() ? "已试算，请核对表单。订单未变更。" : "已试算，请补充变更原因。订单未变更。";
+    }
+    async function pageSteps() {
+      if (!prior && plan.destination && !activeLayer()) await go(plan.destination);
+      let last = "";
+      for (let round = 0; round < 12; round++) {
+        setTarget(null);
+        setProgress(task.done.length ? "正在核对页面变化，准备下一步" : "正在识别可用入口和表单");
+        await pause(550);
+        await locate(() => !document.querySelector("#main-content .loading-block, .quote-workbench .room-status-pricing-progress:not(.is-idle)"));
+        const { controls, screen } = pageSnapshot(el => task.touched.has(el), task.done);
+        if (!controls.length) throw new Error("没有找到可用控件，请核对页面和权限。");
+        const reply = await api.assistantChat({ propertyId, conversationId: plan.conversationId, screen,
+          message: "界面操作", page: "界面操作" }, signal, () => {});
+        signal.throwIfAborted();
+        if (reply.conversationId !== plan.conversationId) throw new Error(changed);
+        const batch = parseBatch(reply.text, controls);
+        if (!batch.steps.length) return batch.note || "请在当前页面核对。未提交。";
+        await authorize();
+        const key = JSON.stringify([location.href, batch.steps.map(s => [controls[s.id]!.label, s.op, s.value])]);
+        if (last === key) throw new Error("页面没有按预期变化，已停止重复操作。请核对当前页面。");
+        last = key;
+        for (const step of batch.steps) {
+          const c = controls[step.id]!;
+          await execute(c, step);
+          if (step.op === "point") return "请你核对并操作「" + c.label + "」。未提交。";
+        }
+        if (batch.note && batch.steps.at(-1)?.op !== "click") return batch.note;
+      }
+      throw new Error("本次步骤较多，已停下。请核对后继续描述剩余任务。");
+    }
+    try {
+      await authorize();
+      const result = plan.extension ? await extensionSteps(plan.extension) : await pageSteps();
+      signal.throwIfAborted();
+      stop(result);
     } catch (error) {
       if (!signal.aborted) stop(error instanceof Error ? error.message : changed);
     }
   }
-  const task = current.current;
-  const resume = !running && task ? () => void start(task.plan, true) : undefined;
-  return { editor, start, running, takeOver, stop, target, progress, resume };
+  const task = taskRef.current;
+  const resume = !running && task ? () => void start(task.plan, task) : undefined;
+  return { editor, start, running, takeOver, stop, target, progress, resume, history, dialogClosed };
 }
 
 export function CopilotCursor({ target }: { target: HTMLElement }) {

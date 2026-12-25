@@ -19,7 +19,7 @@ export interface AssistantRecoveryReply { message: string; settings: AssistantSe
 export type AssistantQuestionFeedback = "RESOLVED" | "UNRESOLVED";
 export const assistantImageBytes = 8 * 1024 * 1024;
 export const assistantImagePixels = 25_000_000;
-export interface AssistantChatRequest { image?: string; propertyId: string; message: string; conversationId?: string; page: string; orderId?: string; source?: "USER" | "SUGGESTION" | "UNKNOWN"; useBackup?: boolean }
+export interface AssistantChatRequest { screen?: string; image?: string; propertyId: string; message: string; conversationId?: string; page: string; orderId?: string; source?: "USER" | "SUGGESTION" | "UNKNOWN"; useBackup?: boolean }
 export interface AssistantChatReply { conversationId: string; text: string; entries: AssistantEntry[]; questionId?: string }
 export type AssistantStreamEvent =
   | { type: "status"; phase: "thinking" | "tool" | "fallback"; round: number }

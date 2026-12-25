@@ -32,12 +32,12 @@ export function InlineDashboardDetails({ propertyId, query, metric, businessDate
   const { data, error, isLoading, mutate } = useDashboardRead(`dashboard-details:${propertyId}:${parameters}`, signal => read(propertyId, parameters.toString(), signal));
   return <section className={`dashboard-resident-people dashboard-inline-details ${reception ? "dashboard-reception-details" : "dashboard-followup-details"}`} aria-label={title} aria-busy={isLoading}>
     <div className="dashboard-resident-group-heading"><div><h3>{title}</h3><p className="dashboard-muted">{businessDate}{data ? ` · ${data.total} ${retained ? "笔" : "单"}` : ""} · {retained ? "按留存记录展示" : "按订单展示"}</p></div><button type="button" className="dashboard-text-button" onClick={onClose}><ChevronUp size={14} aria-hidden="true" />收起明细</button></div>
-    {error ? <div role="alert" className="dashboard-notice">{errorMessage(error)} <button type="button" className="button button-secondary" onClick={() => void mutate()}>重试</button></div> : null}
+    {error ? <div role="alert" className="dashboard-notice">{errorMessage(error)} <button data-copilot="open" type="button" className="button button-secondary" onClick={() => void mutate()}>重试</button></div> : null}
     {isLoading ? <LoadingBlock label={`正在读取${title}`} /> : null}
     {data ? <>
       {data.changedSinceSummary ? <p className="dashboard-reception-note" role="status">明细已更新，可能与上方数量或金额不同；可刷新数据核对。</p> : null}
       {data.items.length ? (reception ? <ReceptionPeopleTable items={data.items} /> : <FollowupPeopleTable items={data.items} metric={metric} timezone={timezone} />) : <p className="dashboard-empty" role="status">{page === 0 ? empty : "本页已无符合条件的记录，请返回上一页。"}</p>}
-      {data.total > data.pageSize || page > 0 ? <div className="dashboard-pagination"><button className="button button-secondary" type="button" disabled={page === 0} onClick={() => setPage(page - 1)}>上一页</button><span>第 {page + 1} 页</span><button className="button button-secondary" type="button" disabled={(page + 1) * data.pageSize >= data.total} onClick={() => setPage(page + 1)}>下一页</button></div> : null}
+      {data.total > data.pageSize || page > 0 ? <div className="dashboard-pagination"><button data-copilot="open" className="button button-secondary" type="button" disabled={page === 0} onClick={() => setPage(page - 1)}>上一页</button><span>第 {page + 1} 页</span><button data-copilot="open" className="button button-secondary" type="button" disabled={(page + 1) * data.pageSize >= data.total} onClick={() => setPage(page + 1)}>下一页</button></div> : null}
     </> : null}
   </section>;
 }

@@ -512,3 +512,139 @@ test("Copilot shows an image proposal, points to the live extension form and yie
   await expect(page.getByAltText("已发送图片")).toHaveCount(0);
   expect((await (await page.request.get("/api/v1/orders/" + orderId)).json()).effectiveArrangement.departureDate).toBe(from);
 });
+
+test("Copilot follows the active page into a member draft, stops on edits and never confirms", async ({ page }) => {
+  await enabledUi(page);
+  await login(page);
+  const button = (name: string) => page.getByRole("button", { name, exact: true }).filter({visible:true}).last();
+  let writes = 0;
+  let continued = false;
+  page.on("request", request => {
+    if (request.method() === "POST" && /command-previews|\/confirm|\/quotes/.test(request.url())) writes++;
+  });
+  await page.route("**/api/v1/assistant/chat", async route => {
+    const payload = route.request().postDataJSON();
+    let text = "点帮我操作，准备会员草稿。";
+    if (payload.screen) {
+      const { controls, dialog, page: view } = JSON.parse(payload.screen);
+      const id = (label: string) => controls.find((c: {label: string}) => c.label === label)?.id;
+      if (!dialog) text = JSON.stringify({ steps: [{ id: id(view === "members" ? "新建会员" : "会员"), op: "click" }] });
+      else {
+        expect(payload.screen).not.toContain("手改姓名");
+        expect(payload.screen).not.toContain("身份证");
+        const steps = [{ id: id("昵称"), op: "fill", value: "小明" }];
+        if (!continued) steps.unshift({ id: id("姓名"), op: "fill", value: "李明" });
+        else expect(controls[id("姓名")].op).toBe("point");
+        text = JSON.stringify({ steps, note: "请核对" });
+      }
+    }
+    await route.fulfill({ json: { conversationId: "guide", text, entries: [] } });
+  });
+  await button("AI 助手").click();
+  await page.getByLabel("向 AI 助手提问").fill("帮我新建会员李明，昵称小明");
+  await button("发送").click();
+  await button("帮我操作").click();
+  const name = page.getByTestId("member-full-name");
+  await expect(name).toHaveValue("李明", {timeout: 18000});
+  await name.fill("手改姓名");
+  await expect(button("继续帮我")).toBeVisible();
+  continued = true;
+  await button("继续帮我").click();
+  await expect(page.getByTestId("member-nickname")).toHaveValue("小明", { timeout: 8000 });
+  await expect(name).toHaveValue("手改姓名");
+  await expect(page.locator(".copilot-progress")).toContainText("请核对");
+  expect(writes).toBe(0);
+});
+
+test("Copilot does not act on a late response or expose admin settings to an operator", async ({ page }) => {
+  await enabledUi(page);
+  await page.goto("/");
+  await page.getByTestId("login-username").fill("operator");
+  await page.getByTestId("login-password").fill("demo-pass-2026");
+  await page.getByTestId("login-submit").click();
+  await expect(page.locator(".room-status-grid").or(page.getByRole("heading", { name: "房态任务", exact: true }))).toBeVisible();
+  const button = (name: string) => page.getByRole("button", { name, exact: true }).filter({visible:true}).last();
+  let release!: () => void;
+  const pending = new Promise<void>(resolve => { release = resolve; });
+  let steps = 0;
+  await page.route("**/api/v1/assistant/chat", async route => {
+    const screen = route.request().postDataJSON().screen;
+    let text = "打开设置";
+    if (screen) {
+      const { controls } = JSON.parse(screen);
+      const target = controls.find((c: { label: string }) => c.label === "设置");
+      if (++steps === 1) await pending;
+      if (steps === 3) {
+        expect(screen).not.toContain("房型与价格");
+        expect(screen).not.toContain("会员产品");
+        text = '{"steps":[],"note":"当前账号没有此入口"}';
+      } else text = JSON.stringify({ steps: [{ id: target.id, op: "click" }] });
+    }
+    await route.fulfill({ json: { conversationId: "operator-guide", text, entries: [] } });
+  });
+  await button("AI 助手").click();
+  await page.getByLabel("向 AI 助手提问").fill("找到房型设置");
+  await button("发送").click();
+  await button("帮我操作").click();
+  await expect.poll(() => steps).toBe(1);
+  await button("停止帮我操作").click();
+  release();
+  await expect(button("继续帮我")).toBeVisible();
+  await expect(page).toHaveURL(/\/$/);
+  await button("继续帮我").click();
+  await expect(page.locator(".copilot-progress")).toContainText("当前账号没有此入口", {timeout: 12000});
+  await expect(page).toHaveURL(/\/settings$/);
+});
+
+test("Copilot prepares a real booking quote and leaves confirmation to the employee", async ({ page }) => {
+  await enabledUi(page);
+  await login(page);
+  const button = (name: string) => page.getByRole("button", { name, exact: true }).filter({visible:true}).last();
+  const start = new Date();
+  start.setUTCDate(start.getUTCDate() + 6);
+  const arrival = start.toISOString().slice(0, 10);
+  start.setUTCDate(start.getUTCDate() + 1);
+  const departure = start.toISOString().slice(0, 10);
+  let submits = 0, quotes = 0;
+  page.on("request", r => {
+    if (r.method() !== "POST") return;
+    if (r.url().includes("/command-previews")) submits++;
+    if (r.url().endsWith("/quotes")) quotes++;
+  });
+  let round = 0;
+  await page.route("**/api/v1/assistant/chat", async route => {
+    const { screen } = route.request().postDataJSON();
+    let text = "请点帮我操作。";
+    if (screen) {
+      const { controls } = JSON.parse(screen);
+      const find = (label: RegExp) => controls.find((c: { label: string }) => label.test(c.label));
+      const option = (field: RegExp, label: RegExp) => String(find(field)?.options?.find((o: [number, string]) => label.test(o[1]))?.[0]);
+      const click = (label: RegExp) => ({ op: "click", id: find(label)?.id });
+      const fill = (label: RegExp, value: string) => ({ op: "fill", id: find(label)?.id, value });
+      switch (++round) {
+        case 1: text = JSON.stringify({ steps: [click(/^新建住宿/)] }); break;
+        case 2: text = JSON.stringify({ steps: [
+          fill(/房间或床位/, option(/房间或床位/, /301.*房间/)), fill(/入住日期/, arrival), fill(/退房日期/, departure)
+        ] }); break;
+        case 3: text = JSON.stringify({ steps: [click(/创建正常住宿订单/)] }); break;
+        case 4: text = JSON.stringify({ steps: [
+          fill(/^姓名$/, "林小雨"), fill(/^昵称$/, "小林"), fill(/订单来源渠道/, option(/订单来源渠道/, /企业微信/))
+        ], note: "请核对报价" }); break;
+        default: throw new Error("unexpected step after draft");
+      }
+    }
+    await route.fulfill({ json: { conversationId: "reservation", text, entries: [] } });
+  });
+  await button("AI 助手").click();
+  await button("帮我操作").click();
+  await page.getByLabel("向 AI 助手提问").fill("帮小林预订301一晚，姓名林小雨，企微");
+  await button("发送").click();
+  await page.locator(".copilot-plan button").click();
+  await expect(page.locator(".copilot-progress")).toContainText("请核对报价", {timeout: 32000});
+  await expect(page.getByTestId("primary-guest-name")).toHaveValue("林小雨");
+  await expect(page.getByTestId("booking-channel-code")).toHaveValue("WECOM");
+  await expect(page.getByTestId("quote-result")).toBeVisible();
+  await expect(page.getByTestId("create-order")).toBeEnabled();
+  expect(quotes).toBe(1);
+  expect(submits).toBe(0);
+});

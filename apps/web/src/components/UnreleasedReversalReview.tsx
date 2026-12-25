@@ -70,7 +70,7 @@ function ReleaseImpact({propertyId, orderId, item, blocked, refresh}: {
     }
   }
   return <>
-    <button type="button" className="button button-secondary" disabled={loading} onClick={() => void readImpact()}>
+    <button data-copilot="open" type="button" className="button button-secondary" disabled={loading} onClick={() => void readImpact()}>
       查看释放影响
     </button>
     {error ? <InlineError title={error instanceof ApiError && error.status === 403
@@ -148,7 +148,7 @@ function BillReview({
             <>
               <label>
                 {status.singleAdmin ? "指定复核人（可选）" : "指定复核人"}{" "}
-                <select value={selected} onChange={(e) => setSelected(e.target.value)}>
+                <select data-copilot="draft" value={selected} onChange={(e) => setSelected(e.target.value)}>
                   <option value="">请选择账号</option>
                   {status.reviewers.map((r) => (
                     <option key={r.id} value={r.id}>
