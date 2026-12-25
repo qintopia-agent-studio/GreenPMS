@@ -1,3 +1,4 @@
+import { adminSessionId, insertAdminSession } from "../helpers/admin-session.ts";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { AuthPrincipal, CommandEnvelope, ReceiptDto } from "@qintopia/contracts";
 import { confirmCommandPreview, createCommandPreview, findCommandResult, getOrderView, listAvailability, loadActiveStayTimeline, loadOrderContext, propertyLocalToday, type Database } from "@qintopia/db";
@@ -23,10 +24,10 @@ const principal: AuthPrincipal = {
 
 const administratorPrincipal: AuthPrincipal = {
   subjectId: demo.administratorSubjectId,
-  credentialId: "token_demo_admin_write",
-  credentialType: "TOKEN",
+  credentialId: adminSessionId,
+  credentialType: "SESSION",
   displayName: "Demo Administrator",
-  ...authScope({ profile: "administrator" })
+  ...authScope({ profile: "administrator", credentialType: "SESSION" })
 };
 
 let sequence = 0;
@@ -151,6 +152,7 @@ async function within<T>(promise: Promise<T>, milliseconds: number): Promise<T> 
 
 beforeEach(async () => {
   db = await resetTestDatabase();
+  await insertAdminSession(db);
   testBusinessDate = await propertyLocalToday(db, demo.propertyId);
 });
 

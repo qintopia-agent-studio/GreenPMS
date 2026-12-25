@@ -3,6 +3,7 @@ import { Type, type TObject, type TProperties } from "@sinclair/typebox";
 import {
   backfillCollectionMethods,
   allocationReleaseCapability,
+  isCredentialManagement,
   bookingChannelCodes,
   commandCapabilities,
   commandTypes,
@@ -94,6 +95,8 @@ const EffectiveCommandCapabilitySchema = Type.Union(humanGrantableCommandTypes
   .filter((commandType) => commandType !== "BACKFILL_HISTORICAL_MEMBERSHIP" || currentReleaseFeatures.historicalMembershipBackfill)
   .filter((commandType) => commandType !== "VOID_ERRONEOUS_MEMBERSHIP_AND_RECONVERT_STAY" || currentReleaseFeatures.membershipConversionVoidCorrection)
   .map((commandType) => Type.Literal(commandType)));
+const NewTokenCeilingSchema = Type.Array(Type.Union(humanGrantableCommandTypes
+  .filter(command => !isCredentialManagement(command)).map(command => Type.Literal(command))), { uniqueItems: true });
 const CommandCeilingSchema = Type.Array(HumanGrantableCommandCapabilitySchema, { uniqueItems: true });
 const EffectiveCommandCeilingSchema = Type.Array(EffectiveCommandCapabilitySchema, { uniqueItems: true });
 const PersistedCommandCeilingSchema = Type.Array(CommandGrantSchema, { uniqueItems: true });
@@ -614,14 +617,14 @@ export const CommandEnvelopeSchema = Type.Union([
     subjectId: Id,
     label: Type.String({ minLength: 1, maxLength: 200 }),
     accessCeiling: AccessLevelSchema,
-    commandCeiling: CommandCeilingSchema,
+    commandCeiling: NewTokenCeilingSchema,
     expiresAt: DateTime,
     tokenSecret: OpaqueTokenSecret
   })),
   commandEnvelope("ROTATE_TOKEN", strictObject({
     ...PropertyInput,
     tokenId: Id,
-    commandCeiling: CommandCeilingSchema,
+    commandCeiling: NewTokenCeilingSchema,
     expiresAt: Type.Optional(DateTime),
     tokenSecret: OpaqueTokenSecret
   })),

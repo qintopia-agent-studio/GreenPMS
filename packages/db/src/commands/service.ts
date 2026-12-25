@@ -1612,7 +1612,7 @@ export async function createCommandPreview(db: Kysely<Database>, principal: Auth
       ...(tokenLifecycleConstraint ? { tokenLifecycleConstraint } : {})
     });
     if (normalizedEnvelope.commandType === "CONVERT_STAY_COLLECTIONS_TO_MEMBERSHIP" && normalizedEnvelope.input.existingMembershipOrderId !== undefined) {
-      for (const capability of ["RECORD_MEMBERSHIP_PAYMENT", "RECORD_REFUND"] as const) {
+      for (const capability of ["REPAIR_EXISTING_MEMBERSHIP", "RECORD_MEMBERSHIP_PAYMENT", "RECORD_REFUND"] as const) {
         await authorizeCommandAccess(db, trx, principal, { propertyId: requestedPropertyId, commandType: capability,
           stage: "PREVIEW", idempotencyKey: headers.idempotencyKey, correlationId: headers.correlationId,
           mode: "EXECUTE", existingMembershipRepair: true });
@@ -1850,7 +1850,7 @@ export async function confirmCommandPreview(db: Kysely<Database>, principal: Aut
         });
         const preflightEffect = asRecord(previewIdentity.effect);
         if (commandType === "CONVERT_STAY_COLLECTIONS_TO_MEMBERSHIP" && normalizedInput.existingMembershipOrderId !== undefined) {
-          for (const capability of ["RECORD_MEMBERSHIP_PAYMENT", "RECORD_REFUND"] as const) {
+          for (const capability of ["REPAIR_EXISTING_MEMBERSHIP", "RECORD_MEMBERSHIP_PAYMENT", "RECORD_REFUND"] as const) {
             await authorizeCommandAccess(db, trx, principal, { propertyId: propertyId, commandType: capability,
               stage: "CONFIRM", idempotencyKey: headers.idempotencyKey, correlationId: headers.correlationId,
               mode: "EXECUTE", existingMembershipRepair: true });

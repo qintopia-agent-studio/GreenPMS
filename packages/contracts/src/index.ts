@@ -111,11 +111,17 @@ export const commandTypes = [
 export type DeferredCommandType = "PLACE_INTERNAL_USE" | "RELEASE_INTERNAL_USE";
 export type ObsoleteCommandType = "BACKFILL_COMPLETED_STAY";
 export type CommandType = (typeof commandTypes)[number];
+// Dedicated endpoints and additional checks on existing commands, never standalone previews.
+export const staffBusinessScopes = ["MANAGE_WECHAT_BOOKINGS", "MANAGE_WECHAT_BINDINGS", "RECONCILE_ORIGINAL_BILL"] as const;
+export const adminBusinessScopes = ["DELETE_MEMBER", "MANAGE_MEMBER_NOTIFICATIONS", "REPAIR_EXISTING_MEMBERSHIP"] as const;
+export function isCredentialManagement(name: string): boolean {
+  return name === "ISSUE_TOKEN" || name === "ROTATE_TOKEN" || name === "REVOKE_TOKEN";
+}
 export const futureAdministratorCommandTypes = [] as const;
 export type FutureAdministratorCommandType = (typeof futureAdministratorCommandTypes)[number];
 // This capability uses the dedicated maintenance API and its per-allocation receipt.
 export const allocationReleaseCapability = "RELEASE_REVERSED_LODGING_ALLOCATION";
-export const commandCapabilities = [...commandTypes, allocationReleaseCapability, ...futureAdministratorCommandTypes] as const;
+export const commandCapabilities = [...commandTypes, allocationReleaseCapability, ...staffBusinessScopes, ...adminBusinessScopes, ...futureAdministratorCommandTypes] as const;
 export type CommandCapability = (typeof commandCapabilities)[number];
 export type HistoricalCommandType = CommandType | DeferredCommandType | ObsoleteCommandType;
 
@@ -134,6 +140,7 @@ export const commandCatalogTypes = [
   ...directCommandTypes,
   ...commandTypes,
   allocationReleaseCapability,
+  ...staffBusinessScopes, ...adminBusinessScopes,
   ...futureAdministratorCommandTypes,
   "PLACE_INTERNAL_USE",
   "RELEASE_INTERNAL_USE",

@@ -121,7 +121,8 @@ export const currentMigrationNames = [
   "094_existing_membership_stay_repair.sql",
   "095_membership_upgrade_repair.sql",
   "096_temporary_room_balance_correction.sql",
-  "097_late_early_checkout.sql"
+  "097_late_early_checkout.sql",
+  "098_business_credentials.sql"
 ] as const;
 
 export function databaseUrl(): string {
@@ -169,7 +170,7 @@ const expectedStaffProfileCatalog = [
   ...administratorCommandGrants.map((commandType) => ({
     profile: "ADMIN" as const,
     command_type: commandType,
-    token_default: commandType !== "MANAGE_ROOM_CATALOG" && commandType !== "MANAGE_MEMBERSHIP_CATALOG" && commandFeatureEnabled(commandType)
+    token_default: commandFeatureEnabled(commandType)
   }))
 ].sort(compareStaffProfileCatalogRows);
 
@@ -773,7 +774,7 @@ export async function databaseReady(
           ), false)
           AND COALESCE((
             SELECT encode(sha256(convert_to(procedure_row.prosrc, 'UTF8')), 'hex') =
-                '092ae1bb31ab8cd2b854e26f76fd58ab896d29a8dfb3393bc73a43d80038d5fe'
+                '398458c8d809ff83f7c02930ad56fd36dc4297ec329fb5c6b264d5f7c76b2c08'
               AND procedure_row.proowner = database_owner.datdba
               AND procedure_row.prolang = (SELECT oid FROM pg_language WHERE lanname = 'plpgsql')
               AND NOT procedure_row.prosecdef
@@ -2075,7 +2076,7 @@ export async function databaseReady(
             SELECT 1
             FROM (
               VALUES
-                ('qintopia_assert_stage13_stay_conversion_command(text)', 'f44a2a8d386a7f0f94ac9c7aebcc333d3927510e553a5f9a55b6e49b01f4651d'),
+                ('qintopia_assert_stage13_stay_conversion_command(text)', '29b7d5340b2d4d71a30dda235fb97c61897b8fbd6f887b66754a9e853b77b95f'),
                 ('qintopia_assert_stage13_stay_conversion_command_v033(text)', '36297eb71b15c6ca4ff887805d94112246492e5c6fd718fd6903315a33f759d3'),
                 ('qintopia_reject_lodging_funds_after_membership_transfer()', '4e0b8a1b138139e576d1a15b60a28fe2853884011493d8493868abcbf76a2766'),
                 ('qintopia_reject_membership_funds_after_stay_transfer()', '94efb540ae902ad6edf664b72ec170e1ea54fc3459a5e70af01783b0e484ebb6'),
@@ -2793,7 +2794,7 @@ export async function databaseReady(
           ('command_catalog', 'command_catalog_feature_key_check', 'c',
             'CHECK (((feature_key IS NULL) OR (command_type = ANY (ARRAY[''COMPLETE_CLEANING''::text, ''CORRECT_HISTORICAL_STAY_ARRANGEMENTS''::text, ''VOID_ERRONEOUS_MEMBERSHIP_AND_RECONVERT_STAY''::text]))))'),
           ('subject_command_grants', 'subject_command_grants_human_exact_check', 'c',
-            'CHECK ((command_type = ANY (ARRAY[''CREATE_MEMBER''::text, ''CREATE_MEMBERSHIP_ORDER''::text, ''RECORD_MEMBERSHIP_PAYMENT''::text, ''CORRECT_MEMBERSHIP_PAYMENT''::text, ''ACTIVATE_MEMBERSHIP_ORDER''::text, ''CANCEL_MEMBERSHIP_ORDER''::text, ''CREATE_ORDER''::text, ''CORRECT_ORDER_OCCUPANT''::text, ''RELEASE_REVERSED_LODGING_ALLOCATION''::text, ''MANAGE_MEMBERSHIP_CATALOG''::text, ''MANAGE_ROOM_CATALOG''::text, ''MANAGE_ORDER_OCCUPANTS''::text, ''CORRECT_HISTORICAL_STAY_ARRANGEMENTS''::text, ''CORRECT_MEMBER_PROFILE''::text, ''CORRECT_MEMBERSHIP_EFFECTIVE_DATE''::text, ''BACKFILL_HISTORICAL_MEMBERSHIP''::text, ''VOID_ERRONEOUS_MEMBERSHIP_AND_RECONVERT_STAY''::text, ''RESCHEDULE_STAY''::text, ''EXTEND_STAY''::text, ''SHORTEN_STAY''::text, ''MOVE_UNIT''::text, ''REPRICE_ORDER''::text, ''CANCEL_ORDER''::text, ''MARK_NO_SHOW''::text, ''REVOKE_CHECK_IN''::text, ''LOCK_MAINTENANCE''::text, ''RELEASE_MAINTENANCE''::text, ''COMPLETE_CLEANING''::text, ''RECORD_COLLECTION''::text, ''RETAIN_ORDER_FUNDS''::text, ''APPLY_RETAINED_FUNDS''::text, ''RELEASE_RETAINED_FUNDS''::text, ''REFUND_RETAINED_FUNDS''::text, ''RECORD_REFUND''::text, ''REVERSE_FACT''::text, ''CONVERT_STAY_COLLECTIONS_TO_MEMBERSHIP''::text, ''CHECK_IN''::text, ''CHECK_OUT''::text, ''REVOKE_CHECK_OUT''::text, ''COMPLETE_STAY''::text, ''CORRECT_MEMBER_ENTITLEMENT_BALANCE''::text, ''ISSUE_TOKEN''::text, ''ROTATE_TOKEN''::text, ''REVOKE_TOKEN''::text, ''PLACE_INTERNAL_USE''::text, ''RELEASE_INTERNAL_USE''::text, ''BACKFILL_COMPLETED_STAY''::text])))'),
+            'CHECK ((command_type = ANY (ARRAY[''CREATE_MEMBER''::text, ''CREATE_MEMBERSHIP_ORDER''::text, ''RECORD_MEMBERSHIP_PAYMENT''::text, ''CORRECT_MEMBERSHIP_PAYMENT''::text, ''ACTIVATE_MEMBERSHIP_ORDER''::text, ''CANCEL_MEMBERSHIP_ORDER''::text, ''CREATE_ORDER''::text, ''CORRECT_ORDER_OCCUPANT''::text, ''MANAGE_WECHAT_BOOKINGS''::text, ''MANAGE_WECHAT_BINDINGS''::text, ''RECONCILE_ORIGINAL_BILL''::text, ''DELETE_MEMBER''::text, ''MANAGE_MEMBER_NOTIFICATIONS''::text, ''REPAIR_EXISTING_MEMBERSHIP''::text, ''RELEASE_REVERSED_LODGING_ALLOCATION''::text, ''MANAGE_MEMBERSHIP_CATALOG''::text, ''MANAGE_ROOM_CATALOG''::text, ''MANAGE_ORDER_OCCUPANTS''::text, ''CORRECT_HISTORICAL_STAY_ARRANGEMENTS''::text, ''CORRECT_MEMBER_PROFILE''::text, ''CORRECT_MEMBERSHIP_EFFECTIVE_DATE''::text, ''BACKFILL_HISTORICAL_MEMBERSHIP''::text, ''VOID_ERRONEOUS_MEMBERSHIP_AND_RECONVERT_STAY''::text, ''RESCHEDULE_STAY''::text, ''EXTEND_STAY''::text, ''SHORTEN_STAY''::text, ''MOVE_UNIT''::text, ''REPRICE_ORDER''::text, ''CANCEL_ORDER''::text, ''MARK_NO_SHOW''::text, ''REVOKE_CHECK_IN''::text, ''LOCK_MAINTENANCE''::text, ''RELEASE_MAINTENANCE''::text, ''COMPLETE_CLEANING''::text, ''RECORD_COLLECTION''::text, ''RETAIN_ORDER_FUNDS''::text, ''APPLY_RETAINED_FUNDS''::text, ''RELEASE_RETAINED_FUNDS''::text, ''REFUND_RETAINED_FUNDS''::text, ''RECORD_REFUND''::text, ''REVERSE_FACT''::text, ''CONVERT_STAY_COLLECTIONS_TO_MEMBERSHIP''::text, ''CHECK_IN''::text, ''CHECK_OUT''::text, ''REVOKE_CHECK_OUT''::text, ''COMPLETE_STAY''::text, ''CORRECT_MEMBER_ENTITLEMENT_BALANCE''::text, ''ISSUE_TOKEN''::text, ''ROTATE_TOKEN''::text, ''REVOKE_TOKEN''::text, ''PLACE_INTERNAL_USE''::text, ''RELEASE_INTERNAL_USE''::text, ''BACKFILL_COMPLETED_STAY''::text])))'),
           ('membership_orders', 'membership_orders_status_check', 'c',
             'CHECK ((status = ANY (ARRAY[''DRAFT''::text, ''ACTIVE''::text, ''VOIDED''::text, ''EXHAUSTED''::text])))'),
           ('membership_orders', 'membership_orders_lifecycle_state_check', 'c',

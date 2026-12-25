@@ -258,6 +258,27 @@ describe("9.6 account management with the restricted runtime identity", () => {
     await login(staff.username, "self-changed-password-2026");
   });
 
+  it("requires explicit deletion authority and keeps staff management session-only", async () => {
+    const member = await createMember();
+    const headers = { authorization: `Bearer ${demo.administratorWriteToken}` };
+    const url = `/api/v1/members/${member.id}/deletion-preview?propertyId=${propertyId}`;
+    const preview = await app.inject({ method: "GET", url, headers });
+    expect(preview.statusCode, preview.body).toBe(200);
+    const payload = request("DELETE_MEMBER", { targetId: member.id, expectedVersion: preview.json().version });
+    const post = (body: AccountManagementRequest) => app.inject({ method: "POST", url: "/api/v1/account-management", headers, payload: body });
+    expect((await post(request("CREATE_STAFF", { username: "not_allowed", displayName: "测试", newPassword: "test-password-2026" }))).statusCode).toBe(403);
+    const ceiling = await owner.deleteFrom("token_command_ceilings").where("token_id","=","token_demo_admin_write")
+      .where("command_type","=","DELETE_MEMBER").returningAll().executeTakeFirstOrThrow();
+    try {
+      expect((await post(payload)).statusCode).toBe(403);
+      expect((await app.inject({ method: "GET", url, headers })).statusCode).toBe(403);
+    } finally { await owner.insertInto("token_command_ceilings").values(ceiling).execute(); }
+    const result = await post(payload);
+    expect(result.statusCode, result.body).toBe(200);
+    expect((await post(payload)).json()).toEqual(result.json());
+    expect((await owner.selectFrom("members").select("deleted_at").where("id","=",member.id).executeTakeFirstOrThrow()).deleted_at).not.toBeNull();
+  });
+
   it("deletes an empty member, hides all everyday reads, reuses the phone, and keeps history", async () => {
     const member = await createMember(); const preview = await deletion(member.id);
     const body = request("DELETE_MEMBER", { targetId: member.id, expectedVersion: preview.version });

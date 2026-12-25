@@ -22,6 +22,11 @@ def check(skill, api, client, expected, me, document):
         if "`" + name + "`" not in guide:
             result["undocumented"].append(name)
         try:
+            route = api.get("BUSINESS_ROUTES", {}).get(name)
+            if route:
+                if "post" not in document["paths"].get(route, {}):
+                    result["unsupported"].append(name)
+                continue
             schema = api["compact_schema"](document, name)
             # In-memory only. Do not create a preview or save an attempt.
             api["new_state"](client, name, {}, None, "command")

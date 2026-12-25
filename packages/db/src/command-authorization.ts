@@ -1,6 +1,6 @@
 import type { Kysely, Transaction } from "kysely";
 import {
-  commandCatalogTypes,
+  commandCatalogTypes, isCredentialManagement,
   DomainError,
   type AccessLevel,
   type AuthPrincipal,
@@ -901,7 +901,7 @@ export async function authorizeCommandAccess(
   } & CommandAuthorizationLockScope
 ): Promise<void> {
   const commandType = baseCommandCatalogType(options.commandType);
-  const tokenLifecycle = commandType === "ISSUE_TOKEN" || commandType === "ROTATE_TOKEN" || commandType === "REVOKE_TOKEN";
+  const tokenLifecycle = isCredentialManagement(commandType);
   const auditContext: SecurityAuditContext = {
     principal,
     propertyId: options.propertyId,
@@ -914,13 +914,16 @@ export async function authorizeCommandAccess(
   if (options.existingMembershipRepair || commandType === "MANAGE_ROOM_CATALOG" || commandType === "MANAGE_MEMBERSHIP_CATALOG") {
     const admin = await trx.selectFrom("staff_profile_assignments").select("profile")
       .where("subject_id", "=", principal.subjectId).where("property_id", "=", options.propertyId).where("profile", "=", "ADMIN").executeTakeFirst();
-    if (!admin || principal.credentialType !== "SESSION") deny({ ...auditContext, denialReason: "ADMIN_SESSION_REQUIRED", message: options.existingMembershipRepair ? "仅管理员登录后可补转住宿款" : "仅管理员登录后可维护产品目录" });
+    if (!admin) deny({ ...auditContext, denialReason: "ADMIN_SESSION_REQUIRED", message: options.existingMembershipRepair ? "仅本店管理员可补转住宿款" : "仅本店管理员可维护产品目录" });
   }
 
   if (tokenLifecycle && options.mode === "EXECUTE") {
     await preflightTokenLifecycleCallerCapability(trx, principal, options.propertyId, commandType, auditContext);
   }
 
+  if (tokenLifecycle && options.mode === "EXECUTE" && principal.credentialType !== "SESSION") {
+    deny({ ...auditContext, denialReason: "SESSION_REQUIRED", message: "密钥管理仅支持网页登录" });
+  }
   const resolvedTokenLifecycleConstraint = await resolveTokenLifecycleConstraint(
     trx,
     options.propertyId,
@@ -1018,6 +1021,9 @@ export async function authorizeCommandAccess(
       ...targetTokenIds
     ])
   });
+  if (tokenLifecycle && principal.credentialType !== "SESSION") {
+    deny({ ...auditContext, denialReason: "SESSION_REQUIRED", message: "密钥管理仅支持网页登录" });
+  }
   const propertyAccess = credential.credentialType === "TOKEN"
     ? (grant.access_level === "READ" || credential.propertyAccess === "READ" ? "READ" : "WRITE")
     : grant.access_level;
@@ -1159,7 +1165,7 @@ export async function effectiveSubjectCommandGrants(
   )));
   if (principal.credentialType !== "TOKEN") return currentlyEnabledSubjectGrants;
   const tokenCeiling = await lockedTokenCommandCeiling(trx, principal.credentialId, principal.subjectId, propertyId);
-  return new Set([...currentlyEnabledSubjectGrants].filter((commandType) => commandType !== "MANAGE_ROOM_CATALOG" && commandType !== "MANAGE_MEMBERSHIP_CATALOG" && tokenCeiling.has(commandType)));
+  return new Set([...currentlyEnabledSubjectGrants].filter((commandType) => !isCredentialManagement(commandType) && tokenCeiling.has(commandType)));
 }
 
 export function exactCommandCeiling(value: unknown, field: string): string[] | undefined {
@@ -1168,7 +1174,7 @@ export function exactCommandCeiling(value: unknown, field: string): string[] | u
     throw new DomainError("VALIDATION_ERROR", `${field} must be an array of exact command names`);
   }
   const normalized = [...new Set(value.map((entry) => (entry as string).trim()))].sort();
-  if (normalized.some((entry) => (!isHumanGrantableCommandCapability(entry) || entry === "MANAGE_ROOM_CATALOG" || entry === "MANAGE_MEMBERSHIP_CATALOG"))) {
+  if (normalized.some((entry) => (!isHumanGrantableCommandCapability(entry) || isCredentialManagement(entry)))) {
     throw new DomainError("VALIDATION_ERROR", `${field} contains a non-grantable command`);
   }
   return normalized;

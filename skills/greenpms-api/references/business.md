@@ -69,4 +69,15 @@
 
 `LOCK_MAINTENANCE` 只锁定房源、日期和原因；正式结果给 maintenanceLockId。`RELEASE_MAINTENANCE` 完整释放对应区间，保留历史。回读该区间库存/房态，核对具体床位和父房互斥变化；不生成住宿人、订单、会员或现金事实。
 
-本 Skill 覆盖现有日常命令，不开放房源配置、账号管理等 SESSION 专属操作，不启用清洁流程，不把内部权益派生命令当可人工办理，也不提供令牌签发/轮换命令。管理员纠错需其真实权限和专属契约，不能通过替换命令或身份规避。
+账号、密码、密钥管理和站内助手仅网页登录。清洁未启用，内部权益派生命令不人工办理。管理员纠错需其真实权限和专属契约，不能通过替换命令或身份规避。
+
+## 专项操作
+
+先查 me，按当前门店和真实授权办理。房型价格 `MANAGE_ROOM_CATALOG`、会员产品 `MANAGE_MEMBERSHIP_CATALOG` 沿用 prepare / commit。先 GET /api/v1/properties/{id}/room-catalog 或 membership-catalog，使用当前版本。历史办卡 `BACKFILL_HISTORICAL_MEMBERSHIP` 读同前缀 membership-versions。已有会员订单补转在原升级输入填 existingMembershipOrderId，另需 `REPAIR_EXISTING_MEMBERSHIP`、会员收款和退款权限，核对转入金额、首晚、期限和权益。
+
+独立接口用 `business 操作名 --target '标识JSON' --input '请求体JSON'`。门店自动填入，其他标识用路径参数原名。无标识省略 --target。按 OpenAPI 核对请求。除试算和核销预览外，明确授权后加 --confirmed。提交一次，断连先查结果，不换请求号或盲重试。
+
+- `ROOM_RATE_TRIAL` 只试算未发布的房价，不保存。
+- `MANAGE_WECHAT_BOOKINGS` 另需建单权。查本店 member-bookings、member-interactions 和 bookings 对应的 units，按 id 确认房源或拒绝，回读状态与订单。`MANAGE_WECHAT_BINDINGS` 另需建会员权，按 member 查绑定，只能核实后用当前 bindingId 解除。管理员 `MANAGE_MEMBER_NOTIFICATIONS` 先查 member-notifications 再按版本提交已核对的规则。
+- 管理员 `DELETE_MEMBER` 先 GET /api/v1/members/{id}/deletion-preview?propertyId=…，核对 canDelete、版本、未用权益和冲销影响。提交同名 action、targetId、expectedVersion、固定 requestId、reason、confirmation=true，涉及误录收款须额外明确确认。回读会员状态，删除不退款。
+- `RECONCILE_ORIGINAL_BILL` 另需收款权，目标 orderId 和 billId。查原单 unreleased-reversals 和对应 review，管理员可用 REQUEST_REVIEW 指派独立复核人。员工仅处理指派给自己的合规单。先 mode=preview，核对整笔回原单的金额、欠款和原始份额，再原样带 ticket、mode=execute、confirmation=true，回查核销回执及余额。不要替代逐笔释放。

@@ -1,3 +1,4 @@
+import { adminSessionId, insertAdminSession } from "../helpers/admin-session.ts";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import pg from "pg";
@@ -76,8 +77,8 @@ const writePrincipal = principal({
 
 const administratorPrincipal: AuthPrincipal = {
   subjectId: demo.administratorSubjectId,
-  credentialId: "token_demo_admin_write",
-  credentialType: "TOKEN",
+  credentialId: adminSessionId,
+  credentialType: "SESSION",
   displayName: "Demo Administrator",
   propertyAccess: new Map([[demo.propertyId, "WRITE"]]),
   propertyCommandGrants: new Map([[demo.propertyId, new Set(administratorRuntimeCommands)]]),
@@ -405,6 +406,7 @@ beforeAll(async () => {
   const ownerDb = createDatabase(ownerUrl.toString());
   try {
     await seedDemo(ownerDb, { includeProtocolFixturePolicy: true });
+    await insertAdminSession(ownerDb);
     await installCommandAuthorizationFixtures(ownerDb);
   } finally {
     await ownerDb.destroy();
@@ -472,15 +474,20 @@ describe.sequential("API runtime database role", () => {
     await expect(databaseReady(db, demoRuntimeReadinessOptions)).resolves.toBe(true);
   });
 
-  it("keeps ISSUE, self-ROTATE, and self-REVOKE Token lifecycle mutations protocol-bound and readiness-safe", async () => {
+  it("keeps ISSUE, session-ROTATE, and session-REVOKE Token lifecycle mutations protocol-bound and readiness-safe", async () => {
+    const simulateLegacy = async (tokenId: unknown) => {
+      await withClient(ownerUrl.toString(), owner => owner.query(`
+        INSERT INTO token_command_ceilings(token_id,subject_id,property_id,command_type)
+        VALUES ($1,$2,$3,'ROTATE_TOKEN')`, [tokenId,demo.administratorSubjectId,demo.propertyId]));
+    };
     const issuePreview = await createCommandPreview(db, administratorPrincipal, {
       commandType: "ISSUE_TOKEN",
       input: {
         propertyId: demo.propertyId,
         subjectId: demo.administratorSubjectId,
-        label: "Runtime guard self-managed administrator",
+        label: "Runtime guard session-managed administrator",
         accessCeiling: "WRITE",
-        commandCeiling: tokenManagementCommands,
+        commandCeiling: ["REPRICE_ORDER"],
         expiresAt: "2029-12-01T00:00:00.000Z",
         tokenSecret: newOpaqueSecret("qtp")
       }
@@ -496,49 +503,43 @@ describe.sequential("API runtime database role", () => {
     expect(typeof issuedTokenId).toBe("string");
     await expect(databaseReady(db, demoRuntimeReadinessOptions)).resolves.toBe(true);
 
-    const issuedPrincipal: AuthPrincipal = {
-      ...administratorPrincipal,
-      credentialId: issuedTokenId as string,
-      tokenCommandCeiling: new Set(tokenManagementCommands)
-    };
-    const rotatePreview = await createCommandPreview(db, issuedPrincipal, {
+    await simulateLegacy(issuedTokenId);
+    const rotatePreview = await createCommandPreview(db, administratorPrincipal, {
       commandType: "ROTATE_TOKEN",
       input: {
         propertyId: demo.propertyId,
         tokenId: issuedTokenId,
-        commandCeiling: tokenManagementCommands,
+        commandCeiling: ["REPRICE_ORDER"],
         expiresAt: "2029-06-01T00:00:00.000Z",
         tokenSecret: newOpaqueSecret("qtp")
       }
-    }, metadata("runtime-token-self-rotate-preview"));
-    const rotated = await confirmCommandPreview(db, issuedPrincipal, rotatePreview.preview.previewId, {
+    }, metadata("runtime-token-session-rotate-preview"));
+    const rotated = await confirmCommandPreview(db, administratorPrincipal, rotatePreview.preview.previewId, {
       propertyId: demo.propertyId,
       commandType: "ROTATE_TOKEN",
       confirmation: true,
       expectedEffectHash: rotatePreview.preview.effectHash,
-      reason: { code: "RUNTIME_TOKEN_GUARD", note: "Self-rotation keeps the old credential valid for this transaction" }
-    }, metadata("runtime-token-self-rotate-confirm"));
+      reason: { code: "RUNTIME_TOKEN_GUARD", note: "Session-rotation keeps the old credential valid for this transaction" }
+    }, metadata("runtime-token-session-rotate-confirm"));
     const rotatedTokenId = rotated.result?.tokenId;
     expect(typeof rotatedTokenId).toBe("string");
     expect(rotated.result).toMatchObject({ rotatedFromTokenId: issuedTokenId });
     await expect(databaseReady(db, demoRuntimeReadinessOptions)).resolves.toBe(true);
 
-    const rotatedPrincipal: AuthPrincipal = {
-      ...administratorPrincipal,
-      credentialId: rotatedTokenId as string,
-      tokenCommandCeiling: new Set(tokenManagementCommands)
-    };
-    const revokePreview = await createCommandPreview(db, rotatedPrincipal, {
+    expect(rotated.result?.commandCeiling).toEqual(["REPRICE_ORDER"]);
+    expect(rotated.result?.previousPersistedCommandCeiling).toContain("ROTATE_TOKEN");
+    await simulateLegacy(rotatedTokenId);
+    const revokePreview = await createCommandPreview(db, administratorPrincipal, {
       commandType: "REVOKE_TOKEN",
       input: { propertyId: demo.propertyId, tokenId: rotatedTokenId }
-    }, metadata("runtime-token-self-revoke-preview"));
-    const revoked = await confirmCommandPreview(db, rotatedPrincipal, revokePreview.preview.previewId, {
+    }, metadata("runtime-token-session-revoke-preview"));
+    const revoked = await confirmCommandPreview(db, administratorPrincipal, revokePreview.preview.previewId, {
       propertyId: demo.propertyId,
       commandType: "REVOKE_TOKEN",
       confirmation: true,
       expectedEffectHash: revokePreview.preview.effectHash,
-      reason: { code: "RUNTIME_TOKEN_GUARD", note: "Self-revocation keeps the old credential valid for this transaction" }
-    }, metadata("runtime-token-self-revoke-confirm"));
+      reason: { code: "RUNTIME_TOKEN_GUARD", note: "Session-revocation keeps the old credential valid for this transaction" }
+    }, metadata("runtime-token-session-revoke-confirm"));
     expect(revoked.result).toMatchObject({ tokenId: rotatedTokenId, revoked: true });
     await expect(databaseReady(db, demoRuntimeReadinessOptions)).resolves.toBe(true);
   });
@@ -1999,10 +2000,8 @@ describe.sequential("API runtime database role", () => {
       { subjectId: demo.administratorSubjectId, propertyId: demo.propertyId, profile: "STAFF" }
     ];
     const administratorOnlyCeilings = [
-      "CORRECT_ORDER_OCCUPANT",
-      "ISSUE_TOKEN",
-      "ROTATE_TOKEN",
-      "REVOKE_TOKEN"
+      "CORRECT_ORDER_OCCUPANT", "DELETE_MEMBER", "MANAGE_MEMBER_NOTIFICATIONS",
+      "MANAGE_ROOM_CATALOG", "MANAGE_MEMBERSHIP_CATALOG", "REPAIR_EXISTING_MEMBERSHIP"
     ];
 
     await withClient(ownerUrl.toString(), async (owner) => {

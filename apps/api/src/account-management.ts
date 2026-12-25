@@ -4,7 +4,7 @@ import { Value } from "@sinclair/typebox/value";
 import type { FastifyInstance } from "fastify";
 import { sql, type Kysely } from "kysely";
 import {
-  DomainError, type AccountManagementContext, type AccountManagementRequest,
+  DomainError, type CommandCapability, type AccountManagementContext, type AccountManagementRequest,
   type AccountManagementResult, type AuthPrincipal, type MemberDeletionPreview, type StaffAccountDto
 } from "@qintopia/contracts";
 import { hashPassword, newId, stableHash, verifyPassword } from "@qintopia/domain";
@@ -47,6 +47,34 @@ export async function staffSessionContext(db: Kysely<Database>, principal: AuthP
   const actor = await (lock ? query.forShare(["web_sessions","subjects","subject_property_grants"]) : query).executeTakeFirst();
   if (!actor) throw new DomainError("INSUFFICIENT_ACCESS", "当前账号无权管理此门店的账号", 403);
   return actor;
+}
+
+// Standalone business routes reuse the staff identity but never grant account access.
+// Read-only snapshots cannot take row locks. Writers lock through the transaction.
+export async function businessActor(db: Kysely<Database>, principal: AuthPrincipal, propertyId: string,
+  scopes: readonly [CommandCapability, ...CommandCapability[]], lock = false) {
+  if (principal.credentialType === "SESSION") return staffSessionContext(db, principal, propertyId, lock);
+  const denied = () => new DomainError("INSUFFICIENT_ACCESS", "本店业务权限不足", 403);
+  if (principal.propertyAccess.get(propertyId) !== "WRITE") throw denied();
+  const query = db.selectFrom("subjects as s")
+    .innerJoin("subject_property_grants as g", "g.subject_id", "s.id")
+    .innerJoin("staff_profile_assignments as a", j => j.onRef("a.subject_id","=","s.id").onRef("a.property_id","=","g.property_id"))
+    .innerJoin("api_tokens as t", j => j.onRef("t.subject_id","=","s.id").onRef("t.property_scope","=","g.property_id"))
+    .innerJoin("token_command_ceilings as c", "c.token_id", "t.id")
+    .innerJoin("subject_command_grants as p", j => j.onRef("p.subject_id","=","s.id")
+      .onRef("p.property_id","=","g.property_id").onRef("p.command_type","=","c.command_type"))
+    .select(["s.id","a.profile","c.command_type"]).where("s.id","=",principal.subjectId).where("s.status","=","ACTIVE")
+    .where("g.property_id","=",propertyId).where("g.access_level","=","WRITE")
+    .where("t.id","=",principal.credentialId).where("t.access_ceiling","=","WRITE")
+    .where("t.revoked_at","is",null).where("t.replaced_by_id","is",null).where("t.expires_at",">",sql<Date>`clock_timestamp()`)
+    .where("c.command_type","in",scopes).orderBy("c.command_type");
+  const rows = await (lock ? query.forShare() : query).execute();
+  if (!rows[0] || !scopes.every(scope => rows.some(row => row.command_type === scope))) throw denied();
+  return rows[0];
+}
+
+export function reconciliationActor(db: Kysely<Database>, principal: AuthPrincipal, propertyId: string, lock = false) {
+  return businessActor(db, principal, propertyId, ["RECORD_COLLECTION", "RECONCILE_ORIGINAL_BILL"], lock);
 }
 
 function managementError(error: unknown): DomainError {
@@ -107,7 +135,7 @@ export function registerAccountManagement(app: FastifyInstance, db: Kysely<Datab
 
   app.get("/api/v1/members/:id/deletion-preview", { schema: { tags: ["auth"], params: Type.Object({ id: Id }), querystring: Type.Object({ propertyId: Id }, { additionalProperties: false }), response: { 200: previewSchema, ...failures } } }, async (request) => {
     const { propertyId } = request.query as { propertyId: string };
-    const actor = await staffSessionContext(db, await requirePrincipal(db, request), propertyId);
+    const actor = await businessActor(db, await requirePrincipal(db, request), propertyId, ["DELETE_MEMBER"]);
     if (actor.profile !== "ADMIN") throw new DomainError("INSUFFICIENT_ACCESS", "仅管理员可删除会员", 403);
     const { id } = request.params as { id: string };
     const result = await sql<{ preview: MemberDeletionPreview | null }>`SELECT qintopia_member_deletion_basis(${id}, ${propertyId}) AS preview`.execute(db);
@@ -124,10 +152,13 @@ export function registerAccountManagement(app: FastifyInstance, db: Kysely<Datab
   }, async (request) => {
     const principal = await requirePrincipal(db, request);
     const body = request.body as AccountManagementRequest;
-    const sessionSecret = request.cookies[sessionCookieName];
-    if (principal.credentialType !== "SESSION" || !sessionSecret) throw new DomainError("INSUFFICIENT_ACCESS", "账号管理仅支持网页登录", 403);
+    const sessionSecret = principal.credentialType === "SESSION" ? request.cookies[sessionCookieName]
+      : body.action === "DELETE_MEMBER" ? request.headers.authorization?.slice(7).trim() : undefined;
+    if (!sessionSecret) throw new DomainError("INSUFFICIENT_ACCESS", "账号管理仅支持网页登录", 403);
     try {
-      const actor = await staffSessionContext(db, principal, body.propertyId);
+      const actor = body.action === "DELETE_MEMBER"
+        ? await businessActor(db, principal, body.propertyId, ["DELETE_MEMBER"])
+        : await staffSessionContext(db, principal, body.propertyId);
       if (body.action !== "CHANGE_PASSWORD" && actor.profile !== "ADMIN") throw new DomainError("INSUFFICIENT_ACCESS", "无权执行此账号操作", 403);
       const { currentPassword, newPassword: password, ...publicInput } = body;
       let verifiedPasswordHash: string | undefined;

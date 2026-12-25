@@ -20,7 +20,7 @@ export async function membershipScopeReady(db: Kysely<Database>): Promise<boolea
       ('qintopia_validate_membership_effective_date_correction()', '9f2db7a819fa544de1dabf48f1abe8ac078866cf036ebcc39d91c28171e75b3b'),
       ('qintopia_validate_membership_void_reconversion()', 'ad6528158132840d9162e0d08d487a1cf4acb4646bb4bc22550d324fedf1969c'),
       ('qintopia_validate_temporary_other_room_create_order()', '164da03059d257973ee957a3465e1fd4c7d8520d54a04d1db043db9cb9d81b50'),
-      ('qintopia_apply_room_catalog(text,jsonb,text)', 'b264c78496af279f37ca7c5a71bf950ef5cb678df0bb37ff8cea0e3762655676'),
+      ('qintopia_apply_room_catalog(text,jsonb,text)', '7076020ec0813b7acf3b278ce38454ce9e06062f53f414e35099a2d97510c61e'),
       ('qintopia_cross_room_upgrade_matches(text,text,text,date)', '57dc896ff3bc7ac53b48ca78f7e144597b5347e35c8648bc1e3e1de75cce48f4')
     ) SELECT NOT EXISTS (
       SELECT 1 FROM scope_guards LEFT JOIN pg_proc p ON p.oid = to_regprocedure(signature)

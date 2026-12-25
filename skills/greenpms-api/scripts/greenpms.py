@@ -21,7 +21,7 @@ import urllib.parse
 import urllib.request
 import uuid
 
-VERSION = "1.1.1"
+VERSION = "1.2.0"
 MAX_RESPONSE = 16 * 1024 * 1024
 SECRET_KEYS = {"authorization", "token", "tokensecret", "apitoken", "apikey", "password",
                "currentpassword", "newpassword", "privatekey", "clientsecret", "accesstoken"}
@@ -654,10 +654,52 @@ def match_lodging(client, args):
     return output
 
 
+# Explicit POST allowlist for workflows outside the standard command envelope.
+BUSINESS_ROUTES = {
+    "MANAGE_WECHAT_BOOKINGS": "/api/v1/properties/{property}/member-bookings/{id}/decision",
+    "MANAGE_WECHAT_BINDINGS": "/api/v1/wechat-member-bindings/{property}/{member}",
+    "MANAGE_MEMBER_NOTIFICATIONS": "/api/v1/properties/{property}/member-notifications",
+    "RECONCILE_ORIGINAL_BILL": "/api/v2/orders/{orderId}/unreleased-reversals/{billId}/action",
+    "REQUEST_REVIEW": "/api/v2/orders/{orderId}/unreleased-reversals/{billId}/review",
+    "DELETE_MEMBER": "/api/v1/account-management",
+    "ROOM_RATE_TRIAL": "/api/v1/properties/{id}/room-rate-trial",
+}
+
+
+def business(client, args):
+    body = object_json(args.input)
+    target = object_json(args.target)
+    reject_secrets([body, target], client.token)
+    route = BUSINESS_ROUTES[args.operation]
+    keys = set(re.findall(r"{(\w+)}", route))
+    prop = "id" if args.operation == "ROOM_RATE_TRIAL" else "property"
+    if prop in keys:
+        target[prop] = client.property_id
+    else:
+        if body.get("propertyId", client.property_id) != client.property_id:
+            fail("PROPERTY_MISMATCH", "Use the configured property.")
+        body["propertyId"] = client.property_id
+    if set(target) != keys or any(not isinstance(v, str) or not re.fullmatch(r"[a-zA-Z0-9_-]{1,160}", v)
+                                  for v in target.values()):
+        fail("INVALID_TARGET", "Supply exactly the route identifiers.")
+    if args.operation == "DELETE_MEMBER" and body.get("action") != "DELETE_MEMBER":
+        fail("UNSUPPORTED_COMMAND", "Only member deletion is available here.")
+    preview = (args.operation == "ROOM_RATE_TRIAL" or
+               (args.operation == "RECONCILE_ORIGINAL_BILL" and body.get("mode") == "preview"))
+    if not preview and not args.confirmed:
+        fail("CONFIRMATION_REQUIRED", "Confirm the operation, identifiers and actual effect first.")
+    return client.request("POST", safe_path(route.format(**target)), payload=body)
+
+
 def parser():
     root = argparse.ArgumentParser(description=__doc__)
     root.add_argument("--version", action="version", version=VERSION)
     commands = root.add_subparsers(dest="action", required=True)
+    special = commands.add_parser("business", help="Submit a dedicated business request once. Check its result before retrying.")
+    special.add_argument("operation", choices=sorted(BUSINESS_ROUTES))
+    special.add_argument("--target", default="{}")
+    special.add_argument("--input", required=True)
+    special.add_argument("--confirmed", action="store_true")
     commands.add_parser("me", help="Read current API identity and permissions.")
     match = commands.add_parser("match-lodging", help="Release reversed lodging allocations, match the bill and verify both balances.")
     match.add_argument("reference", help="Complete collection reference.")
@@ -691,6 +733,8 @@ def parser():
 
 
 def run(args, client):
+    if args.action == "business":
+        return business(client, args)
     if args.action == "match-lodging":
         return match_lodging(client, args)
     if args.action == "me":

@@ -86,6 +86,7 @@ describe("Token authorization effect and Receipt contract", () => {
     expect(Value.Check(ReceiptSchema, {
       receiptId: "receipt_contract",
       commandId: "command_contract",
+      commandType: "ROTATE_TOKEN",
       executionStatus: "EXECUTED",
       businessCommitted: true,
       correlationId: "correlation_contract",

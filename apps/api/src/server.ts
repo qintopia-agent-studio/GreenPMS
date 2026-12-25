@@ -1,3 +1,4 @@
+import { isCredentialManagement } from "@qintopia/contracts";
 import { officialAccount, wechatMemberConfig, type WechatMemberConfig, type WechatService } from "./wechat-official-account.ts";
 import { registerWechatMemberCenter } from "./wechat-member-center.ts";
 import { tencentMemberSms, type MemberSms } from "./tencent-member-sms.ts";
@@ -180,7 +181,7 @@ export function projectTokenListCommandCeiling(
 
   const persistedSet = new Set(persistedCommands);
   const commandCeiling = sortedExactCommandCapabilities(persistedSet)
-    .filter(commandFeatureEnabledForProjection);
+    .filter(command => !isCredentialManagement(command) && commandFeatureEnabledForProjection(command));
   const persistedCommandCeiling = sortedExactCommandGrants(persistedSet);
   return {
     commandCeiling,
@@ -192,7 +193,7 @@ export function projectTokenListCommandCeiling(
 function tokenCeilingFilteredGrants<T extends CommandCatalogType>(principal: ProjectablePrincipal, grants: T[]): T[] {
   if (principal.credentialType !== "TOKEN") return grants;
   if (!principal.tokenCommandCeiling) return [];
-  return grants.filter((commandType) => principal.tokenCommandCeiling?.has(commandType));
+  return grants.filter((commandType) => !isCredentialManagement(commandType) && principal.tokenCommandCeiling?.has(commandType));
 }
 
 function effectiveAllowedCommands(principal: ProjectablePrincipal, propertyId: string): CommandCapability[] {
@@ -708,13 +709,18 @@ export async function buildServer(db: Kysely<Database>, options: { reconciliatio
       propertyIds.length ? db.selectFrom("pricing_policy_versions").selectAll().where("property_id", "in", propertyIds).orderBy("code").execute() : [],
       Promise.all(propertyIds.map(id => membershipProductsForProperty(db, id))).then(groups => groups.flat())
     ]);
-    const noticeAdmins = principal.credentialType === "SESSION" && propertyIds.length
+    const admins = propertyIds.length
       ? await db.selectFrom("staff_profile_assignments").select("property_id").where("subject_id","=",principal.subjectId)
         .where("property_id","in",propertyIds).where("profile","=","ADMIN").execute() : [];
-    const reviewProperties = noticeAdmins.filter(row => principal.propertyAccess.get(row.property_id) === "WRITE").map(row => row.property_id);
-    const repairProperties = !paymentAllocationEnabled() ? [] : reviewProperties.filter(id => {
-      const grants = principal.propertyCommandGrants.get(id);
-      return grants?.has("CONVERT_STAY_COLLECTIONS_TO_MEMBERSHIP") && grants.has("RECORD_MEMBERSHIP_PAYMENT") && grants.has("RECORD_REFUND");
+    const noticeAdmins = admins.filter(row => principal.credentialType === "SESSION"
+      || effectiveAllowedCommands(principal, row.property_id).includes("MANAGE_MEMBER_NOTIFICATIONS"));
+    const writable = admins.map(row => row.property_id).filter(id => principal.propertyAccess.get(id) === "WRITE");
+    const reviewProperties = writable.filter(id => principal.credentialType === "SESSION"
+      || (effectiveAllowedCommands(principal, id).includes("RECONCILE_ORIGINAL_BILL") && effectiveAllowedCommands(principal, id).includes("RECORD_COLLECTION")));
+    const repairProperties = !paymentAllocationEnabled() ? [] : writable.filter(id => {
+      const grants = new Set(effectiveAllowedCommands(principal, id));
+      return (principal.credentialType === "SESSION" || grants.has("REPAIR_EXISTING_MEMBERSHIP"))
+        && grants.has("CONVERT_STAY_COLLECTIONS_TO_MEMBERSHIP") && grants.has("RECORD_MEMBERSHIP_PAYMENT") && grants.has("RECORD_REFUND");
     });
     return { ...(reviewProperties.length ? { reversedAllocationReviewProperties: reviewProperties } : {}),
       ...(repairProperties.length ? { membershipRepairAdminProperties: repairProperties } : {}),

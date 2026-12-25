@@ -2,7 +2,7 @@
 name: greenpms-api
 description: 通过 Green PMS API 办理住宿、会员、收退款登记和维修等日常业务。用于员工对话办理、查询办理结果或恢复超时操作；使用固定脚本完成预览、正式提交与业务回读。
 metadata:
-  version: "1.1.1"
+  version: "1.2.0"
   hermes:
     required_environment_variables:
       - GREENPMS_BASE_URL
@@ -74,6 +74,8 @@ python3 "$SKILL_DIR/scripts/greenpms.py" commit --state "$TASK_STATE" \
 - `PREVIEW_STALE`、权限不足或业务拒绝：先解释真实阻塞原因。确认旧尝试确定未执行后，才根据当前授权建立新的办理尝试；重新预览有实质变化时，只确认变化部分。
 - `resolve` 是显式结果恢复步骤，不是新业务办理。使用条件和返回判断见 [恢复与回执](references/recovery.md)。不要无限循环；一次查询仍未知时保留身份，告知同事待核实，再进行有依据的后续查询。
 - 正常成功已有正式回执和业务回读，不重复遍历 commands、receipts、command-results。排查延迟可看脚本的请求耗时；模型/工具等待、人工等待、网络及消息投递须分开记录，不能把群聊 Running 文案当作 API 故障证据。
+
+目录、历史产品、已有卡补转、服务号、误建会员删除和整笔核销先查 references/business.md 的“专项操作”。账号、密码及密钥管理仅网页登录，旧管理令牌也不能使用。
 
 ## 业务表达
 

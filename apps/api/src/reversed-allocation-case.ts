@@ -5,7 +5,7 @@ import type { Database } from "@qintopia/db";
 import type { FastifyInstance } from "fastify";
 import { sql, type Kysely } from "kysely";
 import { requirePrincipal } from "./auth.ts";
-import { staffSessionContext } from "./account-management.ts";
+import { reconciliationActor } from "./account-management.ts";
 import { ErrorResponse, Id } from "./schemas.ts";
 
 const amount = Type.Integer({ minimum: 0 });
@@ -44,7 +44,7 @@ export function registerReversedAllocationCase(app: FastifyInstance, db: Kysely<
         .setIsolationLevel("repeatable read")
         .execute(async (trx) => {
           await sql`SET TRANSACTION READ ONLY`.execute(trx);
-          const actor = await staffSessionContext(trx, principal, propertyId);
+          const actor = await reconciliationActor(trx, principal, propertyId);
           if (actor.profile !== "ADMIN")
             throw new DomainError("INSUFFICIENT_ACCESS", "仅本物业管理员可导出更正工单", 403);
           return readReconciliationSnapshot(trx,propertyId,orderId,billId);

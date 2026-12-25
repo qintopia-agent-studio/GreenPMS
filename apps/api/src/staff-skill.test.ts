@@ -1,6 +1,7 @@
 import { execFileSync } from "node:child_process";
 import { expect, it } from "vitest";
 import { ordinaryStaffCommandGrants, commandFeatureEnabled } from "@qintopia/domain";
+import { staffBusinessScopes } from "@qintopia/contracts";
 import { CommandEnvelopeSchema, ConfirmSchema } from "./schemas.ts";
 
 // Exercise the installed client's schema selector against the actual API request types.
@@ -24,6 +25,9 @@ print(json.dumps(check(skill, api, client, set(data["commands"]), data["me"], da
       commands: ordinaryStaffCommandGrants.filter(commandFeatureEnabled),
       me: { credentialType: "TOKEN", propertyAccess: { test: "WRITE" }, allowedActions: { test: actions } },
       document: { paths: {
+        "/api/v1/properties/{property}/member-bookings/{id}/decision": {post:{}},
+        "/api/v1/wechat-member-bindings/{property}/{member}": {post:{}},
+        "/api/v2/orders/{orderId}/unreleased-reversals/{billId}/action": {post:{}},
         "/api/v1/command-previews": post(CommandEnvelopeSchema),
         "/api/v1/command-previews/{id}/confirm": post(confirm)
       } }
@@ -44,5 +48,5 @@ it("distinguishes a missing staff grant from an unexpected administrator grant",
 });
 
 it("reports a missing confirmation contract even when all permissions match", () => {
-  expect(inspect(staff, {})).toMatchObject({ ok: false, missing: [], unexpected: [], unsupported: [...staff].sort() });
+  expect(inspect(staff, {})).toMatchObject({ ok: false, missing: [], unexpected: [], unsupported: staff.filter(n => !(staffBusinessScopes as readonly string[]).includes(n)).sort() });
 });

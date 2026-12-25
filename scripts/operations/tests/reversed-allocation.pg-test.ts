@@ -456,6 +456,11 @@ test("historical administrator corrections, independent PMS review and sealed CL
     await sql`UPDATE external_payment_bills SET needs_review=false WHERE id=${splitBill}`.execute(control);
     const action = (who: typeof clerk, payload: Record<string, unknown>) =>
       webApp.inject({ method: "POST", url: endpoint, cookies: who, payload: { propertyId: property, ...payload } });
+    const tokenPreview = (token: string) => webApp.inject({ method: "POST", url: endpoint,
+      headers: { authorization: `Bearer ${token}` }, payload: { propertyId: property, mode: "preview" } });
+    assert.equal((await tokenPreview(demo.writeToken)).statusCode, 403);
+    const authorized = await tokenPreview(demo.administratorWriteToken);
+    assert.equal(authorized.statusCode, 200, authorized.body);
     assert.equal((await action(cookies, { mode: "preview" })).statusCode, 200);
     assert.equal((await action(clerk, { mode: "preview", propertyId: "other-property" })).statusCode, 403);
     assert.equal((await action(clerk, { mode: "preview" })).statusCode, 403);

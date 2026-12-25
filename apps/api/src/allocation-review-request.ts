@@ -5,7 +5,7 @@ import type { Database } from "@qintopia/db";
 import { DomainError } from "@qintopia/contracts";
 import { sql, type Kysely } from "kysely";
 import { requirePrincipal } from "./auth.ts";
-import { staffSessionContext } from "./account-management.ts";
+import { reconciliationActor } from "./account-management.ts";
 import { Id, ErrorResponse } from "./schemas.ts";
 import {
   createReview,
@@ -43,7 +43,7 @@ export function registerAllocationReviewRequests(app: FastifyInstance, db: Kysel
         .setIsolationLevel("repeatable read")
         .execute(async (trx) => {
           await sql`SET TRANSACTION READ ONLY`.execute(trx);
-          const actor = await staffSessionContext(trx, principal, propertyId);
+          const actor = await reconciliationActor(trx, principal, propertyId);
           const target = await sql`
             SELECT b.id FROM orders o
             JOIN collection_facts f ON f.order_id=o.id
@@ -91,7 +91,7 @@ export function registerAllocationReviewRequests(app: FastifyInstance, db: Kysel
       const { propertyId, reviewerId } = req.body as { propertyId: string; reviewerId: string };
       reply.header("Cache-Control", "no-store");
       return db.transaction().execute(async (trx) => {
-        const actor = await staffSessionContext(trx, principal, propertyId, true);
+        const actor = await reconciliationActor(trx, principal, propertyId, true);
         const grant = await trx
           .selectFrom("subject_command_grants")
           .select("subject_id")

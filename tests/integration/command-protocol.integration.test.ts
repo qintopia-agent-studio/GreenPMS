@@ -1,3 +1,4 @@
+import { adminSessionId, insertAdminSession } from "../helpers/admin-session.ts";
 import pg from "pg";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { AuthPrincipal, CommandEnvelope } from "@qintopia/contracts";
@@ -132,6 +133,7 @@ async function waitForPreviewInsertLockWait() {
 
 beforeEach(async () => {
   db = await resetDatabase(databaseUrl);
+  await insertAdminSession(db);
 });
 
 afterEach(async () => {
@@ -554,6 +556,10 @@ describe("durable command protocol", () => {
   });
 
   it("sanitizes a client-generated Token secret before any persistence and replays one durable result", async () => {
+    const principal: AuthPrincipal = {
+      subjectId: demo.administratorSubjectId, credentialId: adminSessionId, credentialType: "SESSION",
+      displayName: "Demo Administrator", ...authScope({ profile: "administrator", credentialType: "SESSION" })
+    };
     const tokenSecret = newOpaqueSecret("qtp");
     const envelope: CommandEnvelope = {
       commandType: "ISSUE_TOKEN",
@@ -610,13 +616,17 @@ describe("durable command protocol", () => {
     };
     await expect(createCommandPreview(db, principal, weakEnvelope, metadata("weak-token")))
       .rejects.toMatchObject({ code: "VALIDATION_ERROR" });
-    await expect(createCommandPreview(db, principal, {
+    await expect(createCommandPreview(db, { ...principal, credentialType: "TOKEN", credentialId: "token_demo_admin_write", ...authScope({ profile: "administrator" }) }, {
       ...envelope,
       input: { ...envelope.input, expiresAt: "2031-01-01T00:00:00.000Z" }
     }, metadata("overlong-token"))).rejects.toMatchObject({ code: "INSUFFICIENT_ACCESS" });
   });
 
   it("serializes concurrent Token lifecycle confirmations without a shared-lock upgrade deadlock", async () => {
+    const principal: AuthPrincipal = {
+      subjectId: demo.administratorSubjectId, credentialId: adminSessionId, credentialType: "SESSION",
+      displayName: "Demo Administrator", ...authScope({ profile: "administrator", credentialType: "SESSION" })
+    };
     const prepareIssue = async (label: string) => createCommandPreview(db, principal, {
       commandType: "ISSUE_TOKEN",
       input: {
@@ -723,6 +733,10 @@ describe("durable command protocol", () => {
   });
 
   it("returns a durable PREVIEW_STALE Receipt when Token expiry crosses before Confirm", async () => {
+    const principal: AuthPrincipal = {
+      subjectId: demo.administratorSubjectId, credentialId: adminSessionId, credentialType: "SESSION",
+      displayName: "Demo Administrator", ...authScope({ profile: "administrator", credentialType: "SESSION" })
+    };
     const baseNow = Date.now();
     const now = vi.spyOn(Date, "now").mockReturnValue(baseNow);
     try {

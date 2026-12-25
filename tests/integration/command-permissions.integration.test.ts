@@ -1,3 +1,4 @@
+import { adminCookie, insertAdminSession } from "../helpers/admin-session.ts";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
   commandCatalogTypes,
@@ -333,7 +334,7 @@ describe("exact command permissions on PostgreSQL", () => {
 
   it("covers every catalog command in the operator/admin authorization stage matrix", async () => {
     expect(commandTypes).toHaveLength(47);
-    expect(commandCatalogTypes).toHaveLength(52);
+    expect(commandCatalogTypes).toHaveLength(58);
     expect(ordinaryCommands).toContain("MANAGE_ORDER_OCCUPANTS");
     expect(administratorCommands).toContain("MANAGE_ORDER_OCCUPANTS");
     await grant(demo.operatorSubjectId, historicalReadCommands);
@@ -1304,7 +1305,7 @@ describe("exact command permissions on PostgreSQL", () => {
       } satisfies AuthPrincipal;
     };
     const preparePreview = async (prefix: string) => {
-      const principal = await tokenPrincipal(prefix, "2099-01-01T00:00:00.000Z", ["ISSUE_TOKEN", "REPRICE_ORDER"]);
+      const principal = administratorPrincipal;
       const preview = await createCommandPreview(db, principal, {
         commandType: "ISSUE_TOKEN",
         input: {
@@ -1641,8 +1642,8 @@ describe("exact command permissions on PostgreSQL", () => {
       { subject_id: subjectA, property_id: demo.propertyId, access_level: "WRITE" },
       { subject_id: subjectB, property_id: demo.propertyId, access_level: "WRITE" }
     ]).execute();
-    await grant(subjectA, ["ROTATE_TOKEN"]);
-    await grant(subjectB, ["ROTATE_TOKEN"]);
+    await grant(subjectA, ["ROTATE_TOKEN", "REPRICE_ORDER"]);
+    await grant(subjectB, ["ROTATE_TOKEN", "REPRICE_ORDER"]);
     await insertSession(subjectA, sessionA);
     await insertSession(subjectB, sessionB);
     const principalA: AuthPrincipal = {
@@ -1666,14 +1667,14 @@ describe("exact command permissions on PostgreSQL", () => {
       subjectId: subjectA,
       secret: newOpaqueSecret("qtp"),
       expiresAt: "2099-01-01T00:00:00.000Z",
-      commandCeiling: ["ROTATE_TOKEN"]
+      commandCeiling: ["REPRICE_ORDER"]
     });
     await insertToken({
       id: tokenB,
       subjectId: subjectB,
       secret: newOpaqueSecret("qtp"),
       expiresAt: "2099-01-01T00:00:00.000Z",
-      commandCeiling: ["ROTATE_TOKEN"]
+      commandCeiling: ["REPRICE_ORDER"]
     });
     const authorizeRotation = (
       principal: AuthPrincipal,
@@ -1691,7 +1692,7 @@ describe("exact command permissions on PostgreSQL", () => {
         tokenLifecycleConstraint: {
           kind: "ROTATE_TOKEN",
           tokenId: targetTokenId,
-          commandCeiling: ["ROTATE_TOKEN"],
+          commandCeiling: ["REPRICE_ORDER"],
           expiresAt: "2099-01-01T00:00:00.000Z"
         }
       });
@@ -1837,7 +1838,8 @@ describe("exact command permissions on PostgreSQL", () => {
     }
   });
 
-  it("allows Token listing with ROTATE or REVOKE exact grants while keeping targets ISSUE-only", async () => {
+  it("rejects legacy management tokens and allows web listing with ROTATE or REVOKE grants", async () => {
+    await insertAdminSession(db);
     await grant(demo.administratorSubjectId, ["ROTATE_TOKEN", "REVOKE_TOKEN"]);
     await db.insertInto("token_command_ceilings").values([
       {
@@ -1859,11 +1861,17 @@ describe("exact command permissions on PostgreSQL", () => {
     });
     const app = await buildServer(apiDb);
     try {
+      const legacy = await app.inject({
+        method: "GET",
+        url: `/api/v1/tokens?propertyId=${demo.propertyId}`,
+        headers: { authorization: `Bearer ${demo.administratorWriteToken}` }
+      });
+      expect(legacy.statusCode).toBe(403);
       const auditBefore = await securityAuditCount();
       const tokens = await app.inject({
         method: "GET",
         url: `/api/v1/tokens?propertyId=${demo.propertyId}`,
-        headers: { authorization: `Bearer ${demo.administratorWriteToken}` }
+        headers: { cookie: `qintopia_session=${adminCookie}` }
       });
       expect(tokens.statusCode, tokens.body).toBe(200);
       expect(await securityAuditCount()).toBe(auditBefore);
@@ -1871,7 +1879,7 @@ describe("exact command permissions on PostgreSQL", () => {
       const targets = await app.inject({
         method: "GET",
         url: `/api/v1/properties/${demo.propertyId}/token-targets`,
-        headers: { authorization: `Bearer ${demo.administratorWriteToken}` }
+        headers: { cookie: `qintopia_session=${adminCookie}` }
       });
       expect(targets.statusCode, targets.body).toBe(403);
       expect(await securityAuditCount()).toBe(auditBefore + 1);
