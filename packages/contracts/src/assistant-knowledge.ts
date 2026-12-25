@@ -92,7 +92,7 @@ export const assistantKnowledgeTopics: readonly AssistantKnowledgeTopic[] = [
   {
     id: "check-in-out", title: "入住、退房与住宿结束", commands: ["CHECK_IN", "CHECK_OUT", "COMPLETE_STAY"],
     sources: ["packages/db/src/orders.ts", "apps/web/src/pages/OrderDetailPage.tsx", "待开发项/房态与订单运营流程分步开发计划.md"],
-    content: `打开订单，按可用操作办理入住或退房，核对日期和安排再确认。预订、到期不代表已入住、已退房。入住当天不能提前退房，未使用查撤销入住条件。退房不自动退款或结清，余款到资金区处理。`
+    content: `订单内办理入住或退房，核对日期和安排再确认。预订不等于已入住，到期不等于已退房。入住当天不能提前退房，未使用查撤销入住条件。退房不自动退款或结清，余款到资金区处理。`
   },
   {
     id: "stay-changes", title: "改期、续住、缩短与换房", commands: ["RESCHEDULE_STAY", "EXTEND_STAY", "SHORTEN_STAY", "MOVE_UNIT"],
