@@ -100,6 +100,14 @@ describe("versioned employee operating knowledge", () => {
   scenarios.push({ question: "权限失效或供应商额度不足时也会反复调用吗？", ids: ["assistant-help"], facts: ["鉴权/额度故障可直接备用", "参数/内容过滤、安全、权限、保存配置、取消不重试", "停止、断线、退出或权限失效不触发备用"] });
   scenarios.push({ question: "AI 设置勾选就生效吗，刷新会丢掉修改吗？", ids: ["assistant-help"], facts: ["全局启停立即生效", "供应商勾选须保存", "刷新先确认放弃草稿/测试结果"] });
   scenarios.push({ question: "员工的停用入口在哪里，访问密钥复制失败怎么办？", ids: ["accounts-tokens"], facts: ["行内“更多”", "复制失败手动保存", "权限与轮换详情可展开"] });
+  scenarios.push(
+    { question: "网页能办理，为什么岸岸还提示缺权限？它可以自己开通吗？", ids: ["accounts-tokens"],
+      facts: ["同角色网页和API共用业务规则", "能在网页办不代表Token已获授权", "岸岸按普通员工权限办理", "旧Token也不能管理密钥", "设置→智能体与外部访问"] },
+    { question: "普通员工能核销整笔流水吗？用 API 办还要什么权限？", ids: ["payment-allocation"],
+      facts: ["整笔核销需收款权", "Token另授核销权", "管理员可办理或指派", "普通员工仅限被指派的独立复核人"] },
+    { question: "服务号预订、绑定和配置通知都能交给普通员工吗？", ids: ["wechat-member-entitlements", "accounts-tokens"],
+      facts: ["预订另需建单权", "绑定另需建会员权", "管理员在设置→会员通知", "会员通知、误建会员删除和已有卡补转限管理员逐项授权"] }
+  );
   it.each(scenarios)("supplies required evidence for: $question", ({ ids, facts }) => {
     const evidence = assistantKnowledgeTopics.filter(topic => ids.includes(topic.id)).map(topic => topic.content).join("\n");
     const prompt = buildAssistantSystemPrompt(context);
