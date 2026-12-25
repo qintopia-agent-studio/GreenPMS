@@ -203,6 +203,22 @@ describe("temporary other-room lifecycle boundaries", () => {
       }));
     expect(checkIn).toMatchObject({ businessCommitted: true, result: { temporaryOtherRoomArrangement: created.arrangement } });
     expect(checkOut).toMatchObject({ businessCommitted: true, result: { temporaryOtherRoomArrangement: created.arrangement } });
+    const before = await businessFacts(created.orderId);
+    const correction: CommandEnvelope = {
+      commandType: "CORRECT_MEMBER_ENTITLEMENT_BALANCE",
+      input: { propertyId: demo.propertyId, entitlementLotId: before.lotId,
+        expectedAvailableBalance: 28, targetAvailableBalance: 29, adjustmentReason: "设施故障补回一晚" }
+    };
+    const receipt = await confirm(correction, "temporary-balance");
+    expect(receipt).toMatchObject({ businessCommitted: true, result: { availableBefore: 28, availableAfter: 29, quantityDelta: 1 } });
+    await expect(preview(correction, "temporary-balance-stale")).rejects.toMatchObject({ code: "AGGREGATE_VERSION_CONFLICT" });
+    expect(await db.selectFrom("entitlement_ledger").selectAll().where("lot_id", "=", before.lotId)
+      .where("entry_type", "=", "ADJUST").execute()).toEqual([expect.objectContaining({
+        fact_id: receipt.result!.adjustmentFactId, quantity_delta: 1, reason: "设施故障补回一晚",
+        order_id: null, coverage_id: null, service_date: null
+      })]);
+    expect(await businessFacts(created.orderId)).toEqual({ ...before,
+      contractVersion: before.contractVersion + 1, lotVersion: before.lotVersion + 1 });
     const after = await arrangementSnapshot(created.orderId);
     expect(after.createAmendmentId).toBe(initial.createAmendmentId);
     expect(after.arrangement).toEqual(initial.arrangement);
