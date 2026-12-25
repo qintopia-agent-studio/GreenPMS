@@ -1,3 +1,5 @@
+import { extensionEligible, extensionEnd } from "../../../packages/contracts/src/copilot.ts";
+import { validateAssistantImage, visionChallenge } from "./assistant-image.ts";
 import { membershipProductsForProperty, membershipVersion } from "../../../packages/db/src/membership-catalog.ts";
 import { randomUUID } from "node:crypto";
 import { setTimeout as retryDelay } from "node:timers/promises";
@@ -28,26 +30,30 @@ function guestName(value: unknown): string {
 const text = (maxLength = 120) => Type.String({ maxLength });
 const querySchema = Type.Object({ propertyId: Id }, { additionalProperties: false });
 const settingsSchema = Type.Object({ propertyId: Id, expectedVersion: Type.Integer({ minimum: 0 }), enabled: Type.Boolean(), baseUrl: Type.String({ minLength: 1, maxLength: 2048 }), model: Type.String({ minLength: 1, maxLength: 120, pattern: "\\S" }), apiKey: Type.Optional(Type.String({ minLength: 1, maxLength: 4096, pattern: "^[^\\s]+$" })), provider: Type.Optional(Type.Union([Type.Literal("primary"), Type.Literal("backup")])), name: Type.Optional(Type.String({ minLength: 1, maxLength: 80, pattern: "\\S" })), providerEnabled: Type.Optional(Type.Boolean()), testToken: Type.Optional(Type.String({ maxLength: 100 })) }, { additionalProperties: false });
-const chatSchema = Type.Object({ propertyId: Id, message: Type.String({ minLength: 1, maxLength: 4000, pattern: "\\S" }), conversationId: Type.Optional(Id), page: text(200), orderId: Type.Optional(Id), source: Type.Optional(Type.Union([Type.Literal("USER"), Type.Literal("SUGGESTION"), Type.Literal("UNKNOWN")])), useBackup: Type.Optional(Type.Boolean()) }, { additionalProperties: false });
+const testSchema = Type.Object({ ...settingsSchema.properties, vision: Type.Optional(Type.Boolean()) }, { additionalProperties: false });
+const chatSchema = Type.Object({ image: Type.Optional(Type.String({ minLength: 1, maxLength: 11_185_000 })), propertyId: Id, message: Type.String({ minLength: 1, maxLength: 4000, pattern: "\\S" }), conversationId: Type.Optional(Id), page: text(200), orderId: Type.Optional(Id), source: Type.Optional(Type.Union([Type.Literal("USER"), Type.Literal("SUGGESTION"), Type.Literal("UNKNOWN")])), useBackup: Type.Optional(Type.Boolean()) }, { additionalProperties: false });
 const failures = { 400: ErrorResponse, 401: ErrorResponse, 403: ErrorResponse, 404: ErrorResponse, 409: ErrorResponse, 429: ErrorResponse, 500: ErrorResponse };
 const providerResponse = Type.Object({ name: Type.String(), enabled: Type.Boolean(), baseUrl: Type.String(), model: Type.String(), hasKey: Type.Boolean(), testedAt: Type.Union([Type.String(), Type.Null()]) });
 const routingResponse = Type.Object({ state: Type.Union(["primary", "backup", "checking", "unavailable"].map(value => Type.Literal(value))), retryAfter: Type.Union([Type.String(), Type.Null()]), lastFailure: Type.Union([Type.String(), Type.Null()]), lastCheckedAt: Type.Union([Type.String(), Type.Null()]) });
 const settingsResponse = Type.Object({ version: Type.Integer(), enabled: Type.Boolean(), baseUrl: Type.String(), model: Type.String(), hasKey: Type.Boolean(), keyReady: Type.Boolean(), canManage: Type.Boolean(), managementPropertyId: Type.Union([Id, Type.Null()]), updatedAt: Type.Union([Type.String(), Type.Null()]), backupAvailable: Type.Boolean(), providers: Type.Optional(Type.Object({ primary: providerResponse, backup: providerResponse })), routing: Type.Optional(routingResponse) });
 const settingsActionSchema = Type.Object({ propertyId: Id, expectedVersion: Type.Integer({ minimum: 0 }) }, { additionalProperties: false });
-const entrySchema = Type.Object({ page: Type.Union(["inventory", "orders", "members", "today", "settings", "order"].map(v => Type.Literal(v))), label: Type.String(), steps: Type.Array(Type.String()), orderId: Type.Optional(Id), memberId: Type.Optional(Id), action: Type.Optional(Type.Union(assistantOrderActions.map(v => Type.Literal(v)))) }, { additionalProperties: false });
+const extensionSchema = Type.Object({ propertyId: Id, orderId: Id, revisionId: Id, unitId: Id,
+  room: text(200), from: text(10), to: text(10), reason: text(300) });
+const entrySchema = Type.Object({ extension: Type.Optional(extensionSchema), page: Type.Union(["inventory", "orders", "members", "today", "settings", "order"].map(v => Type.Literal(v))), label: Type.String(), steps: Type.Array(Type.String()), orderId: Type.Optional(Id), memberId: Type.Optional(Id), action: Type.Optional(Type.Union(assistantOrderActions.map(v => Type.Literal(v)))) }, { additionalProperties: false });
 const toolSchemas = {
   search_orders: Type.Object({ query: text(), status: Type.Optional(Type.Union(["RESERVED", "CHECKED_IN", "CHECKED_OUT", "CANCELLED", "NO_SHOW"].map(v => Type.Literal(v)))) }, { additionalProperties: false }),
   search_members: Type.Object({ query: Type.String({ minLength: 1, maxLength: 120 }) }, { additionalProperties: false }),
   availability: Type.Object({ arrivalDate: Type.String({ format: "date" }), departureDate: Type.String({ format: "date" }) }, { additionalProperties: false }),
   order_details: Type.Object({ orderId: Id }, { additionalProperties: false }),
-  open_entry: Type.Object({ page: Type.Union(["inventory", "orders", "members", "today", "settings", "order"].map(v => Type.Literal(v))), orderId: Type.Optional(Id), memberId: Type.Optional(Id), action: Type.Optional(Type.Union(assistantOrderActions.map(v => Type.Literal(v)))) }, { additionalProperties: false })
+  open_entry: Type.Object({ nights: Type.Optional(Type.Integer({ minimum: 1, maximum: 366 })), departure: Type.Optional(text(10)),
+    reason: Type.Optional(text(300)), page: Type.Union(["inventory", "orders", "members", "today", "settings", "order"].map(v => Type.Literal(v))), orderId: Type.Optional(Id), memberId: Type.Optional(Id), action: Type.Optional(Type.Union(assistantOrderActions.map(v => Type.Literal(v)))) }, { additionalProperties: false })
 };
 const descriptions: Record<keyof typeof toolSchemas, string> = {
   search_orders: "查询当前门店订单，最多20条；query可按客人或房号搜索，空字符串查询最近订单。结果可能有下一页，不能据此声称全店总数。",
   search_members: "按姓名、昵称或手机号搜索当前门店会员，最多20条，隐藏证件和完整手机号。",
   availability: "查询指定入住到离店日期（不含离店日）的可用房间和床位；最多31晚，只读、不预订。",
   order_details: "读取当前门店订单摘要及当前可用操作；涉及此单金额和可操作性必须先读。",
-  open_entry: "当用户要求操作帮助或打开入口时，直接打开正式页面/表单并附操作说明，不提交。订单操作必须有真实orderId；没有唯一目标时先查询并澄清。一次只打开一个最相关入口。"
+  open_entry: "当用户要求操作帮助或打开入口时，直接打开正式页面/表单并附操作说明，不提交。订单操作必须有真实orderId；没有唯一目标时先查询并澄清。一次只打开一个最相关入口。文字或图片明确要续住时用page=order、action=EXTEND_STAY和nights（增加晚数）或departure（新退房日YYYY-MM-DD），reason只填原话中的原因。提供建议，等待点帮我操作。只问规则不调用，只要求打开入口不传续住参数。"
 };
 export const assistantTools: ModelTool[] = Object.entries(toolSchemas).map(([name, parameters]) => ({ type: "function", function: { name, description: descriptions[name as keyof typeof descriptions], parameters } }));
 // Value.Check does not install format validators here; date bounds are independently checked below.
@@ -58,7 +64,7 @@ function toolArgs(name: string, input: string): Record<string, string> {
   const schema = toolSchemas[name as keyof typeof toolSchemas];
   const validationSchema = name === "availability" ? Type.Object({ arrivalDate: text(10), departureDate: text(10) }, { additionalProperties: false }) : schema;
   if (!Value.Check(validationSchema, args)) throw aiError("助手工具参数不合法，本次未执行。");
-  return args as Record<string, string>;
+  return Object.fromEntries(Object.entries(args as object).map(([key, value]) => [key, String(value)]));
 }
 export function validateDateRange(arrival: string, departure: string) {
   const valid = (date: string) => /^\d{4}-\d{2}-\d{2}$/.test(date) && Number.isFinite(Date.parse(date)) && new Date(date).toISOString().slice(0, 10) === date;
@@ -174,7 +180,7 @@ export function registerAssistant(app: FastifyInstance, db: Kysely<Database>, tr
     } catch (error) { settingsError(error); }
     await invalidate(); return settingsView(db, request, body.propertyId, router);
   });
-  app.post("/api/v1/assistant/test", { validatorCompiler: guard(settingsSchema), config: { rateLimit: { max: 5, timeWindow: "1 minute" } }, schema: { tags: ["auth"], body: settingsSchema, response: { 200: Type.Object({ message: Type.String(), testToken: Type.String() }), ...failures } } }, async (request, reply) => {
+  app.post("/api/v1/assistant/test", { validatorCompiler: guard(testSchema), config: { rateLimit: { max: 5, timeWindow: "1 minute" } }, schema: { tags: ["auth"], body: testSchema, response: { 200: Type.Object({ message: Type.String(), testToken: Type.Optional(Type.String()) }), ...failures } } }, async (request, reply) => {
     const body = request.body as AssistantSettingsInput;
     const input = await configuredInput(db, request, body, true);
     const lifetime = assistantLifetime(request, reply); activeLifetimes.add(lifetime);
@@ -185,6 +191,16 @@ export function registerAssistant(app: FastifyInstance, db: Kysely<Database>, tr
       lifetime.check(); lastAccessCheck = Date.now();
     };
     try {
+      if ((request.body as { vision?: boolean }).vision) {
+        const probe = await visionChallenge();
+        await verify();
+        const result = await abortable(transport({ ...input, messages: [{ role: "user", content: probe.question, image: probe.image }],
+          tools: [], signal: lifetime.signal, onProgress: lifetime.progress }), lifetime.signal);
+        await verify();
+        if (result.content?.toLowerCase().replace(/[^a-z]/g, "") !== probe.answer)
+          throw aiError("未能正确识别测试图，请检查模型的图片能力。文字配置不受影响。");
+        return { message: "已正确识别测试图。本次不修改连接配置。" };
+      }
       const result = await abortable(transport({ ...input, ...connectionTestInput(), signal: lifetime.signal,
         onDelta: async () => {}, onProgress: async () => { lifetime.progress(); if (Date.now() - lastAccessCheck >= 1000) await verify(); }
       }), lifetime.signal);
@@ -229,8 +245,9 @@ export function registerAssistant(app: FastifyInstance, db: Kysely<Database>, tr
     }
     return { saved: true as const };
   });
-  app.post("/api/v1/assistant/chat", { validatorCompiler: guard(chatSchema), config: { compress: false, rateLimit: { max: 20, timeWindow: "1 minute" } }, schema: { tags: ["queries"], body: chatSchema, response: { 200: Type.Object({ conversationId: Id, text: Type.String(), entries: Type.Array(entrySchema), questionId: Type.Optional(Id) }), ...failures } } }, async (request, reply) => {
+  app.post("/api/v1/assistant/chat", { bodyLimit: 12 * 1024 * 1024, validatorCompiler: guard(chatSchema), config: { compress: false, rateLimit: { max: 20, timeWindow: "1 minute" } }, schema: { tags: ["queries"], body: chatSchema, response: { 200: Type.Object({ conversationId: Id, text: Type.String(), entries: Type.Array(entrySchema), questionId: Type.Optional(Id) }), ...failures } } }, async (request, reply) => {
     const body = request.body as AssistantChatRequest, principal = await currentUser(db, request, body.propertyId);
+    if (body.image) await validateAssistantImage(body.image);
     const startedAt = Date.now(), id = body.conversationId ?? randomUUID(), toolsUsed = new Set<string>();
     const knownConversation = conversations.get(id);
     const recordConversation = !body.conversationId || knownConversation?.subjectId === principal.subjectId && knownConversation.propertyId === body.propertyId && knownConversation.credentialId === principal.credentialId ? id : randomUUID();
@@ -303,6 +320,9 @@ export function registerAssistant(app: FastifyInstance, db: Kysely<Database>, tr
       }
       if (name === "open_entry") {
         const page = args.page as AssistantEntry["page"];
+        const propose = args.nights !== undefined || args.departure !== undefined || args.reason !== undefined;
+        if (propose && args.action !== "EXTEND_STAY") throw aiError("预填仅支持续住。");
+        if (body.image && !propose) return { opened: false, message: "图片仅供参考，先向员工说明，不自动打开入口。" };
         if (args.action && page !== "order" || args.orderId && page !== "order" || args.memberId && page !== "members") throw aiError("操作入口参数不匹配。");
         let entry: AssistantEntry;
         if (page === "order") {
@@ -312,6 +332,28 @@ export function registerAssistant(app: FastifyInstance, db: Kysely<Database>, tr
             const action = args.action as keyof typeof assistantGuides;
             if (!view.allowedActions.some(a => a.code === action && a.enabled)) throw aiError("当前订单状态或权限不允许此操作，请查看订单详情中的原因。");
             entry = { page, orderId: args.orderId, action, ...assistantGuides[action] };
+            if (propose) {
+              const unitId = view.currentSegment.inventoryUnitId;
+              const unit = view.referencedInventoryUnits.find(u => u.id === unitId);
+              const room = unit?.display_code ?? unit?.code;
+              if (!room || (body.orderId && body.orderId !== args.orderId))
+                throw aiError("请先打开目标订单，再从详情页发起续住。");
+              if (!body.orderId) {
+                const candidates = await listOrders(db, { propertyId: body.propertyId, query: room, status: "CHECKED_IN", pageSize: 20 });
+                if (candidates.nextCursor || candidates.orders.length !== 1 || candidates.orders[0]?.id !== args.orderId || unit?.kind === "BED")
+                  return { suggested: false, message: "房号无法唯一确定住客，请员工选定并打开在住订单后再试。" };
+              }
+              const from = view.effectiveArrangement.departureDate;
+              const to = extensionEnd(from, args.nights === undefined ? undefined : Number(args.nights), args.departure);
+              if (!to) return { suggested: false, message: "请核对新退房日期与增加的晚数。" };
+              const plan = { propertyId: body.propertyId, orderId: args.orderId, unitId, revisionId: view.order.current_revision_id ?? "",
+                room, from, to, reason: args.reason?.trim() ?? "" };
+              if (!extensionEligible(view, plan))
+                return { suggested: false, message: "此单或日期不符合普通企微直订按政策价续住条件，请人工核对。" };
+              entry.extension = plan;
+              entries.push(entry);
+              return { suggested: true, room, from, to, reason: plan.reason, message: "已准备建议，待员工点帮我操作。尚未打开、试算或提交。" };
+            }
           } else entry = { page, orderId: args.orderId, label: "订单详情", steps: ["核对客人、住宿安排和订单金额。", "在订单操作区选择需要办理的业务；不可用操作以页面说明为准。"] };
         } else {
           if (page === "settings") await adminSettings(db, request, body.propertyId);
@@ -335,7 +377,7 @@ export function registerAssistant(app: FastifyInstance, db: Kysely<Database>, tr
       const membershipProducts = await wait(membershipProductsForProperty(db, body.propertyId));
       const messages: ModelMessage[] = [{ role: "system", content: buildAssistantSystemPrompt({
         membershipProducts: membershipProducts.map(membershipVersion), today, page: body.page, ...(body.orderId ? { orderId: body.orderId } : {}), paymentAllocationEnabled: paymentAllocationEnabled()
-      }) }, ...conversation.messages, { role: "user", content: body.message }];
+      }) }, ...conversation.messages, { role: "user", content: body.message, ...(body.image ? { image: body.image } : {}) }];
       // Only successful earlier conversation turns survive a provider hand-off.
       // Failed drafts, reasoning, tool messages and pending entries are local to this question.
       const originalMessages = messages.slice();
@@ -368,6 +410,8 @@ export function registerAssistant(app: FastifyInstance, db: Kysely<Database>, tr
           // Stop every producer/callback before deciding whether a second provider may run.
           attempt.abort(error); lifetime.check();
           request.log.warn({ code: error instanceof AssistantFailure ? error.diagnostic : "AI_MODEL_FAILED", provider: selectedProvider, configVersion: settings.version, round: round + 1, durationMs: Date.now() - modelStarted, firstDeltaMs, providerDiagnostic: modelFailureDiagnostic(error) }, "Assistant model request failed");
+          if (body.image && modelFailureDiagnostic(error)?.category === "invalid_request")
+            throw aiError("模型未接受这张图片，请改用文字或请管理员测试识图能力。");
           if (providerFault(error)) {
             await freshPrincipal();
             if (!retriedProvider && providerRetryable(error) && round < 3) {

@@ -69,7 +69,7 @@ export async function resolvePublicEndpoint(baseUrl: string, signal?: AbortSigna
     throw new AssistantFailure("AI_DNS_FAILED", "无法解析模型服务地址，请检查 Base URL。");
   } finally { clearTimeout(timer); }
 }
-export type ModelMessage = { role: "system" | "user" | "assistant" | "tool"; content: string | null; reasoning_content?: string; tool_calls?: ModelToolCall[]; tool_call_id?: string };
+export type ModelMessage = { role: "system" | "user" | "assistant" | "tool"; content: string | null; image?: string; reasoning_content?: string; tool_calls?: ModelToolCall[]; tool_call_id?: string };
 export type ModelToolCall = { id: string; type: "function"; function: { name: string; arguments: string } };
 export type ModelTool = { type: "function"; function: { name: string; description: string; parameters: object } };
 export interface ModelInput { baseUrl: string; apiKey: string; model: string; messages: ModelMessage[]; tools: ModelTool[]; toolChoice?: string; maxTokens?: number; signal?: AbortSignal; onDelta?: (text: string) => Promise<void>; onProgress?: () => void | Promise<void> }
@@ -173,10 +173,16 @@ export class ModelStreamDecoder {
   }
 }
 
+export function modelMessages(messages: ModelMessage[]) {
+  return messages.map(({ image, ...message }) => image && message.role === "user"
+    ? { ...message, content: [{ type: "text", text: message.content }, { type: "image_url", image_url: { url: image } }] }
+    : message);
+}
+
 export const callModel: ModelTransport = async (input) => {
   const endpoint = await resolvePublicEndpoint(input.baseUrl, input.signal);
   // Collect the same provider stream even for callers that need only the final JSON reply.
-  const body = JSON.stringify({ model: input.model, messages: input.messages, tools: input.tools, stream: true,
+  const body = JSON.stringify({ model: input.model, messages: modelMessages(input.messages), tools: input.tools.length ? input.tools : undefined, stream: true,
     max_tokens: input.maxTokens ?? 2048, ...(input.toolChoice ? { tool_choice: { type: "function", function: { name: input.toolChoice } } } : {}) });
   try {
     return await new Promise<Awaited<ReturnType<ModelTransport>>>((resolve, reject) => {

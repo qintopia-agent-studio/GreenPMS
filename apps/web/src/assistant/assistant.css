@@ -175,3 +175,29 @@
 @media (max-width: 860px) {
   html:has(.assistant-is-open) { scroll-padding-bottom: 45dvh; }
 }
+
+.assistant-composer .copilot-attachment { margin: 0 0 6px; justify-content: start; }
+.copilot-attachment img { width: 44px; height: 44px; border-radius: 8px; object-fit: contain; background: var(--surface); border: 1px solid var(--border); }
+.copilot-attachment small { flex: 1; }
+.assistant-composer .copilot-actions { gap: 4px; }
+.copilot-actions .assistant-composer-help { flex: 1; }
+.copilot-actions .button { white-space: nowrap; }
+@media (max-width: 480px) {
+  .copilot-actions .assistant-composer-help { display: none; }
+  .copilot-actions .button:first-of-type { margin-left: auto; }
+}
+
+.copilot-plan { display: grid; gap: 7px; padding: 14px; margin-block: 12px; border: 1px solid var(--border); background: var(--surface); border-radius: 12px; font-size: 13px; overflow-wrap: anywhere; }
+.copilot-plan strong { font-size: 15px; }
+.copilot-plan small { color: var(--muted); font-size: 12px; }
+.copilot-plan .button { margin-top: 4px; }
+.copilot-progress { flex-shrink: 0; display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 13px; padding: 10px 14px; color: var(--brand); background: var(--brand-soft); }
+.copilot-progress button { flex-shrink: 0; }
+.copilot-cursor {
+  position: fixed; pointer-events: none; z-index: 9999; border: 2px solid #08856d;
+  border-radius: 9px; box-shadow: 0 0 0 4px #0fb29728; background: #0fb2970a;
+  transition: left .36s ease, top .36s ease, width .3s ease, height .3s ease;
+}
+.copilot-cursor svg { position: absolute; bottom: -18px; right: 8px; stroke: white; fill: #00866b; filter: drop-shadow(0 2px 3px #002d2660); animation: copilot-enter .36s ease-out; }
+@keyframes copilot-enter { from { transform: translate(28px, 42px); opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .copilot-cursor, .copilot-cursor svg { transition: none; animation: none; } }

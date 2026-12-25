@@ -1,3 +1,5 @@
+import { useLayoutEffect } from "react";
+import { useAssistant } from "../assistant/context";
 import { supportsLateEarlyCheckout } from "@qintopia/contracts";
 import { ordinaryWecomAmountError, parseChannelYuanToMinor, parsePositiveStayFinalYuanToMinor, supportsDecimalStayFinalAmount } from "../channel-amount";
 import { CalendarMinus2, CalendarPlus2, CalendarRange, LoaderCircle, LogOut } from "lucide-react";
@@ -441,6 +443,18 @@ export function StayDateChangeDrawer({
     ? new Error("新的退房日期不能早于当前营业日期")
     : undefined;
   const currentPricePreviewReady = stayDatePreviewIdentityMatches(pricePreview, previewSignature, previewSemanticSignature);
+  const formRef = useRef<HTMLFormElement>(null);
+  const copilot = useAssistant()?.copilot;
+  useLayoutEffect(() => {
+    if (!copilot || !formRef.current || mode !== "ADJUST_DEPARTURE") return;
+    const form = formRef.current;
+    copilot.editor.current = {
+      form, view, blocked: writeBlocked || !!recovered || draft.manuallyAdjustWecomPrice,
+      date: draft.newDepartureDate, reason: draft.reason, fill: update,
+      price: currentPricePreviewReady ? "ready" : pricePreview.status === "ERROR" || previewDraft.error ? "error" : "waiting"
+    };
+    return () => { if (copilot.editor.current?.form === form) copilot.editor.current = null; };
+  });
   const staleReadyPreview = pricePreview.status === "READY" && !currentPricePreviewReady;
   const missingChannelReason = externalChannel && !memberStay && !freeStay
     && !draft.channelPriceDifferenceReason.trim()
@@ -469,12 +483,12 @@ export function StayDateChangeDrawer({
     <InlineError error={dateConstraintError} title="日期不符合办理条件" hideTechnicalDetails />
     <InlineError error={!actionState?.enabled ? new Error(actionState?.reason || "当前订单状态暂不能办理日期调整") : undefined} title="暂不能办理" hideTechnicalDetails />
     <InlineError error={writeBlocked ? new Error(writeBlockedReason ?? "当前页面正在恢复未完成操作或订单事实已经变化，请收口后重新打开") : undefined} title="写入已暂停" hideTechnicalDetails />
-    <form id="stay-date-change-form" className="modal-form" onSubmit={submit}>
+    <form ref={formRef} onPointerDownCapture={() => copilot?.takeOver()} onKeyDownCapture={() => copilot?.takeOver()} id="stay-date-change-form" className="modal-form" onSubmit={submit}>
       <div className="form-grid form-grid-two">
         <label>入住日期<input type="date" value={draft.newArrivalDate} min={view.effectiveArrangement.businessDate} disabled={action !== "RESCHEDULE_STAY"} onChange={(event) => update({ newArrivalDate: event.target.value })} required data-testid="stay-date-arrival" /></label>
-        <label>退房日期<input type="date" value={draft.newDepartureDate} min={(action === "SHORTEN_STAY" || mode === "ADJUST_DEPARTURE") && !canBackdate ? view.effectiveArrangement.businessDate : shiftDate(draft.newArrivalDate, 1)} {...(action === "SHORTEN_STAY" && mode !== "ADJUST_DEPARTURE" ? { max: shiftDate(view.effectiveArrangement.departureDate, -1) } : {})} onChange={(event) => update({ newDepartureDate: event.target.value })} required data-testid="stay-date-departure" /></label>
+        <label>退房日期<input type="date" value={draft.newDepartureDate} min={(action === "SHORTEN_STAY" || mode === "ADJUST_DEPARTURE") && !canBackdate ? view.effectiveArrangement.businessDate : shiftDate(draft.newArrivalDate, 1)} {...(action === "SHORTEN_STAY" && mode !== "ADJUST_DEPARTURE" ? { max: shiftDate(view.effectiveArrangement.departureDate, -1) } : {})} onChange={(event) => { copilot?.takeOver("date"); update({ newDepartureDate: event.target.value }); }} required data-testid="stay-date-departure" /></label>
         {lateCheckout ? <p className="span-two" role="status">补办提前退房，实际离店日为{formatDate(draft.newDepartureDate)}，办理营业日为{formatDate(view.effectiveArrangement.businessDate)}。房费按实际住宿重算，原人工优惠不自动沿用。</p> : null}
-        <label className="span-two">{earlyCheckout ? "提前离店原因" : "住宿日期变更原因"}<textarea value={draft.reason} onChange={(event) => update({ reason: event.target.value })} required maxLength={1000} rows={3} data-testid="stay-date-reason" /></label>
+        <label className="span-two">{earlyCheckout ? "提前离店原因" : "住宿日期变更原因"}<textarea value={draft.reason} onChange={(event) => { copilot?.takeOver("reason"); update({ reason: event.target.value }); }} required maxLength={1000} rows={3} data-testid="stay-date-reason" /></label>
       </div>
 
       {externalChannel && !memberStay && !freeStay ? <section className="stay-date-pricing-section" aria-labelledby="channel-repricing-heading">

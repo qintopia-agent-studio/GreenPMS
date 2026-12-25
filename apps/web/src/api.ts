@@ -221,7 +221,7 @@ export const api = {
   dashboardDetails: (propertyId: string, query: string, signal: AbortSignal) => request<DashboardDetailsResponse>(`/api/v1/properties/${encodeURIComponent(propertyId)}/dashboard/details?${query}`, { signal }),
   assistantSettings: (propertyId: string) => request<AssistantSettings>(`/api/v1/assistant/settings?propertyId=${encodeURIComponent(propertyId)}`),
   assistantSave: (body: AssistantSettingsInput) => request<AssistantSettings>("/api/v1/assistant/settings", { method: "PUT", body: JSON.stringify(body) }),
-  assistantTest: (body: AssistantSettingsInput) => request<AssistantTestReply>("/api/v1/assistant/test", { method: "POST", body: JSON.stringify(body) }),
+  assistantTest: (body: AssistantSettingsInput & { vision?: boolean }) => request<AssistantTestReply>("/api/v1/assistant/test", { method: "POST", body: JSON.stringify(body) }),
   assistantPromoteBackup: (body: AssistantSettingsAction) => request<AssistantSettings>("/api/v1/assistant/promote-backup", { method: "POST", body: JSON.stringify(body) }),
   assistantRecoverPrimary: (body: AssistantSettingsAction) => request<AssistantRecoveryReply>("/api/v1/assistant/recover-primary", { method: "POST", body: JSON.stringify(body) }),
   assistantChat,

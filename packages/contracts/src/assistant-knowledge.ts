@@ -13,7 +13,7 @@ export interface AssistantKnowledgeTopic {
   sources: readonly string[];
   content: string;
 }
-export const assistantKnowledgeRevision = "2026-12-25.4";
+export const assistantKnowledgeRevision = "2026-12-25.5";
 export const assistantKnowledgeBaseline = "1.9.1";
 
 export const assistantKnowledgeTopics: readonly AssistantKnowledgeTopic[] = [
@@ -227,7 +227,7 @@ C以后取消，不会自动恢复B已用的400元；应在C按符合条件的�
   {
     id: "assistant-help", title: "AI助手设置", commands: [],
     sources: ["docs/operations/ai-assistant.md", "docs/operations/ai-question-records.md", "apps/api/src/assistant.ts", "apps/web/src/assistant/AssistantSettingsPage.tsx"],
-    content: `可问操作、查订单/会员/有限日期房态、开正式入口。留存明细/退款流水/会员权益无实时查询，须查页面；不确定请管理员核实，不编造规则、按钮、余额、结果。
+    content: `PMS Copilot 可粘贴、拖入、选择或拍照发送单张原图给模型，支持 JPEG/PNG/WebP，8MB 内。管理员可测试识图。普通企微在住续住点“帮我操作”预填试算，“我来接管”手改，员工核对提交。留存明细/退款流水/会员权益无实时查询，须查页面。
 归属门店管理员在设置→AI助手设主用/备用两张卡；测试后保存启用，改连接须重测，可能计费。全局启停立即生效，供应商勾选须保存；刷新先确认放弃草稿/测试结果，运行详情可展开。仅已启用的完整连接可用。“设为主用”互换，保留双方启用状态，无需重填Key；保留对话与上下文，当前回答继续，后续问题按新顺序。保存连接配置仍使旧对话失效。
 首响等待60秒，连续60秒无有效进展才超时；文字、思考、工具增量均可续期，保活心跳不算，持续响应无总时限。停止即取消；停止、断线、退出或权限失效不触发备用。
 短暂故障每问最多重试当前供应商一次，复用已完成查询；主仍失败时最多自动切备用一次，从原问题与历史上下文重答，清除失败草稿与暂存入口，不拼接主的中间回答。切备用后失败不循环；累计4次模型/6次工具预算不重置。普通界面仅思考/查询/回答，最终失败才报错，可用时提供“用备用重新回答”。鉴权/额度故障可直接备用；参数/内容过滤、安全、权限、保存配置、取消不重试。

@@ -7,7 +7,7 @@ export const assistantGuides: Record<AssistantOrderAction, { label: string; step
   REPRICE_ORDER: { label: "调整金额", steps: ["填写实际约定的订单金额和调整原因。", "核对原金额、新金额与已收款差额。", "确认后提交；调整订单金额不等于办理收退款。"] },
   CANCEL_ORDER: { label: "取消订单", steps: ["核对客人、订单和取消原因。", "阅读系统展示的库存、会员权益及款项处理提示。", "确认取消不会自动退款或释放流水；需要退款或留存时按正式流程另行核对办理。"] }
 };
-export type AssistantEntry = { page: "inventory" | "orders" | "members" | "today" | "settings" | "order"; label: string; steps: string[]; orderId?: string; memberId?: string; action?: AssistantOrderAction };
+export type AssistantEntry = { extension?: import("./copilot.ts").ExtensionPlan; page: "inventory" | "orders" | "members" | "today" | "settings" | "order"; label: string; steps: string[]; orderId?: string; memberId?: string; action?: AssistantOrderAction };
 export type AssistantProviderRole = "primary" | "backup";
 export interface AssistantProviderSettings { name: string; enabled: boolean; baseUrl: string; model: string; hasKey: boolean; testedAt: string | null }
 export interface AssistantRoutingStatus { state: "primary" | "backup" | "checking" | "unavailable"; retryAfter: string | null; lastFailure: string | null; lastCheckedAt: string | null }
@@ -17,7 +17,9 @@ export interface AssistantSettingsAction { propertyId: string; expectedVersion: 
 export interface AssistantTestReply { message: string; testToken?: string }
 export interface AssistantRecoveryReply { message: string; settings: AssistantSettings }
 export type AssistantQuestionFeedback = "RESOLVED" | "UNRESOLVED";
-export interface AssistantChatRequest { propertyId: string; message: string; conversationId?: string; page: string; orderId?: string; source?: "USER" | "SUGGESTION" | "UNKNOWN"; useBackup?: boolean }
+export const assistantImageBytes = 8 * 1024 * 1024;
+export const assistantImagePixels = 25_000_000;
+export interface AssistantChatRequest { image?: string; propertyId: string; message: string; conversationId?: string; page: string; orderId?: string; source?: "USER" | "SUGGESTION" | "UNKNOWN"; useBackup?: boolean }
 export interface AssistantChatReply { conversationId: string; text: string; entries: AssistantEntry[]; questionId?: string }
 export type AssistantStreamEvent =
   | { type: "status"; phase: "thinking" | "tool" | "fallback"; round: number }

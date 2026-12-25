@@ -1,3 +1,7 @@
+import { createBusinessApi } from "../helpers/business-api.ts";
+import { createQuoteForTesting } from "../../packages/db/src/pricing-service.ts";
+import { todayInTimeZone } from "@qintopia/domain";
+import { visionChallenge } from "../../apps/api/src/assistant-image.ts";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import type { FastifyInstance } from "fastify";
 import type { Kysely } from "kysely";
@@ -18,7 +22,7 @@ vi.mock("node:dns/promises", () => ({ lookup: vi.fn(async () => [{ address: "8.8
 const url = process.env.ASSISTANT_TEST_DATABASE_URL ?? "postgres://qintopia:qintopia@127.0.0.1:55432/qintopia_ai_contract";
 let owner: Kysely<Database>, runtime: Kysely<Database>, app: FastifyInstance, admin: string, staff: string;
 const calls: ModelInput[] = [];
-let mode = "guide";
+let mode = "guide", extensionOrder = "";
 let duringModel: (() => Promise<void>) | undefined;
 let reasoningCompletions = 0;
 const transport: ModelTransport = async input => {
@@ -45,7 +49,7 @@ const transport: ModelTransport = async input => {
   const last = input.messages.at(-1);
   if (last?.role === "tool") { await input.onDelta?.("已找到操作入口，"); await input.onDelta?.("请在正式页面核对并操作。"); return { content: "已找到操作入口，请在正式页面核对并操作。" }; }
   const name = mode === "members" ? "search_members" : mode === "cross" ? "order_details" : "open_entry";
-  const args = mode === "members" ? { query: "Demo" } : mode === "cross" ? { orderId: "foreign-order-id" } : { page: "members" };
+  const args = mode === "extend" ? { page: "order", orderId: extensionOrder, action: "EXTEND_STAY", nights: 2, reason: "行程有变" } : mode === "members" ? { query: "Demo" } : mode === "cross" ? { orderId: "foreign-order-id" } : { page: "members" };
   return { content: null, reasoning_content: "合成思考内容", tool_calls: [{ id: "call-1", type: "function", function: { name, arguments: JSON.stringify(args) } }] };
 };
 const cookies = (value: string) => ({ qintopia_session: value });
@@ -78,6 +82,21 @@ describe.sequential("AI assistant authenticated contract", () => {
     const response = await app.inject({ method: "POST", url: "/api/v1/assistant/test", cookies: cookies(admin), payload: settingsBody() }); expect(response.statusCode, response.body).toBe(200);
     expect(await owner.selectFrom("ai_model_settings").selectAll().execute()).toEqual([]);
   });
+  it("restricts the image probe to admins and rejects a text-only answer without authorizing a save", async () => {
+    const probe = (session: string) => app.inject({ method: "POST", url: "/api/v1/assistant/test", remoteAddress: "127.0.0.48",
+      cookies: cookies(session), payload: { ...settingsBody(), vision: true } });
+    calls.length = 0;
+    expect((await probe(staff)).statusCode).toBe(403);
+    expect(calls).toHaveLength(0);
+    mode = "stream-text";
+    try {
+      const response = await probe(admin);
+      expect(response.statusCode).toBe(400);
+      expect(response.body).toContain("未能正确识别测试图");
+      expect(calls.at(-1)?.messages[0]?.image).toMatch(/^data:image\/png;base64,/);
+      expect(await owner.selectFrom("ai_model_settings").selectAll().execute()).toEqual([]);
+    } finally { mode = "guide"; }
+  });
   it("cancels a reasoning-only connection test when the administrator logs out", async () => {
     const login = await app.inject({ method: "POST", url: "/api/v1/auth/login", payload: { username: "admin", password: "demo-pass-2026" } });
     const temporary = login.cookies.find(c => c.name === "qintopia_session")!.value;
@@ -109,6 +128,56 @@ describe.sequential("AI assistant authenticated contract", () => {
     const response = await chat(); expect(response.statusCode, response.body).toBe(200); expect(response.json().entries[0].page).toBe("members"); expect(calls).toHaveLength(2); expect(calls[1]!.messages.some(m => m.role === "tool")).toBe(true); expect(calls[1]!.messages.find(m => m.role === "assistant")?.reasoning_content).toBe("合成思考内容");
     expect(await owner.selectFrom("command_executions").selectAll().execute()).toHaveLength(before.length);
     const foreignConversation = await chat(admin, { conversationId: response.json().conversationId }); expect(foreignConversation.statusCode).toBe(400);
+  });
+  it("passes an image only to the current turn, blocks unsolicited navigation and keeps telemetry text-only", async () => {
+    const { image } = await visionChallenge();
+    mode = "guide"; calls.length = 0;
+    expect((await chat(staff, { image: "https://example.com/a.png" })).statusCode).toBe(400);
+    expect(calls).toHaveLength(0);
+    const result = await chat(staff, { image });
+    expect(result.statusCode, result.body).toBe(200);
+    expect(result.json().entries).toEqual([]);
+    expect(calls[0]?.messages.some(m => m.image === image)).toBe(true);
+    calls.length = 0;
+    expect((await chat(staff, { conversationId: result.json().conversationId })).statusCode).toBe(200);
+    expect(JSON.stringify(calls)).not.toContain("data:image");
+    expect(JSON.stringify(await rows())).not.toContain("data:image");
+  });
+  it("suggests an extension for an actual in-house order without submitting a command", async () => {
+    const api = createBusinessApi(app);
+    const arrivalDate = todayInTimeZone("Asia/Shanghai");
+    const after = (n: number) => new Date(Date.parse(arrivalDate) + n * 86400000).toISOString().slice(0, 10);
+    async function checkIn(inventoryUnitId: string, nickname: string) {
+      const quote = await createQuoteForTesting(owner, { propertyId: demo.propertyId, inventoryUnitId,
+        stayType: "TRANSIENT", arrivalDate, departureDate: after(2), pricingPolicyVersionId: demo.publicPricingPolicyId });
+      const key = "copilot-" + inventoryUnitId;
+      const create = await api.preview("CREATE_ORDER", { quoteId: quote.quoteId, primaryGuest: { fullName: "测试住客", nickname },
+        bookingChannelCode: "WECOM" }, key + "-create-preview");
+      const orderId = (await api.confirm(create.preview, key + "-create-confirm")).result!.orderId as string;
+      const arrival = await api.preview("CHECK_IN", { orderId }, key + "-check-in-preview");
+      await api.confirm(arrival.preview, key + "-check-in-confirm");
+      return orderId;
+    }
+    extensionOrder = await checkIn(demo.secondRoomId, "栗子");
+    const bedOrder = await checkIn(demo.bedAId, "阿青");
+    await checkIn(demo.bedBId, "阿白");
+    const before = await owner.selectFrom("command_executions").select("id").orderBy("id").execute();
+    mode = "extend";
+    const { image } = await visionChallenge();
+    for (const context of [{ orderId: extensionOrder, image }, {}]) {
+      const response = await chat(staff, { ...context, message: "帮102续住两晚，行程有变" });
+      expect(response.statusCode, response.body).toBe(200);
+      expect(response.json().entries[0]?.extension, response.body).toMatchObject({ orderId: extensionOrder,
+        from: after(2), to: after(4), reason: "行程有变" });
+    }
+    expect((await chat(staff, { orderId: "another-order" })).statusCode).toBe(400);
+    extensionOrder = bedOrder;
+    const ambiguous = await chat(staff, { message: "帮101续住两晚" });
+    expect(ambiguous.statusCode, ambiguous.body).toBe(200);
+    expect(ambiguous.json().entries).toEqual([]);
+    expect(calls.at(-1)?.messages.some(m => m.role === "tool" && m.content?.includes("无法唯一确定住客"))).toBe(true);
+    expect(await owner.selectFrom("command_executions").select("id").orderBy("id").execute()).toEqual(before);
+    mode = "guide";
   });
   it("rejects other properties, unknown write tools and unavailable orders", async () => {
     const other = await chat(staff, { propertyId: "other-property" }); expect(other.statusCode).toBe(403);
@@ -165,7 +234,7 @@ describe.sequential("AI assistant authenticated contract", () => {
       process.env.PMS_PAYMENT_ALLOCATION_ENABLED = "false";
       const first = await chat(staff, { message: "一笔1000元怎么覆盖两个预订，取消后怎么留存？" });
       expect(first.statusCode).toBe(200);
-      expect(calls[0]!.messages[0]!.content).toContain("B订单选择同一流水分600元");
+      expect(calls[0]!.messages[0]!.content).toContain("同流水A单400、B单600元");
       expect(calls[0]!.messages[0]!.content).toContain("未开启；不能指导当前用户执行拆分分配或留存写入");
       expect(first.json().entries).toEqual([]);
       process.env.PMS_PAYMENT_ALLOCATION_ENABLED = "true";
@@ -173,7 +242,7 @@ describe.sequential("AI assistant authenticated contract", () => {
       expect(next.statusCode).toBe(200);
       expect(calls[1]!.messages[0]!.content).toContain("已开启，但仍需核对当前门店流水来源、权限、订单资格");
       expect(calls[1]!.messages[0]!.content).toContain("剩余200元");
-      expect(calls[1]!.messages[0]!.content).toContain("同日退房交接");
+      expect(calls[1]!.messages[0]!.content).toContain("先让前客正式办理退房，再办后客入住");
       const after = await sql<{ count: string }>`SELECT count(*)::text AS count FROM command_executions`.execute(owner);
       expect(after.rows).toEqual(before.rows);
     } finally {
