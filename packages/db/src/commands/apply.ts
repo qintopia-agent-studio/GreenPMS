@@ -2045,7 +2045,7 @@ export async function applyCommand(trx: Transaction<Database>, options: {
     const after = nestedObject(effect, "after");
     const arrivalDate = requireString(after, "arrivalDate");
     const departureDate = requireString(after, "departureDate");
-    if ((completionMode === "EARLY_CHECK_OUT" && departureDate !== businessDate)
+    if ((completionMode === "EARLY_CHECK_OUT" && departureDate > businessDate)
       || (completionMode === "SHORTEN_IN_HOUSE" && departureDate <= businessDate)) {
       throw new DomainError("INTERNAL_ERROR", "Shorten stay effect completion mode does not match its business date", 500);
     }
@@ -2085,16 +2085,17 @@ export async function applyCommand(trx: Transaction<Database>, options: {
       ? await releaseInventoryClaims(trx, "ORDER_SEGMENT", context.segmentIds)
       : await releaseInventoryClaimsOnDates(trx, "ORDER_SEGMENT", context.segmentIds, releasedDates);
     let checkoutAmendmentId: string | null = null;
-    let fulfillmentTiming: { effectiveDate: string; recordedBusinessDate: string; recordingMode: "ON_SCHEDULE" } | null = null;
+    let fulfillmentTiming: { effectiveDate: string; recordedBusinessDate: string; recordingMode: "ON_SCHEDULE" | "LATE_RECORDED" } | null = null;
     if (completionMode === "EARLY_CHECK_OUT") {
+      const recordingMode = departureDate < businessDate ? "LATE_RECORDED" : "ON_SCHEDULE";
       const checkoutEffect = {
         orderId,
         fromStatus: "CHECKED_IN",
         toStatus: "CHECKED_OUT",
         inventoryUnitId,
-        businessDate: departureDate,
+        businessDate,
         effectiveDate: departureDate,
-        recordingMode: "ON_SCHEDULE"
+        recordingMode
       };
       checkoutAmendmentId = await appendAmendment(trx, {
         orderId,
@@ -2108,8 +2109,8 @@ export async function applyCommand(trx: Transaction<Database>, options: {
       });
       fulfillmentTiming = {
         effectiveDate: departureDate,
-        recordedBusinessDate: departureDate,
-        recordingMode: "ON_SCHEDULE"
+        recordedBusinessDate: businessDate,
+        recordingMode
       };
       await trx.updateTable("stays").set({ status: "COMPLETED" }).where("id", "=", context.stay.id).execute();
     }

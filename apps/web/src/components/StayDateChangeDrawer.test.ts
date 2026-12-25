@@ -286,7 +286,12 @@ describe("stay date change drawer rules", () => {
     const shortening = stayDateChangeInitialDraft("SHORTEN_STAY", checkedIn);
     expect(shortening.newDepartureDate).toBe("2026-08-04");
     expect(buildStayDateChangeRequest("SHORTEN_STAY", checkedIn, { ...shortening, reason: "后续行程缩短" }).title).toBe("缩短住宿");
-    expect(() => buildStayDateChangeRequest("SHORTEN_STAY", checkedIn, { ...shortening, newDepartureDate: "2026-08-02", reason: "追溯" })).toThrow("不能早于当前营业日期");
+    const late = { ...shortening, newDepartureDate: "2026-08-02", reason: "昨日离店" };
+    expect(buildStayDateChangeRequest("SHORTEN_STAY", checkedIn, late)).toMatchObject({
+      commandType: "SHORTEN_STAY", title: "提前退房", input: { newDepartureDate: late.newDepartureDate }
+    });
+    const member = { ...checkedIn, order: { ...checkedIn.order, member_id: "member_1" } };
+    expect(() => buildStayDateChangeRequest("SHORTEN_STAY", member, late)).toThrow("不能早于当前营业日期");
   });
 
   it("uses channel-only pricing language in the formal review description", () => {
@@ -352,7 +357,7 @@ describe("stay date change drawer rules", () => {
     });
   });
 
-  it("opens one neutral departure drawer with past dates disabled and no shortening maximum", () => {
+  it("opens the WECOM departure drawer from the first overnight departure with no maximum", () => {
     const checkedIn = view({
       allowedActions: [
         { code: "EXTEND_STAY", enabled: true, disabledReason: null },
@@ -382,7 +387,7 @@ describe("stay date change drawer rules", () => {
     const departureInput = html.match(/<input[^>]*data-testid="stay-date-departure"[^>]*>/)?.[0] ?? "";
     expect(html).toContain("调整退房日期");
     expect(arrivalInput).toContain("disabled");
-    expect(departureInput).toContain('min="2026-08-03"');
+    expect(departureInput).toContain('min="2026-08-02"');
     expect(departureInput).toContain('value="2026-08-05"');
     expect(departureInput).not.toContain("max=");
   });

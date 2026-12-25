@@ -115,6 +115,9 @@ async function assertRoomStatusAfterShortening(
       await expect(roomCell(page, stay, serviceDate)).toHaveClass(/is-stay-selected/);
     }
   }
+  if (stay.newDepartureDate < businessDate) {
+    await page.getByRole("textbox", { name: "起始日期" }).fill(stay.newDepartureDate);
+  }
   await expect(roomCell(page, stay, stay.newDepartureDate)).toHaveClass(/room-status-day-available/);
   await expect(roomCell(page, stay, stay.newDepartureDate)).not.toHaveClass(/has-direct-lodging|is-stay-selected/);
   await expect(roomCell(page, stay, addDays(stay.departureDate, -1))).toHaveClass(/room-status-day-available/);
@@ -273,27 +276,24 @@ test("4.3 arrival-day stays fail closed with a Chinese operator message", async 
   await expectNoInternalProtocol(page);
 });
 
-test("4.3 retrospective shortening is visibly rejected without a confirmation path", async ({ page }, testInfo) => {
-  test.skip(!isDesktop(testInfo), "desktop Stage 10 retrospective gate");
-  const stay = fixture.retrospectiveBlocked;
+test("4.3 records yesterday's early departure in the existing date drawer", async ({ page }, testInfo) => {
+  test.skip(!isDesktop(testInfo), "desktop Stage 10 late early checkout");
+  const stay = fixture.lateEarlyCheckout;
   await login(page);
   const before = await getOrderView(page, stay);
   await openOrder(page, stay);
   await page.getByRole("button", { name: "调整退房日期", exact: true }).click();
-  const form = await fillShortenDraft(page, stay, "尝试追溯修改已经履行的住宿日期");
-  const error = form.getByRole("alert").filter({ hasText: "新的退房日期不能早于当前营业日期" });
-  await expect(error).toBeVisible();
-  await expect(form.getByRole("button", { name: "继续核对", exact: true })).toBeDisabled();
-  await expect(form.getByTestId("stay-date-price-preview")).toHaveCount(0);
-  await expectNoInternalProtocol(page, form);
-  await form.getByRole("button", { name: "取消", exact: true }).click();
+  const form = await fillShortenForm(page, stay, "昨日离店，今日补办");
+  await expect(form).toContainText("原人工优惠不自动沿用");
+  const review = await continueToReview(page, "提前退房");
+  await expect(review).toContainText("本次不自动退款或登记留存");
+  await confirmReview(page, "提前退房");
+  await expect(page.getByTestId("command-result-notice")).toContainText("提前退房已完成");
   const after = await getOrderView(page, stay);
-  expect(after.order).toEqual(before.order);
-  expect(after.stay).toEqual(before.stay);
-  expect(after.amendments).toEqual(before.amendments);
-  expect(after.pricingRevisions).toEqual(before.pricingRevisions);
-  expect(after.coverageSet).toEqual(before.coverageSet);
+  expect(after.order).toMatchObject({ status: "CHECKED_OUT", departure_date: stay.newDepartureDate });
+  expect(after.pricingRevisions.at(-1)?.pricing_basis).toBe("POLICY");
   expect(after.collectionFacts).toEqual(before.collectionFacts);
+  await assertRoomStatusAfterShortening(page, stay, fixture.businessDate, { checkedOut: true });
 });
 
 test("4.3 collection states show a refund reference only when net collection exceeds the new amount", async ({ page }, testInfo) => {

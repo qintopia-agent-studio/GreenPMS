@@ -2,6 +2,8 @@
 
 源码位于 `skills/greenpms-api/`，任何运行时均通过同一组 API 和现有 API Key 权限办理业务。Skill 不扩大命令、物业或角色权限，不改变 PMS 服务端业务规则；门店已有职责、展示口径和业务授权要求仍有效。
 
+1.1.1 补充普通企微在住单的跨日提前退房和客户留存，分别使用 SHORTEN_STAY、RETAIN_ORDER_FUNDS。同步现有建单、会员临时安排及混合收款核对说明。
+
 1.1.0 新增 `match-lodging`，可用具备相应物业权限的管理员 Token 逐笔释放已冲销房费并匹配。输入和回执见[操作说明](lodging-payment-release-and-match.md)。
 
 ## 包与执行方式

@@ -230,3 +230,45 @@ describe("retained funds through real Preview/Confirm", () => {
     expect((await available("ALL")).items[0]).toMatchObject({ amountMinor: 60000, usedMinor: 0, remainingMinor: 60000 });
   });
 });
+
+it("lets a scoped staff token record a late early checkout then separately retain only the unused payment", async () => {
+  const { propertyLocalToday, withPropertyClockForTesting } = await import("../../packages/db/src/members.ts");
+  const { getOrderView } = await import("@qintopia/db");
+  const propertyId = demo.propertyId;
+  const today = await propertyLocalToday(db, propertyId);
+  const day = (offset: number) => new Date(Date.parse(today) + offset * 86400000).toISOString().slice(0, 10);
+  const arrivalDate = day(-3);
+  const orderId = await withPropertyClockForTesting(new Date(arrivalDate + "T04:00:00Z"), async () => {
+    const quote = await createQuoteForTesting(db, { propertyId, inventoryUnitId: demo.roomId, stayType: "TRANSIENT",
+      arrivalDate, departureDate: today, pricingPolicyVersionId: demo.publicPricingPolicyId });
+    const created = await execute({ commandType: "CREATE_ORDER", input: { propertyId, quoteId: quote.quoteId,
+      primaryGuest: { fullName: "留存测试", nickname: "留存测试" }, bookingChannelCode: "WECOM" } });
+    const id = created.result!.orderId as string;
+    await execute({ commandType: "CHECK_IN", input: { propertyId, orderId: id } });
+    return id;
+  });
+  await sync([bill("parent", 45000)]);
+  const original = await execute(collect(orderId, (await payment("parent")).id, 45000));
+  const before = await facts();
+  const agent: AuthPrincipal = { subjectId: demo.agentSubjectId, credentialId: "token_demo_write",
+    credentialType: "TOKEN", displayName: "Demo Agent", ...authScope() };
+  async function run(command: CommandEnvelope) {
+    const { preview } = await createCommandPreview(runtime, agent, command, meta());
+    const receipt = await confirmCommandPreview(runtime, agent, preview.previewId, {
+      commandType: command.commandType, propertyId, expectedEffectHash: preview.effectHash,
+      confirmation: true, reason: { code: "EARLY_DEPARTURE", note: "合成测试，核对实住及余款归属" }
+    }, meta());
+    expect(receipt.businessCommitted).toBe(true);
+  }
+  await run({ commandType: "SHORTEN_STAY", input: { propertyId, orderId, newDepartureDate: day(-1),
+    targetCurrentContractAmountMinor: 30000, manualPriceAdjustmentReason: "本次另行确认两晚金额" } });
+  expect((await getOrderView(runtime, orderId)).amounts.refundReferenceAmount.minorUnits).toBe(15000);
+  expect((await available()).items).toHaveLength(0);
+  const retain: CommandEnvelope = { commandType: "RETAIN_ORDER_FUNDS", input: { propertyId, orderId,
+    sourceFactId: original.factRefs[0]!, amountMinor: 15000, ownerName: "留存测试", ownerContact: "合成核对依据",
+    confirmationNote: "本人确认用于下次入住，不退款" } };
+  await run(retain);
+  await expect(createCommandPreview(runtime, agent, retain, meta())).rejects.toThrow(/留存金额超过/);
+  expect((await available()).items).toMatchObject([{ remainingMinor: 15000, refundedMinor: 0 }]);
+  expect(await facts()).toEqual(before);
+});

@@ -791,7 +791,7 @@ function dateChangePreviewHasEvidence(
     || (commandType === "EXTEND_STAY" && (after.arrivalDate !== before.arrivalDate || after.departureDate !== input.newDepartureDate || String(after.departureDate) <= String(before.departureDate)))
     || (commandType === "SHORTEN_STAY" && (after.arrivalDate !== before.arrivalDate || after.departureDate !== input.newDepartureDate || String(after.departureDate) >= String(before.departureDate)))
     || (shorten && (!businessDate
-      || (effect.completionMode === "EARLY_CHECK_OUT" && after.departureDate !== businessDate)
+      || (effect.completionMode === "EARLY_CHECK_OUT" && String(after.departureDate) > businessDate)
       || (effect.completionMode === "SHORTEN_IN_HOUSE" && String(after.departureDate) <= businessDate)
       || (effect.completionMode !== "SHORTEN_IN_HOUSE" && effect.completionMode !== "EARLY_CHECK_OUT")))) return false;
 
@@ -819,6 +819,8 @@ function dateChangePreviewHasEvidence(
   const pricingBasis = decision.pricingBasis;
   if (pricingBasis !== "POLICY" && pricingBasis !== "CHANNEL_CONTRACT" && pricingBasis !== "MANUAL_ADJUSTMENT"
     && pricingBasis !== "MEMBER_ENTITLEMENT" && pricingBasis !== "FREE") return false;
+  if (businessDate && String(after.departureDate) < businessDate
+    && pricingBasis !== "POLICY" && pricingBasis !== "MANUAL_ADJUSTMENT") return false;
   const pricingReason = isRecord(decision.reason) ? decision.reason : undefined;
   const beforeAmount = before.currentContractAmount;
   const policyAmount = decision.policyBaseAmount;
@@ -3064,6 +3066,8 @@ export function EffectSummary({ preview, fulfillment = false, businessCommand, r
     return <div className="effect-summary stay-date-command-summary" data-testid="command-effect">
       <section className="effect-section" aria-labelledby="stay-date-command-summary-heading">
         <h3 id="stay-date-command-summary-heading">请核对{earlyCheckout ? "提前退房" : commandShellLabel(businessCommand)}</h3>
+        {earlyCheckout && after && String(after.departureDate) < String(effect.businessDate)
+          ? <p>补办提前退房，实际离店日为{formatDate(String(after.departureDate))}，办理营业日为{formatDate(String(effect.businessDate))}。本次不自动退款或登记留存。</p> : null}
         {afterTimeline ? <div className="stay-date-timeline-review">
           <h4>调整后完整住宿安排</h4>
           <StayTimelineDisplay timeline={afterTimeline} {...(inventoryUnitLabels ? { labels: inventoryUnitLabels } : {})} testId="stay-date-review-timeline" />
@@ -4830,7 +4834,7 @@ function dateChangeReceiptHasEvidence(
       if (!timing || !hasExactKeys(timing, ["effectiveDate", "recordedBusinessDate", "recordingMode"])
         || timing.effectiveDate !== result.departureDate
         || timing.recordedBusinessDate !== result.businessDate
-        || timing.recordingMode !== "ON_SCHEDULE"
+        || timing.recordingMode !== (String(result.departureDate) < String(result.businessDate) ? "LATE_RECORDED" : "ON_SCHEDULE")
         || !nonblankString(result.checkoutAmendmentId)) return false;
     } else if (result.completionMode !== "SHORTEN_IN_HOUSE"
       || result.checkoutAmendmentId !== null || result.fulfillmentTiming !== null) return false;

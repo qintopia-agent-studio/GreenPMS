@@ -1829,7 +1829,7 @@ const ShortenStayResultSchema = strictObject({
   fulfillmentTiming: nullable(strictObject({
     effectiveDate: LocalDate,
     recordedBusinessDate: LocalDate,
-    recordingMode: Type.Literal("ON_SCHEDULE")
+    recordingMode: Type.Union([Type.Literal("ON_SCHEDULE"), Type.Literal("LATE_RECORDED")])
   })),
   ...TemporaryOtherRoomLifecycleEvidenceFields
 });

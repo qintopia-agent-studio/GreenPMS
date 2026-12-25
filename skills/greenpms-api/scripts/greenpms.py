@@ -21,7 +21,7 @@ import urllib.parse
 import urllib.request
 import uuid
 
-VERSION = "1.1.0"
+VERSION = "1.1.1"
 MAX_RESPONSE = 16 * 1024 * 1024
 SECRET_KEYS = {"authorization", "token", "tokensecret", "apitoken", "apikey", "password",
                "currentpassword", "newpassword", "privatekey", "clientsecret", "accesstoken"}

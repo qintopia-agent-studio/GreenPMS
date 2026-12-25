@@ -4382,6 +4382,13 @@ describe("U1 confirmation evidence", () => {
       factRefs: [],
       committedAt: "2026-08-03T10:00:00.000Z"
     };
+    const lateEffect = { ...effect, businessDate: "2026-08-06" };
+    const timing = { ...result.fulfillmentTiming, recordedBusinessDate: lateEffect.businessDate, recordingMode: "LATE_RECORDED" };
+    const lateResult = { ...result, businessDate: lateEffect.businessDate, fulfillmentTiming: timing };
+    expect(receiptHasCommandEvidence("SHORTEN_STAY", { ...receipt, result: lateResult }, input, lateEffect, effectHash)).toBe(true);
+    expect(receiptHasCommandEvidence("SHORTEN_STAY", {
+      ...receipt, result: { ...lateResult, fulfillmentTiming: { ...timing, recordingMode: "ON_SCHEDULE" } }
+    }, input, lateEffect, effectHash)).toBe(false);
     expectCurrentReceiptIdentity("SHORTEN_STAY", receipt, candidate => receiptHasCommandEvidence("SHORTEN_STAY", candidate, input, effect, effectHash));
     expectCurrentReceiptIdentity("SHORTEN_STAY", receipt, candidate => receiptHasCommandEvidence("SHORTEN_STAY", candidate, { orderId: input.orderId }, undefined, effectHash));
     expect(u1PreviewHasBusinessEvidence("SHORTEN_STAY", {

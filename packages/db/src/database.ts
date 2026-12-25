@@ -120,7 +120,8 @@ export const currentMigrationNames = [
   "093_membership_refund_matching.sql",
   "094_existing_membership_stay_repair.sql",
   "095_membership_upgrade_repair.sql",
-  "096_temporary_room_balance_correction.sql"
+  "096_temporary_room_balance_correction.sql",
+  "097_late_early_checkout.sql"
 ] as const;
 
 export function databaseUrl(): string {
@@ -3028,7 +3029,8 @@ export async function databaseReady(
             SELECT 1
             FROM (
               VALUES
-                ('qintopia_assert_stage10_shorten_combination(text)', 'a9ea4fc40b6f4e204db8b9c9ec05869b493f5220c389bbd6443ee355cc30db4b'),
+                ('qintopia_validate_stage10_pricing_revision()', 'eb6986ad33d01bd33809c7b5c7ef6d582859114e94339af7a449121e15e8b111'),
+                ('qintopia_assert_stage10_shorten_combination(text)', 'd2016b663205a80b2b0cc6cb211bfb7e1e41834c6c0d71ba8533388e56a8689d'),
                 ('qintopia_validate_coverage_ownership()', 'e6233bbe4a50a4d6a9eea4311030750a57d3ab2f13e862a0125cae7ed7346a01'),
                 ('qintopia_protect_coverage_identity()', 'b8eb365fa29712bfe2c26b9c8dfe17a87bdcd0091b012af88a5bb328b5af0750'),
                 ('qintopia_reject_stage10_entitlement_write()', 'd3450f298724fa9df85d09cc89175acf4d4cccb837963839b61dddbaac22756f'),
