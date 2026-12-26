@@ -99,3 +99,11 @@ node --import tsx tests/helpers/run-database-test-suite.ts -- \
 ## 1.2.0 业务权限
 
 适用 [同角色业务授权规格](../implementation/spec-role-business-parity.md)。目录和补转复用预览确认，独立操作的命令、目标、回读见 [专项操作](../../skills/greenpms-api/references/business.md#专项操作)。账号、密码和密钥管理仅限网页登录。旧令牌不会自动获得新的业务范围。发布后明确区分未授权和接口缺失，不得为消除差异自动授权。核对岸岸时使用普通员工清单，新增专项权限需分别勾选，未获授权的列明为待授权。
+
+## 1.3.0 首次接入共用知识
+
+先在目标版本验证接口，再一次性更新操作包。后续纯规则变化只更新 [共用知识](assistant-knowledge.md)。接口或确认方式变化仍要核对执行器与原状态文件的兼容性。
+
+`GET /api/v1/business-knowledge?propertyId=…` 使用 Bearer Token 和本店 READ。每项新任务运行 `python3 scripts/greenpms.py knowledge` 查看有权阅读的主题 id、title。加 `topic=order-search` 或运行 `python3 scripts/greenpms.py knowledge order-search` 仅取该主题和 rules。已知 ID 可直接取正文。两个请求都返回实际运行的 version、revision、paymentAllocationEnabled 和本店 allowedActions（与 me 同一计算方式）。开关与命令列表不能代替门店来源、目标订单动作、授权及最终服务端检查。未登录返回 401，跨店或网页登录返回 403，主题不存在或不可见统一返回 404。
+
+不持久化知识缓存。任务内如发现服务、门店、身份、权限、开关、版本或修订变化，重新获取全部相关主题，修订号只比较是否相同。回退到接口上线前、网络失败、响应不兼容或缺失主题时说明无法核实，暂停依赖该规则的办理，不使用历史说明兜底。结果未知仍按原状态恢复回读，不重新提交。获取知识是智能体任务指引，未改变既有写入协议。

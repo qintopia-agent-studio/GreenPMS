@@ -21,7 +21,7 @@ import urllib.parse
 import urllib.request
 import uuid
 
-VERSION = "1.2.0"
+VERSION = "1.3.0"
 MAX_RESPONSE = 16 * 1024 * 1024
 SECRET_KEYS = {"authorization", "token", "tokensecret", "apitoken", "apikey", "password",
                "currentpassword", "newpassword", "privatekey", "clientsecret", "accesstoken"}
@@ -708,6 +708,8 @@ def parser():
     mode = match.add_mutually_exclusive_group()
     mode.add_argument("--preview-only", action="store_true")
     mode.add_argument("--status", action="store_true", help="Only read the existing receipts and balances.")
+    knowledge = commands.add_parser("knowledge", help="Fetch the current topic index or one topic for this property.")
+    knowledge.add_argument("topic", nargs="?")
     query = commands.add_parser("get", help="Read a relative API path; optional fields prune response data.")
     query.add_argument("path")
     query.add_argument("--query", default="{}")
@@ -739,6 +741,22 @@ def run(args, client):
         return match_lodging(client, args)
     if args.action == "me":
         return client.request("GET", "/api/v1/me")
+    if args.action == "knowledge":
+        query = {"propertyId": client.property_id}
+        if args.topic:
+            query["topic"] = args.topic
+        result = client.request("GET", "/api/v1/business-knowledge", query=query)
+        if result.get("ok"):
+            data = result.get("data")
+            if (not isinstance(data, dict) or not data.get("revision") or not data.get("version")
+                    or not isinstance(data.get("allowedActions"), list)
+                    or not isinstance(data.get("paymentAllocationEnabled"), bool)
+                    or not isinstance(data.get("topics"), list) or not data["topics"]
+                    or not all(isinstance(t, dict) and t.get("id") and t.get("title") for t in data["topics"])
+                    or (args.topic and (len(data["topics"]) != 1 or data["topics"][0]["id"] != args.topic
+                                        or not data["topics"][0].get("rules")))):
+                fail("KNOWLEDGE_UNAVAILABLE", "Cannot verify current business rules. Do not use stale instructions.")
+        return result
     if args.action == "get":
         result = client.request("GET", args.path, query=object_json(args.query))
         if result.get("ok") and args.fields and "data" in result:

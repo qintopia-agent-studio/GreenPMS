@@ -72,6 +72,23 @@ class ProtocolTests(unittest.TestCase):
         self.temp = tempfile.TemporaryDirectory()
         self.state = str(Path(self.temp.name) / "attempt.json")
 
+    def test_knowledge_refresh_and_rollback_without_reinstall(self):
+        def answer(revision, rules):
+            return Response({"version": "fixture", "revision": revision, "paymentAllocationEnabled": False,
+                             "allowedActions": [], "topics": [{"id": "order-search", "title": "订单", "rules": rules}]})
+        opener = Opener(answer("r1", "旧规则"), answer("r2", "新规则"), answer("r1", "旧规则"),
+                        Response({"error": "not available"}, 404), Response({}))
+        for revision, rules in [("r1", "旧规则"), ("r2", "新规则"), ("r1", "旧规则")]:
+            data = self.invoke(opener, "knowledge", "order-search")["data"]
+            self.assertEqual((data["revision"], data["topics"][0]["rules"]), (revision, rules))
+        self.assertFalse(self.invoke(opener, "knowledge", "order-search")["ok"])
+        with self.assertRaises(cli.ClientError):
+            self.invoke(opener, "knowledge", "order-search")
+        for request, _ in opener.requests:
+            self.assertEqual(request.get_method(), "GET")
+            self.assertEqual(request.full_url,
+                             "https://pms.invalid/api/v1/business-knowledge?propertyId=property_test&topic=order-search")
+
     def test_scoped_business_writes(self):
         opener = Opener(Response({"ok": True}))
         for body in ({"action": "CREATE_STAFF"}, {"action": "DELETE_MEMBER", "propertyId": "other"}):

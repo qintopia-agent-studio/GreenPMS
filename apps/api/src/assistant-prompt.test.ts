@@ -26,6 +26,20 @@ describe("versioned employee operating knowledge", () => {
     }
   });
 
+  it("publishes reviewed business topics without web tools, internal sources or credential instructions", () => {
+    const external = assistantKnowledgeTopics.filter(topic => topic.business);
+    expect(assistantKnowledgeTopics.filter(topic => !topic.business).map(t => t.id))
+      .toEqual(["accounts-tokens", "assistant-help"]);
+    const rules = external.map(topic => topic.business!.rules).join("\n");
+    expect(rules).not.toMatch(/docs\/|packages\/|apps\/|待开发项|助手最多返回|助手没有经营概览|主用.*备用|系统提示词|Bearer |qtp_demo|1[3-9]\d{9}/);
+    expect(rules).toContain("只读账号不能写入");
+    expect(rules).toContain("混合流水先确认拆分与归属");
+    for (const topic of external) {
+      expect(topic.business!.rules.trim(), topic.id).not.toBe("");
+      for (const path of topic.sources) expect(rules).not.toContain(path);
+    }
+  });
+
   it("keeps the Copilot acceptance checklist in sync with every staff and account operation", () => {
     const matrix = readFileSync(new URL("../../../docs/implementation/pms-copilot-coverage.md", import.meta.url), "utf8");
     const rows = [...matrix.matchAll(/^\| `([A-Z_]+)` \|/gm)].map(match => match[1]);
