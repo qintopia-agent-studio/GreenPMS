@@ -14,7 +14,7 @@ import type { Database } from "@qintopia/db";
 import { listOrders, listMemberPage, listAvailability, getOrderView, propertyLocalToday } from "@qintopia/db";
 import { assistantGuides, assistantOrderActions, type AssistantChatReply, type AssistantChatRequest, type AssistantEntry, type AssistantSettings, type AssistantSettingsInput } from "../../../packages/contracts/src/assistant.ts";
 import { authenticateRequest, requirePropertyAccess } from "./auth.ts";
-import { ErrorResponse, Id } from "./schemas.ts";
+import { ErrorResponse, Id, OrderStatusSchema } from "./schemas.ts";
 import { aiError, callModel, decryptKey, encryptKey, keyReady, normalizeBaseUrl, resolvePublicEndpoint, type ModelMessage, type ModelTool, type ModelTransport } from "./assistant-model.ts";
 import { beginAssistantQuestion, createAssistantQuestionProgress, finishAssistantQuestion, maintainAssistantQuestions } from "./assistant-question-records.ts";
 import { abortable, AssistantFailure, assistantLifetime } from "./assistant-lifetime.ts";
@@ -41,7 +41,7 @@ const extensionSchema = Type.Object({ propertyId: Id, orderId: Id, revisionId: I
   room: text(200), from: text(10), to: text(10), reason: text(300) });
 const entrySchema = Type.Object({ extension: Type.Optional(extensionSchema), page: Type.Union(["inventory", "orders", "members", "today", "settings", "order"].map(v => Type.Literal(v))), label: Type.String(), steps: Type.Array(Type.String()), orderId: Type.Optional(Id), memberId: Type.Optional(Id), action: Type.Optional(Type.Union(assistantOrderActions.map(v => Type.Literal(v)))) }, { additionalProperties: false });
 const toolSchemas = {
-  search_orders: Type.Object({ query: text(), status: Type.Optional(Type.Union(["RESERVED", "CHECKED_IN", "CHECKED_OUT", "CANCELLED", "NO_SHOW"].map(v => Type.Literal(v)))) }, { additionalProperties: false }),
+  search_orders: Type.Object({ query: text(), status: Type.Optional(OrderStatusSchema) }, { additionalProperties: false }),
   search_members: Type.Object({ query: Type.String({ minLength: 1, maxLength: 120 }) }, { additionalProperties: false }),
   availability: Type.Object({ arrivalDate: Type.String({ format: "date" }), departureDate: Type.String({ format: "date" }) }, { additionalProperties: false }),
   order_details: Type.Object({ orderId: Id }, { additionalProperties: false }),

@@ -13,7 +13,7 @@ export interface AssistantKnowledgeTopic {
   sources: readonly string[];
   content: string;
 }
-export const assistantKnowledgeRevision = "2026-12-26.9";
+export const assistantKnowledgeRevision = "2026-12-26.10";
 export const assistantKnowledgeBaseline = "1.9.1";
 
 export const assistantKnowledgeTopics: readonly AssistantKnowledgeTopic[] = [
@@ -75,10 +75,10 @@ export const assistantKnowledgeTopics: readonly AssistantKnowledgeTopic[] = [
   },
   {
     id: "order-search", title: "订单与同住人", commands: ["MANAGE_ORDER_OCCUPANTS"],
-    sources: ["apps/web/src/pages/OrdersPage.tsx", "apps/web/src/pages/TodayPage.tsx", "apps/web/src/pages/OrderDetailPage.tsx"],
-    content: `在订单页用客人、房号及状态等筛选定位订单，打开详情核对日期、住宿安排、金额、履约和历史。房态与工作台也可进入对应订单。工作台用于查看待办，不是自动办理入住、退房或退款。
-整房订单可以在详情中维护同住人，先核对主住人和实际同住关系；同住人不等于新增一个房间预订，不借此重复占房。误填住客资料走有权限的更正入口，不能删历史掩盖事实。
-助手订单搜索最多返回20条且可能还有下一页，不能据此给出全店总数。`
+    sources: ["apps/web/src/orderListNavigation.ts", "apps/api/src/assistant.ts", "apps/api/src/schemas.ts", "packages/db/src/order-list.ts", "apps/web/src/pages/OrdersPage.tsx", "apps/web/src/pages/TodayPage.tsx", "apps/web/src/pages/OrderDetailPage.tsx"],
+    content: `订单页按姓名、房号、状态找单。撤销入住选“入住已撤销”(CHECK_IN_REVOKED)，非已取消。无匹配核对门店、关键词和收退款筛选。助手最多返回20条，可能还有下一页，不能推算全店总数。
+房态、工作台可进详情核对日期、住宿、金额、履约和历史。工作台待办不自动入住、退房或退款。
+整房详情核实主住人与同住关系再维护同住人，不增订占房。住客资料有误须授权更正，勿删历史。`
   },
   {
     id: "workbench-exceptions", title: "工作台异常", commands: [],

@@ -1,4 +1,4 @@
-export const orderListStatuses = ["RESERVED", "CHECKED_IN", "CHECKED_OUT", "CANCELLED", "NO_SHOW"] as const;
+export const orderListStatuses = ["RESERVED", "CHECKED_IN", "CHECKED_OUT", "CANCELLED", "NO_SHOW", "CHECK_IN_REVOKED"] as const;
 
 export function orderListSearch(search: string): string {
   const source = new URLSearchParams(search);
