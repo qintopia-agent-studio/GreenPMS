@@ -943,3 +943,47 @@ test("Copilot rechecks a remounted funds selector before working on the new orde
   await expect(selector).toHaveValue("ORDERS");
   await expect(page.getByRole("searchbox", { name: "搜索订单", exact: true })).toHaveValue("");
 });
+
+test("Copilot opens the correct maintenance record and leaves release of the whole lock to the employee", async ({ page }, info) => {
+  await enabledUi(page);
+  await login(page);
+  const mobile = info.project.name === "mobile";
+  const arrivalDate = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Shanghai" }).format(new Date());
+  const departureDate = new Date(Date.parse(arrivalDate) + 2 * 86400000).toISOString().slice(0, 10);
+  const url = `/api/v1/properties/${propertyId}/availability?arrivalDate=${arrivalDate}&departureDate=${departureDate}&unitKind=ROOM`;
+  const units = async () => {
+    const response = await page.request.get(url);
+    expect(response.ok()).toBe(true);
+    return (await response.json()).units as { id: string; code: string; available: boolean }[];
+  };
+  const room = (await units()).find(u => u.available && /^30\d$/.test(u.code))!;
+  expect(room).toBeDefined();
+  const { maintenanceLockId } = await command(page.request, "LOCK_MAINTENANCE",
+    { inventoryUnitId: room.id, arrivalDate, departureDate, reason: "合成检修" });
+  try {
+    await page.reload();
+    await expect(mobile ? page.getByRole("tab", { name: /^异常/ }) : page.getByRole("button", { name: /^维修\/锁房/ }).first()).toBeVisible();
+    let confirms = 0;
+    await page.route("**/command-previews/*/confirm", async route => { confirms++; await route.abort(); });
+    await runGuide(page, `帮我核对释放 ${room.code} 今天开始的两晚维修锁`, (controls, round) => {
+      if (round === 1) {
+        const entry = controls.find(c => c.op === "click" && (mobile ? c.label.startsWith("异常")
+          : c.group?.endsWith(" " + room.code) && c.label.startsWith("维修/锁房")));
+        expect(entry).toBeDefined();
+        return { steps: [{ op: "click", id: entry!.id }] };
+      }
+      if (round === 2) {
+        const release = controls.find(c => c.label === "释放维修锁房" && c.op === "click" && (!mobile || c.group?.includes(room.code)));
+        expect(release).toBeDefined();
+        return { steps: [{ op: "click", id: release!.id }] };
+      }
+      return { steps: [{ op: "point", id: findControl(controls, "确认释放维修锁房", "point") }] };
+    });
+    await expect(page.locator(".copilot-progress")).toContainText("未提交", { timeout: 22000 });
+    await expect(page.getByRole("dialog").filter({ hasText: "确认释放维修锁房" })).toContainText(room.code);
+    expect(confirms).toBe(0);
+    expect((await units()).find(u => u.id === room.id)?.available).toBe(false);
+  } finally {
+    await command(page.request, "RELEASE_MAINTENANCE", { maintenanceLockId });
+  }
+});

@@ -207,8 +207,8 @@ C以后取消，不会自动恢复B已用的400元；应在C按符合条件的�
   {
     id: "maintenance", title: "维修与尚未启用的功能", commands: ["LOCK_MAINTENANCE", "RELEASE_MAINTENANCE", "COMPLETE_CLEANING"],
     sources: ["apps/web/src/pages/InventoryPage.tsx", "packages/contracts/src/index.ts"],
-    content: `需要维修时在房态相关入口选择房间/床位和日期，填写原因，核对占用影响后锁定；结束维修使用正式释放入口，不能靠删除入住记录让房间变空。
-当前清洁工作流关闭，不指导员工通过“完成清洁”解锁入住；内部占用也不是当前可办理能力。不将代码中的预留命令、历史入口或开发计划当作已开放功能。`
+    content: `房态选房间或床位及日期，填原因，核对占用后锁房。结束维修点“维修/锁房”记录，手机从“异常”看当日任务。核对整笔再确认释放，勿删入住。
+当前清洁工作流关闭，不指导用“完成清洁”解锁入住。内部占用也不是当前可办理能力。预留命令、历史入口或开发计划不代表已开放。`
   },
   {
     id: "catalog", title: "房型与价格", commands: ["MANAGE_ROOM_CATALOG"],
