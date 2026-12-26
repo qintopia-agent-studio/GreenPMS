@@ -1,24 +1,17 @@
 import { execFile } from "node:child_process";
 import { readFile, readdir } from "node:fs/promises";
 import { promisify } from "node:util";
-import { sql, type Kysely } from "kysely";
+import { sql } from "kysely";
 import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import type { CommandEnvelope, CommandReason, ReceiptDto } from "@qintopia/contracts";
 import {
-  buildCommandEffect,
+  currentMigrationNames,
   createDatabase,
   databaseReady,
   getRoomStatusBoard,
-  listAvailability,
-  propertyLocalToday,
-  withPropertyClockForTesting
+  listAvailability
 } from "@qintopia/db";
-import { newId, stableHash } from "@qintopia/domain";
-import { applyCommand, lockCommandResources } from "../../packages/db/src/commands/apply.ts";
-import { createQuoteForTesting } from "../../packages/db/src/pricing-service.ts";
 import { demo, seedDemo } from "../../packages/db/src/seed.ts";
-import type { Database } from "../../packages/db/src/schema.ts";
 import { authScope } from "../helpers/auth-principals.ts";
 
 const execFileAsync = promisify(execFile);
@@ -95,115 +88,6 @@ function runMigration() {
   );
 }
 
-function shiftDate(value: string, days: number): string {
-  const date = new Date(`${value}T00:00:00.000Z`);
-  date.setUTCDate(date.getUTCDate() + days);
-  return date.toISOString().slice(0, 10);
-}
-
-async function executeLegacyMigrationFixtureCommand(
-  db: Kysely<Database>,
-  envelope: CommandEnvelope,
-  prefix: string,
-  reason: CommandReason
-): Promise<ReceiptDto> {
-  const commandId = newId("command");
-  const receiptId = newId("receipt");
-  const correlationId = `${prefix}-legacy-fixture`;
-  const idempotencyKey = `${prefix}-legacy-fixture`;
-  const input = envelope.commandType === "CREATE_ORDER"
-    ? {
-        ...envelope.input,
-        _occupantIds: [newId("occupant")]
-      }
-    : envelope.input;
-  const writesMembershipPayment = envelope.commandType === "RECORD_MEMBERSHIP_PAYMENT"
-    || envelope.commandType === "CORRECT_MEMBERSHIP_PAYMENT"
-    || envelope.commandType === "CONVERT_STAY_COLLECTIONS_TO_MEMBERSHIP";
-  const membershipPaymentBusinessDateColumn = writesMembershipPayment
-    ? await sql<{ present: boolean }>`
-        select exists (
-          select 1 from information_schema.columns
-          where table_schema = current_schema()
-            and table_name = 'membership_payment_facts'
-            and column_name = 'business_date'
-        ) as present
-      `.execute(db)
-    : null;
-  const needsLegacyPaymentShape = membershipPaymentBusinessDateColumn?.rows[0]?.present === false;
-
-  return db.transaction().execute(async (trx) => {
-    if (needsLegacyPaymentShape) {
-      // Current writers need this field; drop it again so the committed fixture remains a true pre-050 schema.
-      await sql`ALTER TABLE membership_payment_facts ADD COLUMN business_date date`.execute(trx);
-    }
-    await lockCommandResources(trx, envelope.commandType, input);
-    const built = await buildCommandEffect(trx, envelope.commandType, input);
-    await trx.insertInto("command_executions").values({
-      id: commandId,
-      subject_id: demo.agentSubjectId,
-      credential_id: "token_demo_write",
-      property_id: built.propertyId,
-      command_type: envelope.commandType,
-      idempotency_key: idempotencyKey,
-      request_hash: stableHash({ commandType: envelope.commandType, input }),
-      correlation_id: correlationId,
-      state: "EXECUTING",
-      completed_at: null
-    }).execute();
-    const applied = await applyCommand(trx, {
-      commandType: envelope.commandType,
-      input,
-      effect: built.effect,
-      reason,
-      commandId
-    });
-    const committedAt = new Date();
-    await trx.updateTable("command_executions")
-      .set({ state: "APPLIED", completed_at: committedAt })
-      .where("id", "=", commandId)
-      .execute();
-    await trx.insertInto("command_receipts").values({
-      id: receiptId,
-      command_id: commandId,
-      execution_status: "EXECUTED",
-      business_committed: true,
-      result: applied.persistedResult,
-      error: null,
-      resource_refs: JSON.stringify(applied.resourceRefs),
-      fact_refs: JSON.stringify(applied.factRefs),
-      committed_at: committedAt
-    }).execute();
-    await trx.insertInto("audit_entries").values({
-      id: newId("audit"),
-      subject_id: demo.agentSubjectId,
-      credential_id: "token_demo_write",
-      action: envelope.commandType,
-      decision: "ALLOWED",
-      command_id: commandId,
-      correlation_id: correlationId,
-      reason,
-      target_refs: JSON.stringify(applied.resourceRefs),
-      metadata: { effectHash: built.effectHash, fixture: "legacy-044-to-047-migration" }
-    }).execute();
-    if (needsLegacyPaymentShape) {
-      await sql`SET CONSTRAINTS ALL IMMEDIATE`.execute(trx);
-      await sql`ALTER TABLE membership_payment_facts DROP COLUMN business_date`.execute(trx);
-    }
-    return {
-      receiptId,
-      commandId,
-      executionStatus: "EXECUTED",
-      businessCommitted: true,
-      correlationId,
-      result: applied.persistedResult,
-      resourceRefs: applied.resourceRefs,
-      factRefs: applied.factRefs,
-      committedAt: committedAt.toISOString()
-    };
-  });
-}
-
 async function installMigrationHistory(
   rows: ReadonlyArray<{ name: string; appliedAt: string | null }>
 ): Promise<void> {
@@ -261,7 +145,7 @@ describe("database migration concurrency", () => {
       expect(chronologicalRows.rows.map((row) => row.name)).toEqual(expectedMigrations);
       expect((await client.query("SELECT count(*)::int AS count FROM schema_migrations WHERE applied_at IS NULL")).rows[0]?.count)
         .toBe(0);
-      expect(expectedMigrations).toHaveLength(52);
+      expect(expectedMigrations).toEqual(currentMigrationNames);
       expect(expectedMigrations).toContain("015_generated_room_operational_codes.sql");
       expect(expectedMigrations).toContain("016_member_property_links.sql");
       expect(expectedMigrations).toContain("017_membership_orders.sql");
@@ -435,90 +319,25 @@ describe("database migration concurrency", () => {
     await applyMigrationFiles(migrationNames.slice(0, migration045Index));
 
     const legacyDb = createDatabase(databaseUrl.toString());
-    const execute = async (envelope: CommandEnvelope, prefix: string) => {
-      const receipt = await executeLegacyMigrationFixtureCommand(
-        legacyDb,
-        envelope,
-        prefix,
-        envelope.commandType === "CREATE_ORDER"
-          ? { code: "CREATE_STANDARD_ORDER", note: "" }
-          : { code: "STAGE47_ACCEPTANCE", note: "populated 044 to 047 migration regression" }
-      );
-      expect(receipt.businessCommitted).toBe(true);
-      return receipt;
-    };
-
-    let conversionCommandId = "";
-    let orderId = "";
-    let conversionRevisionId = "";
+    const conversionCommandId = "command_044_4";
+    const orderId = "order_044_1";
+    const conversionRevisionId = "revision_044_2";
     let snapshotBeforeUpgrade: unknown;
     try {
       await seedDemo(legacyDb);
-      const businessDate = await propertyLocalToday(legacyDb, demo.propertyId);
-      const arrivalDate = shiftDate(businessDate, -2);
-      const departureDate = shiftDate(businessDate, 5);
-      const memberPhone = "13904500001";
-      const memberReceipt = await execute({
-        commandType: "CREATE_MEMBER",
-        input: {
-          propertyId: demo.propertyId,
-          fullName: "Migration 045 Member",
-          nickname: "migration-045",
-          identityCardNumber: "MIGRATION-045-MEMBER",
-          phone: memberPhone,
-          wechat: "migration-045"
-        }
-      }, "migration-045-member");
-      const memberId = memberReceipt.result!.memberId as string;
-      const quote = await withPropertyClockForTesting(new Date(`${arrivalDate}T12:00:00.000Z`), () =>
-        createQuoteForTesting(legacyDb, {
-          propertyId: demo.propertyId,
-          inventoryUnitId: "unit_room_d_gen_01",
-          stayType: "CUSTOM",
-          arrivalDate,
-          departureDate,
-          pricingPolicyVersionId: demo.publicPricingPolicyId
-        })
-      );
-      const orderReceipt = await withPropertyClockForTesting(new Date(`${arrivalDate}T12:00:00.000Z`), () => execute({
-        commandType: "CREATE_ORDER",
-        input: {
-          propertyId: demo.propertyId,
-          quoteId: quote.quoteId,
-          primaryGuest: {
-            fullName: "Migration 045 Guest",
-            nickname: "migration-045",
-            phone: memberPhone,
-            documentNumber: "MIGRATION-045-GUEST"
-          },
-          bookingChannelCode: "WECOM",
-          channelOrderReference: null,
-          targetCurrentContractAmountMinor: quote.currentContractAmount.minorUnits
-        }
-      }, "migration-045-order"));
-      orderId = orderReceipt.result!.orderId as string;
-      await withPropertyClockForTesting(new Date(`${arrivalDate}T12:00:00.000Z`), () => execute({
-        commandType: "CHECK_IN",
-        input: { propertyId: demo.propertyId, orderId }
-      }, "migration-045-checkin"));
-      const conversionReceipt = await withPropertyClockForTesting(new Date(`${businessDate}T12:00:00.000Z`), () => execute({
-        commandType: "CONVERT_STAY_COLLECTIONS_TO_MEMBERSHIP",
-        input: {
-          propertyId: demo.propertyId,
-          orderId,
-          memberId,
-          membershipProductId: "membership_product_shared_bath_single_v1",
-          collectionFactIds: [],
-          agreedPriceMinor: 162_000,
-          remainingPaymentTransactionReference: "WX-MIGRATION-045-DIRECT"
-        }
-      }, "migration-045-conversion"));
-      conversionCommandId = conversionReceipt.commandId;
-      conversionRevisionId = conversionReceipt.result!.pricingRevisionId as string;
-      await withPropertyClockForTesting(new Date(`${departureDate}T12:00:00.000Z`), () => execute({
-        commandType: "CHECK_OUT",
-        input: { propertyId: demo.propertyId, orderId }
-      }, "migration-045-checkout"));
+      // Modern command handlers require columns introduced after 044.
+      const fixture = await readFile("tests/integration/fixtures/checked-out-conversion-044.sql", "utf8");
+      await sql.raw(fixture).execute(legacyDb);
+      const committed = await legacyDb.selectFrom("command_receipts as receipt")
+        .innerJoin("command_executions as command", "command.id", "receipt.command_id")
+        .select("command.command_type")
+        .where("receipt.business_committed", "=", true)
+        .where("command.state", "=", "APPLIED")
+        .orderBy("command.id")
+        .execute();
+      expect(committed.map((row) => row.command_type)).toEqual([
+        "CREATE_MEMBER", "CREATE_ORDER", "CHECK_IN", "CONVERT_STAY_COLLECTIONS_TO_MEMBERSHIP", "CHECK_OUT"
+      ]);
 
       snapshotBeforeUpgrade = await legacyDb.selectFrom("orders")
         .innerJoin("stays", "stays.order_id", "orders.id")
@@ -1419,6 +1238,65 @@ describe("database migration concurrency", () => {
         WHERE block.id = 'block_historical_internal_use'
       `)).rows).toEqual(before.rows);
 
+      await expect(client.query(`
+        INSERT INTO internal_use_blocks(
+          id, property_id, inventory_unit_id, room_id, arrival_date, departure_date,
+          reason, status, version, created_by_command_id, released_by_command_id, released_at
+        ) VALUES (
+          'block_new_internal_use', '${demo.propertyId}', '${demo.bedAId}', '${demo.roomId}',
+          '2030-02-01', '2030-02-02', 'Must be rejected', 'ACTIVE', 1,
+          'command_historical_internal_use', NULL, NULL
+        )
+      `)).rejects.toMatchObject({ constraint: "internal_use_deferred" });
+      await expect(client.query(`
+        UPDATE internal_use_blocks
+        SET status = 'RELEASED', version = 2,
+            released_by_command_id = 'command_historical_internal_use', released_at = now()
+        WHERE id = 'block_historical_internal_use'
+      `)).rejects.toMatchObject({ constraint: "internal_use_deferred" });
+      await expect(client.query(`
+        UPDATE inventory_claims
+        SET active = false, released_at = now()
+        WHERE id = 'claim_historical_internal_use'
+      `)).rejects.toMatchObject({ constraint: "internal_use_deferred" });
+      // Roll back the probe lock so only the historical block can explain day two below.
+      await client.query("BEGIN");
+      await client.query(`
+        INSERT INTO maintenance_locks(
+          id, property_id, inventory_unit_id, arrival_date, departure_date,
+          reason, status, version, created_by_command_id, released_by_command_id, released_at
+        ) VALUES (
+          'maint_overlapping_history', '${demo.propertyId}', '${demo.bedAId}',
+          '2030-01-02', '2030-01-03', 'Must remain blocked', 'ACTIVE', 1,
+          NULL, NULL, NULL
+        )
+      `);
+      await expect(client.query(`
+        INSERT INTO inventory_claims(
+          id, property_id, room_id, inventory_unit_id, service_date,
+          source_type, source_id, active, released_at
+        ) VALUES (
+          'claim_overlapping_history', '${demo.propertyId}', '${demo.roomId}', '${demo.bedAId}',
+          '2030-01-02', 'MAINTENANCE', 'maint_overlapping_history', true, NULL
+        )
+      `)).rejects.toMatchObject({ constraint: "deferred_unavailable_inventory_conflict" });
+      await client.query("ROLLBACK");
+      await expect(client.query(`
+        INSERT INTO inventory_claims(
+          id, property_id, room_id, inventory_unit_id, service_date,
+          source_type, source_id, active, released_at
+        ) VALUES (
+          'claim_new_internal_use', '${demo.propertyId}', '${demo.roomId}', '${demo.bedAId}',
+          '2030-01-02', 'INTERNAL_USE', 'block_historical_internal_use', true, NULL
+        )
+      `)).rejects.toMatchObject({ constraint: "internal_use_deferred" });
+      expect((await client.query("SELECT id FROM internal_use_blocks WHERE id LIKE 'block_%internal_use'")).rows)
+        .toEqual([{ id: "block_historical_internal_use" }]);
+      expect((await client.query("SELECT id FROM inventory_claims WHERE source_type = 'INTERNAL_USE'")).rows)
+        .toEqual([{ id: "claim_historical_internal_use" }]);
+
+      // Exercise current projections only after upgrading the preserved 021 history.
+      expect((await runMigration()).stderr).toBe("");
       const projectedDb = createDatabase(databaseUrl.toString());
       try {
         const board = await getRoomStatusBoard(projectedDb, {
@@ -1463,60 +1341,6 @@ describe("database migration concurrency", () => {
       } finally {
         await projectedDb.destroy();
       }
-
-      await expect(client.query(`
-        INSERT INTO internal_use_blocks(
-          id, property_id, inventory_unit_id, room_id, arrival_date, departure_date,
-          reason, status, version, created_by_command_id, released_by_command_id, released_at
-        ) VALUES (
-          'block_new_internal_use', '${demo.propertyId}', '${demo.bedAId}', '${demo.roomId}',
-          '2030-02-01', '2030-02-02', 'Must be rejected', 'ACTIVE', 1,
-          'command_historical_internal_use', NULL, NULL
-        )
-      `)).rejects.toMatchObject({ constraint: "internal_use_deferred" });
-      await expect(client.query(`
-        UPDATE internal_use_blocks
-        SET status = 'RELEASED', version = 2,
-            released_by_command_id = 'command_historical_internal_use', released_at = now()
-        WHERE id = 'block_historical_internal_use'
-      `)).rejects.toMatchObject({ constraint: "internal_use_deferred" });
-      await expect(client.query(`
-        UPDATE inventory_claims
-        SET active = false, released_at = now()
-        WHERE id = 'claim_historical_internal_use'
-      `)).rejects.toMatchObject({ constraint: "internal_use_deferred" });
-      await client.query(`
-        INSERT INTO maintenance_locks(
-          id, property_id, inventory_unit_id, arrival_date, departure_date,
-          reason, status, version, created_by_command_id, released_by_command_id, released_at
-        ) VALUES (
-          'maint_overlapping_history', '${demo.propertyId}', '${demo.bedAId}',
-          '2030-01-02', '2030-01-03', 'Must remain blocked', 'ACTIVE', 1,
-          NULL, NULL, NULL
-        )
-      `);
-      await expect(client.query(`
-        INSERT INTO inventory_claims(
-          id, property_id, room_id, inventory_unit_id, service_date,
-          source_type, source_id, active, released_at
-        ) VALUES (
-          'claim_overlapping_history', '${demo.propertyId}', '${demo.roomId}', '${demo.bedAId}',
-          '2030-01-02', 'MAINTENANCE', 'maint_overlapping_history', true, NULL
-        )
-      `)).rejects.toMatchObject({ constraint: "deferred_unavailable_inventory_conflict" });
-      await expect(client.query(`
-        INSERT INTO inventory_claims(
-          id, property_id, room_id, inventory_unit_id, service_date,
-          source_type, source_id, active, released_at
-        ) VALUES (
-          'claim_new_internal_use', '${demo.propertyId}', '${demo.roomId}', '${demo.bedAId}',
-          '2030-01-02', 'INTERNAL_USE', 'block_historical_internal_use', true, NULL
-        )
-      `)).rejects.toMatchObject({ constraint: "internal_use_deferred" });
-      expect((await client.query("SELECT id FROM internal_use_blocks WHERE id LIKE 'block_%internal_use'")).rows)
-        .toEqual([{ id: "block_historical_internal_use" }]);
-      expect((await client.query("SELECT id FROM inventory_claims WHERE source_type = 'INTERNAL_USE'")).rows)
-        .toEqual([{ id: "claim_historical_internal_use" }]);
     } finally {
       await client.end();
     }

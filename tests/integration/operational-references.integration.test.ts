@@ -7,6 +7,7 @@ import {
   confirmCommandPreview,
   createCommandPreview,
   createDatabase,
+  currentMigrationNames,
   databaseReady,
   getOrderView,
   reconcileStaffProfileManifest,
@@ -2081,6 +2082,24 @@ describe.sequential("booking channels and external transaction references on Pos
         Number(physicalBeds.count)
       ]).toEqual([44, 46, 77, 13, 91]);
 
+      await expect(historicalDb.updateTable("inventory_units")
+        .set({ physical_bed_count: 2 })
+        .where("id", "=", demo.roomId)
+        .execute()).rejects.toMatchObject({ code: "55000" });
+
+      // Keep the preceding checks at 052. Today's quote and API readers require the full schema.
+      const through052 = currentMigrationNames.indexOf("052_temporary_other_room_member_stays.sql");
+      expect(through052).toBeGreaterThan(0);
+      expect((await historicalDb.selectFrom("schema_migrations").select("name").orderBy("name").execute())
+        .map((row) => row.name)).toEqual(currentMigrationNames.slice(0, through052 + 1));
+      for (const name of currentMigrationNames.slice(through052 + 1)) {
+        const migration = await readFile(resolve(process.cwd(), "packages/db/src/migrations", name), "utf8");
+        await historicalDb.transaction().execute(async (trx) => {
+          await sql.raw(migration).execute(trx);
+          await sql`INSERT INTO schema_migrations(name) VALUES (${name})`.execute(trx);
+        });
+      }
+
       const upgradedBedQuotes = await Promise.all([demo.bedAId, demo.bedBId].map((inventoryUnitId) => createQuote(historicalDb!, {
         propertyId: demo.propertyId,
         inventoryUnitId,
@@ -2090,10 +2109,6 @@ describe.sequential("booking channels and external transaction references on Pos
         pricingPolicyVersionId: demo.publicPricingPolicyId
       })));
       expect(upgradedBedQuotes.map((quote) => quote.currentContractAmount.minorUnits)).toEqual([5_800, 5_800]);
-      await expect(historicalDb.updateTable("inventory_units")
-        .set({ physical_bed_count: 2 })
-        .where("id", "=", demo.roomId)
-        .execute()).rejects.toMatchObject({ code: "55000" });
 
       const view = await getOrderView(historicalDb, "order_historical_nulls");
       expect(view.order.booking_channel_code).toBeNull();
