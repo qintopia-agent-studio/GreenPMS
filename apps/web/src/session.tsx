@@ -1,6 +1,6 @@
 import { AssistantProvider, AssistantTrigger } from "./assistant/Assistant";
 import { Suspense, createContext, useContext, useEffect, useMemo, useRef, useState, type Dispatch, type FormEvent, type ReactNode, type SetStateAction } from "react";
-import { AlertCircle, ChartNoAxesCombined, BadgeCheck, BedDouble, Building2, ChevronDown, ClipboardList, KeyRound, LogOut, MapPin, PanelLeftClose, PanelLeftOpen, RefreshCw, Smartphone, Settings, UserRound } from "lucide-react";
+import { AlertCircle, ChartNoAxesCombined, BadgeCheck, BedDouble, Building2, ChevronDown, ChevronLeft, ChevronRight, ClipboardList, KeyRound, LogOut, MapPin, RefreshCw, Smartphone, Settings, UserRound } from "lucide-react";
 import { NavLink, Outlet } from "react-router-dom";
 import { version as applicationVersion } from "../../../package.json";
 import { api, ApiError } from "./api";
@@ -366,14 +366,11 @@ export function AppShell({ onLogout }: { onLogout: () => void }) {
     <AssistantProvider key={`${principal.subjectId}:${propertyId}`}><div className={`app-shell${sidebarCollapsed ? " sidebar-is-collapsed" : ""}`}>
       <a className="skip-link" href="#main-content">跳至主要内容</a>
       <aside className="sidebar">
-          <div className="sidebar-brand-row">
-            <div className="sidebar-brand-identity">
-              <div className="sidebar-brand" aria-label="QinTopia PMS">
-                <span className="brand-word"><span className="sidebar-brand-full">QinTopia</span><span className="sidebar-brand-compact" aria-hidden="true">Q</span></span>
-                <span className="sidebar-brand-product">PMS</span>
-              </div>
+        <div className="sidebar-brand-row">
+          <div className="sidebar-brand-identity">
+            <span className="sidebar-wordmark" role="img" aria-label="QinTopia PMS" />
             <a className="application-version" href={`https://github.com/qintopia-agent-studio/GreenPMS/releases/tag/v${applicationVersion}`} target="_blank" rel="noopener noreferrer" title={`QinTopia PMS v${applicationVersion} · 更新说明`} aria-label={`版本 v${applicationVersion}，查看更新说明`}>
-              v{applicationVersion}
+              <span>PMS</span> v{applicationVersion}
             </a>
           </div>
           <button
@@ -385,7 +382,7 @@ export function AppShell({ onLogout }: { onLogout: () => void }) {
             aria-expanded={!sidebarCollapsed}
             data-testid="sidebar-toggle"
           >
-            {sidebarCollapsed ? <PanelLeftOpen aria-hidden="true" size={18} /> : <PanelLeftClose aria-hidden="true" size={18} />}
+            {sidebarCollapsed ? <ChevronRight aria-hidden="true" size={14} /> : <ChevronLeft aria-hidden="true" size={18} />}
           </button>
           <AssistantTrigger mobile />
           <button className="mobile-logout icon-button" type="button" onClick={() => void logout()} disabled={loggingOut} aria-label="退出登录" title="退出登录"><LogOut aria-hidden="true" size={19} /></button>
