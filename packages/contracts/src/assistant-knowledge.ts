@@ -13,13 +13,13 @@ export interface AssistantKnowledgeTopic {
   sources: readonly string[];
   content: string;
 }
-export const assistantKnowledgeRevision = "2026-12-26.5";
+export const assistantKnowledgeRevision = "2026-12-26.6";
 export const assistantKnowledgeBaseline = "1.9.1";
 
 export const assistantKnowledgeTopics: readonly AssistantKnowledgeTopic[] = [
   { id: "wechat-member-entitlements", title: "服务号", commands: ["MANAGE_WECHAT_BOOKINGS", "MANAGE_WECHAT_BINDINGS", "MANAGE_MEMBER_NOTIFICATIONS"],
-    sources: ["docs/implementation/spec-role-business-parity.md", "docs/implementation/spec-wechat-member-entitlements.md", "apps/web/src/pages/WechatBookingOperations.tsx"],
-    content: `服务号API：预订另需建单权，绑定另需建会员权。服务号「我的权益」用办卡预留手机号和短信验证码自助绑定。旧号停用找门店核实更正。换绑先解除原微信。只查本人间夜、床夜及预留、核销、返还。金额和住客资料不展示。随时可预订住宿。权益不足请联系服务号客服。待排房不占房，会员→服务号预订与交互确认排房后建单并预留权益。我的预订查结果。管理员在设置→会员通知定提前天数（默认60天和30天）和已审核模板。一次性授权对应一条。交互记录可查发送内容和未发原因，平台受理不能证明送达。`
+    sources: ["docs/implementation/spec-role-business-parity.md", "docs/implementation/spec-wechat-member-entitlements.md", "apps/web/src/pages/WechatBookingOperations.tsx", "apps/web/src/pages/WechatNotificationSettings.tsx", "apps/api/src/wechat-member-operations.ts"],
+    content: `服务号API：预订另需建单权，绑定另需建会员权。服务号「我的权益」用办卡预留手机号和短信验证码自助绑定。旧号停用找门店核实更正。换绑先解除原微信。只查本人间夜、床夜及预留、核销、返还。金额和住客资料不展示。随时可预订住宿。权益不足请联系服务号客服。待排房不占房，会员→服务号预订与交互确认排房后建单并预留权益。我的预订查结果。管理员在设置→会员通知定提前天数（默认60天和30天）和已审核模板。短信签名和模板ID须成对填写或均留空。一次性授权对应一条。交互记录可查发送内容和未发原因，平台受理不能证明送达。`
   },
   { id: "membership-catalog", title: "会员产品", commands: ["MANAGE_MEMBERSHIP_CATALOG"],
     sources: ["docs/implementation/spec-membership-product-management.md", "apps/web/src/pages/MembershipCatalogPage.tsx"],

@@ -4514,6 +4514,27 @@ pre {
     min-width: 44px;
   }
 
+  .members-page > .page-heading-actions {
+    flex-wrap: wrap;
+    gap: 12px;
+  }
+
+  .members-page .page-heading-buttons {
+    max-width: 100%;
+    margin-inline-start: auto;
+  }
+
+  .members-page .page-heading-buttons .button {
+    flex-shrink: 0;
+    padding-inline: 8px;
+  }
+
+  .members-page .page-heading-buttons a.button {
+    flex-shrink: 1;
+    white-space: normal;
+    text-align: center;
+  }
+
   .page-heading-actions > .button {
     width: 44px;
     padding: 0;

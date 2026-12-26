@@ -1,5 +1,5 @@
 import { paidQuotePolicyId } from "./quote-policy";
-import type { AvailabilityDto } from "../../apps/web/src/types";
+import type { RoomStatusBoardDto } from "@qintopia/contracts";
 import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
 
 const propertyId = "prop_qintopia_demo";
@@ -33,17 +33,22 @@ async function command(request: APIRequestContext, commandType: string, input: R
   return receipt.result as Record<string, unknown>;
 }
 async function setupOrder(request: APIRequestContext, preferredUnitId: string, conversionPhone?: string) {
-  // Earlier in-house journeys share this database. Check the entire original
-  // stay, including the nights the reversal will need to restore.
+  // Released nights can be bookable today but still have completed history.
+  // A backfill needs a room free of both historical and current stays.
   const arrivalDate = shiftDate(-2), departureDate = shiftDate(4);
-  const query = new URLSearchParams({ arrivalDate, departureDate, unitKind: "ROOM" });
-  const availability = await request.get(`/api/v1/properties/${propertyId}/availability?${query}`);
-  expect(availability.status(), await availability.text()).toBe(200);
-  const { units } = await availability.json() as AvailabilityDto;
-  const preferred = units.find(unit => unit.id === preferredUnitId);
-  const room = preferred?.available ? preferred
-    : units.find(unit => unit.available && unit.roomTypeCode === preferred?.roomTypeCode)
-      ?? (!conversionPhone ? units.find(unit => unit.available) : undefined);
+  const query = new URLSearchParams({ arrivalDate, departureDate, unitKind: "ROOM", pageSize: "200" });
+  const responseBoard = await request.get(`/api/v1/properties/${propertyId}/room-status?${query}`);
+  expect(responseBoard.status(), await responseBoard.text()).toBe(200);
+  const { rooms, dates, page, businessDate } = await responseBoard.json() as RoomStatusBoardDto;
+  expect(page.totalPages, "all synthetic rooms fit on one page").toBe(1);
+  const preferred = rooms.find(unit => unit.id === preferredUnitId);
+  const empty = rooms.filter(unit => unit.active && unit.days.length === dates.length
+    && unit.days.every(day => day.serviceDate < businessDate
+      ? day.status === "AVAILABLE" && !day.intervalIds.length && !day.conflicts.length
+      : day.available));
+  const room = empty.find(unit => unit.id === preferredUnitId)
+    ?? empty.find(unit => unit.roomTypeCode === preferred?.roomTypeCode)
+    ?? (!conversionPhone ? empty[0] : undefined);
   expect(room, "available room eligible for the complete restored stay").toBeDefined();
   const inventoryUnitId = room!.id;
   const response = await request.post("/api/v1/quotes", { headers: { "idempotency-key": crypto.randomUUID(), "x-correlation-id": crypto.randomUUID() }, data: { propertyId, inventoryUnitId, stayType: "TRANSIENT",

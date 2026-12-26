@@ -20,19 +20,24 @@ test.beforeEach(async ({ page }, info) => {
 });
 
 test("member actions stay together with refresh at the far right on desktop and mobile", async ({ page }, info) => {
-  const widths = info.project.name === "mobile" ? [360, 393] : [900, 1024, 1280];
+  const widths = info.project.name === "mobile" ? [320, 360, 393] : [900, 1024, 1280];
   const header = page.locator(".members-page > header");
   const actions = header.getByRole("group", { name: "会员档案操作", exact: true });
+  const booking = actions.getByRole("link", { name: "服务号预订与交互", exact: true });
   const create = actions.getByRole("button", { name: "新建会员", exact: true });
   const refresh = actions.getByRole("button", { name: "刷新", exact: true });
   for (const width of widths) {
     await page.setViewportSize({ width, height: 900 });
+    await expect(booking).toBeVisible();
     await expect(create).toBeVisible();
     await expect(refresh).toBeVisible();
     const headerBox = await header.boundingBox();
+    const bookingBox = await booking.boundingBox();
     const createBox = await create.boundingBox();
     const refreshBox = await refresh.boundingBox();
-    if (!headerBox || !createBox || !refreshBox) throw new Error("Member header geometry unavailable");
+    if (!headerBox || !bookingBox || !createBox || !refreshBox) throw new Error("Member header geometry unavailable");
+    expect(bookingBox.x).toBeGreaterThanOrEqual(headerBox.x - 1);
+    expect(bookingBox.x + bookingBox.width).toBeLessThanOrEqual(createBox.x - 7);
     expect(Math.abs(createBox.y - refreshBox.y)).toBeLessThanOrEqual(1);
     expect(refreshBox.x - createBox.x - createBox.width).toBeGreaterThanOrEqual(7);
     expect(refreshBox.x - createBox.x - createBox.width).toBeLessThanOrEqual(9);

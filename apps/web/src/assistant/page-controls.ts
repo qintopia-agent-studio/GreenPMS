@@ -135,7 +135,7 @@ function optionsOf(el: HTMLElement) {
     ? [...el.options].filter(o => o.value && !o.matches(":disabled")).map(o => ({ label: clean(o.text), value: o.value })) : [];
 }
 
-interface FieldIssue { el: HTMLElement; label: string; action: string }
+interface FieldIssue { el: HTMLElement; label: string; action: string; detail?: string }
 export interface Blocker {
   scope: HTMLElement;
   reason: string;
@@ -159,9 +159,15 @@ function fieldIssue(el: HTMLElement): FieldIssue | undefined {
   const label = caption(el) || "必填项";
   const group = clean(groupOf(el));
   const manual = operation(el, label) === "point";
+  if (missing && el instanceof HTMLSelectElement && !optionsOf(el).length) {
+    return { el, label, action: "检查", detail: "「" + label + "」暂无可选项，请先核对筛选条件或上一步的选择。" };
+  }
+  const errorId = el.getAttribute("aria-errormessage");
+  const error = errorId && el.matches('[aria-invalid="true"]') ? document.getElementById(errorId) : null;
   const action = !missing ? "检查" : checkedField(el) && manual ? "请本人勾选"
     : el instanceof HTMLSelectElement || checkedField(el) ? "选择" : manual ? "请你填写" : "填写";
-  return { el, label: group && group !== label ? group + " · " + label : label, action };
+  return { el, label: group && group !== label ? group + " · " + label : label, action,
+    ...(error && visible(error) ? { detail: clean(error.innerText) } : {}) };
 }
 
 // Local feedback only. Never read unrelated forms, submit to discover an error,
@@ -210,8 +216,9 @@ export function pageBlocker(target?: HTMLElement): Blocker | undefined {
     const title = clean(context?.querySelector<HTMLElement>(".modal-header h2, .quote-workbench .eyebrow")?.innerText ?? "");
     const reason = title + "还有 " + fields.length + " 项待核对。";
     // A generic submit hint can mention fields that only apply after a choice.
-    const detail = fields.some(item => item.el.matches('[aria-invalid="true"]')) ? message : "";
-    return { scope, fields, reason: detail ? reason + " " + detail : reason };
+    const details = new Set(fields.map(item => item.detail).filter(Boolean));
+    if (message && fields.some(item => item.el.matches('[aria-invalid="true"]'))) details.add(message);
+    return { scope, fields, reason: [reason, ...details].join(" ") };
   }
   if (message) return { scope, reason: message };
   const handoff = [...(context ?? scope).querySelectorAll<HTMLButtonElement>(

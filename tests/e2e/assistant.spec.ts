@@ -1186,6 +1186,19 @@ test("岸岸 stops before review for a personal declaration and a missing reason
   await expect(notice).toContainText("请本人勾选「已核实款项归属及客户意向");
   await notice.getByRole("button", { name: "选择「用于本单的客户留存款」" }).click();
   await expect(page.getByRole("dialog").getByRole("searchbox")).toBeFocused();
+
+  // An empty filtered select cannot be fixed by asking to select an option.
+  await page.goto("/orders/" + orderId);
+  await page.getByRole("button", { name: "换房", exact: true }).first().click();
+  const search = page.getByTestId("move-unit-target-search");
+  await search.fill("合成不存在房型");
+  await runGuide(page, "帮我核对换房草稿", () => ({ steps: [], note: "请核对" }));
+  await expect(notice).toContainText("「选择目标房源」暂无可选项，请先核对筛选条件");
+  await search.clear();
+  await resume.click();
+  await expect(notice).not.toContainText("暂无可选项");
+  await expect(notice).toContainText("选择「选择目标房源」");
+  await expect(page.getByTestId("move-unit-id")).toHaveValue("");
   expect(previews).toBe(0);
 });
 
@@ -1265,7 +1278,7 @@ test("岸岸 finds inline choices after the opener disappears and distinguishes 
   }
 });
 
-test("岸岸 identifies the missing field in the edited notice template and leaves publishing to staff", async ({ page }) => {
+test("岸岸 identifies the missing field in the edited notice template and leaves publishing to staff", async ({ page }, info) => {
   test.setTimeout(30000);
   await enabledUi(page);
   await login(page);
@@ -1288,8 +1301,31 @@ test("岸岸 identifies the missing field in the edited notice template and leav
   await expect(notice).toContainText("还有 1 项", { timeout: 9000 });
   await notice.getByRole("button", { name: /到期.*到期日字段/ }).click();
   await expect(expiry.getByLabel("到期日字段")).toBeFocused();
+  const resume = page.getByRole("button", { name: "继续帮我" });
+  const signature = page.getByLabel("腾讯云审核通过的签名");
+  const sms = page.getByLabel("验证码模板 ID");
+  const days = expiry.getByLabel("到期前提醒天数");
+  await expiry.getByLabel("到期日字段").fill("thing1");
+  await signature.fill("演示签名");
+  await days.fill("30、30");
+  await resume.click();
+  await expect(notice).toContainText("还有 3 项");
+  await expect(notice).toContainText("每个天数只填一次");
+  await expect(notice).toContainText("请核对到期模板的字段名");
+  await notice.getByRole("button", { name: /首次绑定短信.*验证码模板 ID/ }).click();
+  await expect(sms).toBeFocused();
+  await page.screenshot({ path: info.outputPath("anan-notifications.png"), scale: "css" });
   await expiry.getByLabel("到期日字段").fill("date2");
-  await page.getByRole("button", { name: "继续帮我" }).click();
+  await days.fill("60、30");
+  await sms.fill("AB12");
+  await resume.click();
+  await expect(notice).toContainText("验证码模板 ID 只能填写数字");
+  await sms.fill("12345");
+  await signature.clear();
+  await resume.click();
+  await expect(notice).toContainText("首次绑定短信 · 腾讯云审核通过的签名");
+  await sms.clear();
+  await resume.click();
   await expect(notice).toContainText("「发布设置」需要你亲自操作");
   await expect(page.getByRole("button", { name: "继续帮我" })).toHaveCount(0);
   expect(publishes).toBe(0);
