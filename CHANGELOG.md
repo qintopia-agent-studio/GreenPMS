@@ -2,6 +2,21 @@
 
 每个部署版本使用独立 Git 标签和 GitHub Release，优化说明与升级说明随代码保存。版本规则及发布步骤见 [发布约定](docs/releases/README.md)。
 
+## [1.40.0](https://github.com/qintopia-agent-studio/GreenPMS/compare/v1.39.1...v1.40.0) (2026-12-26)
+
+
+### Features
+
+* **knowledge:** 让 Copilot 与外部智能体共用当前运行版本的业务知识 ([#211](https://github.com/qintopia-agent-studio/GreenPMS/issues/211)) ([26ae156](https://github.com/qintopia-agent-studio/GreenPMS/commit/26ae15683ceefb4a6cab98e80c365ab46511ba73))
+
+
+### Bug Fixes
+
+* **orders:** 找回入住已撤销的订单并保留筛选条件 ([#207](https://github.com/qintopia-agent-studio/GreenPMS/issues/207)) ([b0d5bd4](https://github.com/qintopia-agent-studio/GreenPMS/commit/b0d5bd45569ed2d0429df35813f89f4e3c83d856))
+* **orders:** 按订单状态和权限纠正收款及会员升级提示 ([#210](https://github.com/qintopia-agent-studio/GreenPMS/issues/210)) ([c8896ec](https://github.com/qintopia-agent-studio/GreenPMS/commit/c8896ec96a37f6873552dae53447b4cbf36ccf0b))
+* **orders:** 改善手机订单页按钮和表格可读性 ([#208](https://github.com/qintopia-agent-studio/GreenPMS/issues/208)) ([98d8053](https://github.com/qintopia-agent-studio/GreenPMS/commit/98d805307e21e69c4a61f1a95adf6096aa659f8d))
+* **web:** 更新侧栏品牌标志并保持展开和收拢宽度 ([#212](https://github.com/qintopia-agent-studio/GreenPMS/issues/212)) ([d27bf7c](https://github.com/qintopia-agent-studio/GreenPMS/commit/d27bf7c957ace1e656528576abb12215ac5edce8))
+
 ## [1.39.1](https://github.com/qintopia-agent-studio/GreenPMS/compare/v1.39.0...v1.39.1) (2026-12-26)
 
 
