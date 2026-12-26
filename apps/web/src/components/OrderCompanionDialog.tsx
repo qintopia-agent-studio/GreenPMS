@@ -32,7 +32,7 @@ export function OrderCompanionDialog({ view, occupantId, draft, onClose, onSubmi
         } }) }, initialReason: { code: "MANAGE_ORDER_OCCUPANTS", note: reason.trim() } });
   }
   return <Modal title={title} onClose={onClose} footer={null}>
-    <form className="modal-form" onSubmit={submit}>
+    <form data-copilot="review" className="modal-form" onSubmit={submit}>
       <InlineError error={error} title="无法继续" />
       <dl className="detail-list"><div><dt>共同住宿期间</dt><dd>{formatDate(view.order.arrival_date)} 至 {formatDate(view.order.departure_date)}</dd></div></dl>
       {removing ? <p>撤销 {occupant?.nickname || occupant?.fullName} 的误录登记，将从整个订单期间的住宿人数中移除，不作为提前离开记录。</p> : null}
@@ -45,7 +45,7 @@ export function OrderCompanionDialog({ view, occupantId, draft, onClose, onSubmi
         </> : null}
         <label className="span-two">{removing ? "撤销原因" : "添加原因"}<textarea data-copilot="draft" required maxLength={1000} rows={3} value={reason} onChange={(event) => setReason(event.target.value)} /></label>
       </div>
-      <div className="form-actions"><button type="button" className="button button-secondary" onClick={onClose}>取消</button><button type="submit" className="button button-primary">继续核对</button></div>
+      <div className="form-actions"><button type="button" className="button button-secondary" onClick={onClose}>取消</button><button data-copilot="review" type="submit" className="button button-primary">继续核对</button></div>
     </form>
   </Modal>;
 }

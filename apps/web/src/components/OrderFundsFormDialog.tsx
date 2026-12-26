@@ -116,7 +116,7 @@ function NormalOrderFundsFormDialog({ action, view, initialFactId, draft, editin
 
   return (
     <Modal title={orderFundsTitles[action]} onClose={onClose} footer={null}>
-      <form className="modal-form" onSubmit={submit} noValidate>
+      <form data-copilot="review" className="modal-form" onSubmit={submit} noValidate>
         <InlineError error={validationError} title="无法继续" />
         {allocationEnabled || action === "RECORD_REFUND" ? <InlineError error={retainedError}/> : null}
         {writeBlocked ? <p className="form-field-note" role="status">{writeBlockedReason}</p> : null}
@@ -147,7 +147,7 @@ function NormalOrderFundsFormDialog({ action, view, initialFactId, draft, editin
           <label className="span-two">{action === "RECORD_REFUND" ? "退款原因" : method === "CASH" ? "收款人" : method === "OTHER" ? "其他收款说明" : "备注（选填）"}<textarea data-copilot="draft" rows={3} value={note} onChange={(event) => { setNote(event.target.value); setValidationError(undefined); }} required={action === "RECORD_REFUND" || method === "CASH" || method === "OTHER"} maxLength={1000} data-testid={action === "RECORD_REFUND" ? "refund-reason" : "collection-note"} /></label>
         </div>
         {action === "RECORD_REFUND" && onReconcile ? <button data-copilot="open" type="button" className="button button-secondary" disabled={writeBlocked} onClick={() => openReconciliation()}>{refundableCollections.length ? "还有漏记份额，一起补齐" : "原收款尚未登记，一起补齐"}</button> : null}
-        <div className="form-actions"><button type="button" className="button button-secondary" onClick={onClose}>取消</button><button type="submit" className="button button-primary" disabled={writeBlocked || ((allocationEnabled || action === "RECORD_REFUND") && !retainedReady) || (action === "RECORD_REFUND" && refundableCollections.length === 0)}>下一步</button></div>
+        <div className="form-actions"><button type="button" className="button button-secondary" onClick={onClose}>取消</button><button data-copilot="review" type="submit" className="button button-primary" disabled={writeBlocked || ((allocationEnabled || action === "RECORD_REFUND") && !retainedReady) || (action === "RECORD_REFUND" && refundableCollections.length === 0)}>下一步</button></div>
       </form>
     </Modal>
   );

@@ -209,7 +209,7 @@ function Editor({ property }: { property: string }) {
               {view.version ? "版本 " + view.version + "，由 " + view.updatedBy + " 发布" : "使用初始设置"}
             </p>
           </section>
-          <section className="wx-card">
+          <section className="wx-card" data-copilot-group="权益到期提醒">
             <h2>权益到期提醒</h2>
             <label className="wx-switch">
               <input data-copilot="draft"
@@ -225,7 +225,7 @@ function Editor({ property }: { property: string }) {
             </label>
             <TemplateEditor kind="expiry" value={expiry} change={setExpiry} />
           </section>
-          <section className="wx-card">
+          <section className="wx-card" data-copilot-group="住宿预订结果">
             <h2>住宿预订结果</h2>
             <label className="wx-switch">
               <input data-copilot="draft"
@@ -237,7 +237,7 @@ function Editor({ property }: { property: string }) {
             </label>
             <TemplateEditor kind="booking" value={booking} change={setBooking} />
           </section>
-          <section className="wx-card">
+          <section className="wx-card" data-copilot-group="首次绑定短信">
             <h2>首次绑定短信</h2>
             <label className="wx-switch">
               <input data-copilot="draft"

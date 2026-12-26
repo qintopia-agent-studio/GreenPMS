@@ -24,7 +24,7 @@ export function BuildingOrderEditor({ data, draft, onClose, onSubmit }: {
   }
   return <Modal title="调整楼栋顺序" onClose={onClose} className="catalog-building-editor" footer={<>
     <button className="button button-secondary" onClick={onClose}>取消</button>
-    <button className="button button-primary" disabled={!changed} onClick={() => onSubmit(order)}>核对并保存</button>
+    <button data-copilot="open" className="button button-primary" disabled={!changed} onClick={() => onSubmit(order)}>核对并保存</button>
   </>}>
     <p className="catalog-hint">从上到下对应首页库存日历的显示顺序，保存后对本店所有同事生效。</p>
     <ol className="catalog-building-order" aria-label="楼栋显示顺序">{order.map((code, index) => {

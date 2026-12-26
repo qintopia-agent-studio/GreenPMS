@@ -846,8 +846,9 @@ test("U2 full order page uses four Chinese business layers and never exposes mac
   await page.setViewportSize({ width: 1440, height: 800 });
   await login(page);
   await showRange(page);
-  const { popover } = await openWholeRoomPopover(page);
+  // Opening the day popover already starts the order read, which can finish before the drawer opens.
   const selectedOrder = orderResponse(page, fixture.wholeRoom.orderId);
+  const { popover } = await openWholeRoomPopover(page);
   await selectQuickPopoverOrder(popover, fixture.wholeRoom.nicknames[0]!);
   await selectedOrder;
   await page.getByRole("button", { name: "查看完整订单", exact: true }).click();

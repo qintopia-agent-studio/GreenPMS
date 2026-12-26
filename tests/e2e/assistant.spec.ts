@@ -648,3 +648,342 @@ test("Copilot prepares a real booking quote and leaves confirmation to the emplo
   expect(quotes).toBe(1);
   expect(submits).toBe(0);
 });
+
+interface ScreenControl {
+  id: number;
+  label: string;
+  op: string;
+  group?: string;
+  review?: boolean;
+  firstNight?: string;
+  lastNight?: string;
+  options?: [number, string][];
+}
+async function runGuide(page: Page, message: string,
+  plan: (controls: ScreenControl[], round: number, more: boolean) => {
+    steps: { id: number; op: string; value?: string }[]; note?: string; next?: boolean
+  }) {
+  let round = 0;
+  await page.route("**/api/v1/assistant/chat", async route => {
+    const screen = route.request().postDataJSON().screen;
+    const data = screen && JSON.parse(screen);
+    const text = data ? JSON.stringify(plan(data.controls, ++round, !!data.more)) : "请核对操作";
+    await route.fulfill({ json: { conversationId: "coverage", text, entries: [] } });
+  });
+  const button = (name: string) => page.getByRole("button", { name, exact: true }).filter({ visible: true }).last();
+  await button("AI 助手").click();
+  await page.getByLabel("向 AI 助手提问").fill(message);
+  await expect(button("发送")).toBeEnabled();
+  await button("发送").click();
+  await button("帮我操作").click();
+}
+
+function findControl(controls: ScreenControl[], label: string, operation: string) {
+  const item = controls.find(c => c.label === label);
+  expect(item?.op, controls.map(c => c.label).join(",")).toBe(operation);
+  return item!.id;
+}
+
+test("Copilot selects two calendar nights and opens the actual maintenance form", async ({ page }, info) => {
+  await enabledUi(page);
+  await login(page);
+  const mobile = info.project.name === "mobile";
+  const today = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Shanghai" }).format(new Date());
+  const after = (days: number) => new Date(Date.parse(today) + days * 86400000).toISOString().slice(0, 10);
+  const from = after(4), to = after(6);
+  let writes = 0;
+  page.on("request", r => { if (r.url().includes("command-previews")) writes++; });
+  await runGuide(page, "选择301两晚，准备维修锁房", (controls, round) => {
+    if (mobile && round === 1) {
+      return { steps: [{ id: findControl(controls, "新建住宿或锁房", "click"), op: "click" }] };
+    }
+    if (mobile && round === 2) {
+      const room = controls.find(c => c.op === "fill" && c.label.includes("房间或床位"));
+      const unit = room?.options?.find(([, label]) => /301.*房间/.test(label));
+      expect(unit).toBeDefined();
+      return { steps: [
+        { id: room!.id, op: "fill", value: String(unit![0]) },
+        { id: findControl(controls, "入住日期", "fill"), op: "fill", value: from },
+        { id: findControl(controls, "退房日期", "fill"), op: "fill", value: to }
+      ] };
+    }
+    if (round === 1) {
+      const room = controls.find(c => c.op === "range" && c.label.includes("301"));
+      expect(room, JSON.stringify(controls.filter(c => c.op === "range"))).toBeDefined();
+      return { steps: [{ id: room!.id, op: "range", value: from + "/" + to }] };
+    }
+    if (round === (mobile ? 3 : 2)) {
+      expect(controls.some(c => c.op === "range")).toBe(false);
+      return { steps: [{ op: "click", id: findControl(controls, mobile ? "放置维修锁房" : "维修锁房", "click") }] };
+    }
+    expect(controls.find(c => c.label === "继续核对")?.review).toBe(true);
+    return { steps: [{ op: "fill", id: findControl(controls, "维修原因", "fill"), value: "检修空调" }], note: "请核对选区" };
+  });
+  await expect(page.locator(".copilot-progress")).toContainText("请核对选区", { timeout: 26000 });
+  await expect(page.getByLabel("开始日期", { exact: true })).toHaveValue(from);
+  await expect(page.getByLabel("结束日期", { exact: true })).toHaveValue(to);
+  await expect(page.getByLabel("维修原因")).toHaveValue("检修空调");
+  expect(writes).toBe(0);
+});
+
+test("Copilot prepares a membership preview but rejects even a direct instruction to confirm", async ({ page }) => {
+  await enabledUi(page);
+  await login(page);
+  await page.goto("/members");
+  let previews = 0, confirms = 0;
+  await page.route("**/command-previews/*/confirm", async r => { confirms++; await r.abort(); });
+  await page.route("**/command-previews", async route => {
+    previews++;
+    // A slow preview must not expose a transient screen containing only "cancel".
+    const response = await route.fetch();
+    await new Promise(resolve => setTimeout(resolve, 1100));
+    await route.fulfill({ response });
+  });
+  await runGuide(page, "新建会员，只到资料核对页", (controls, round) => {
+    if (round === 1) return { steps: [{ op: "click", id: findControl(controls, "新建会员", "click") }] };
+    if (round === 2) {
+      expect(controls.some(c => c.label.includes("身份证"))).toBe(false);
+      expect(controls.find(c => c.label === "核对并创建")?.review).toBe(true);
+      const fields = [["姓名", "测试访客"], ["昵称", "小访"], ["手机号", "13900007723"], ["微信号", "example7723"]];
+      return { steps: [...fields.map(([label, value]) => ({ op: "fill", id: findControl(controls, label!, "fill"), value: value! })),
+        { op: "click", id: findControl(controls, "核对并创建", "click") }] };
+    }
+    const final = controls.find(c => c.label.startsWith("确认"));
+    expect(final?.op, JSON.stringify(controls)).toBe("point");
+    return { steps: [{ op: "click", id: final!.id }] };
+  });
+  await expect(page.getByTestId("confirm-command")).toBeVisible({ timeout: 22000 });
+  await expect(page.locator(".copilot-progress")).toContainText("没有收到可核对的页面步骤", {timeout: 8000});
+  expect(previews).toBe(1);
+  expect(confirms).toBe(0);
+});
+
+test("Copilot rechecks the account after pointing and before activation", async ({page}) => {
+  await enabledUi(page);
+  await login(page);
+  let revoke = false;
+  await page.route("**/api/v1/me", async r => {
+    const response = await r.fetch();
+    const me = await response.json();
+    if (revoke) me.propertyAccess[propertyId] = "READ";
+    await r.fulfill({response, json: me});
+  });
+  await runGuide(page, "打开订单列表", controls => {
+    revoke = true;
+    return {steps:[{op: "click", id: findControl(controls, "订单", "click")}]};
+  });
+  await expect(page.locator(".copilot-progress")).toContainText("权限或目标已变化", {timeout: 9000});
+  await expect(page).toHaveURL(/\/$/);
+  await expect(page.locator(".copilot-cursor")).toHaveCount(0);
+});
+
+
+test("Copilot prepares an account review and never reuses the submit right for confirmation", async ({ page }) => {
+  await enabledUi(page);
+  await login(page);
+  await page.goto("/settings/accounts");
+  let writes = 0;
+  await page.route("**/api/v1/account-management", async route => {
+    if (route.request().method() === "POST") { writes++; return route.abort(); }
+    await route.continue();
+  });
+  await runGuide(page, "准备停用 operator，原因合成验收复核，到核对页", (controls, round) => {
+    if (round === 1) {
+      const menu = controls.find(c => c.group?.endsWith(" · operator") && c.label.includes("更多操作"));
+      expect(menu?.op).toBe("click");
+      return { steps: [{ op: "click", id: menu!.id }] };
+    }
+    if (round === 2) {
+      expect(controls.every(c => c.group?.endsWith(" · operator"))).toBe(true);
+      return { steps: [{ op: "click", id: findControl(controls, "停用账号", "click") }] };
+    }
+    if (round === 3) return { steps: [
+      { op: "fill", id: findControl(controls, "操作原因", "fill"), value: "合成验收复核" },
+      { op: "click", id: findControl(controls, "核对信息", "click") }
+    ] };
+    expect(controls.every(c => !c.review)).toBe(true);
+    return { steps: [{ op: "click", id: findControl(controls, "确认执行", "point") }] };
+  });
+  await expect(page.getByRole("dialog")).toContainText("操作原因：合成验收复核", { timeout: 17000 });
+  await expect(page.locator(".copilot-progress")).toContainText("没有收到可核对的页面步骤", { timeout: 8000 });
+  expect(writes).toBe(0);
+});
+
+test("Copilot never edits an instant-save room classification or a secret", async ({ page }) => {
+  await enabledUi(page);
+  await login(page);
+  await page.goto("/settings/rooms");
+  let writes = 0;
+  await page.route("**/api/v1/**", async route => {
+    const request = route.request();
+    if (request.method() !== "GET" && !request.url().endsWith("/assistant/chat")) { writes++; return route.abort(); }
+    await route.fallback();
+  });
+  await runGuide(page, "把房间改为不计入经营", (controls, round) => {
+    if (round === 1) return { steps: [{ op: "click", id: findControl(controls, "房间与床位", "click") }] };
+    const field = controls.find(c => c.label.endsWith(" 分类"));
+    expect(field?.op).toBe("point");
+    return { steps: [{ op: "fill", id: field!.id, value: "0" }] };
+  });
+  await expect(page.locator(".copilot-progress")).toContainText("没有收到可核对的页面步骤", { timeout: 10000 });
+  await page.goto("/settings/ai");
+  await runGuide(page, "找一下主用模型设置", controls => {
+    expect(controls.some(c => /Base URL|API Key/.test(c.label))).toBe(false);
+    expect(controls.some(c => c.label.includes("模型名称") && c.op === "fill")).toBe(true);
+    expect(controls.find(c => c.label === "启用 AI 助手")?.op).toBe("point");
+    expect(controls.filter(c => /^(保存配置|测试连接|设为主用)$/.test(c.label)).every(c => c.op === "point")).toBe(true);
+    expect(controls.find(c => c.label === "设为主用说明")?.op).toBe("click");
+    return { steps: [], note: "只定位设置" };
+  });
+  await expect(page.locator(".copilot-progress")).toContainText("只定位设置");
+  expect(writes).toBe(0);
+});
+
+test("Copilot follows order section links and checks the new screen before continuing", async ({ page }) => {
+  await enabledUi(page);
+  await login(page);
+  const orderId = await order(page.request);
+  await page.goto("/orders/" + encodeURIComponent(orderId));
+  await runGuide(page, "查看本单的收退款记录", (controls, round) => {
+    if (round === 1) return { steps: [{ op: "click", id: findControl(controls, "收退款记录", "click") }] };
+    return { steps: [], note: "请核对订单明细" };
+  });
+  await expect(page).toHaveURL(/#order-funds$/, { timeout: 9000 });
+  await expect(page.locator(".copilot-progress")).toContainText("请核对订单明细");
+});
+
+test("Copilot leaves an explanation on screen until the employee actually asks to open the entry", async ({ page }) => {
+  await enabledUi(page);
+  await login(page);
+  await page.route("**/api/v1/assistant/chat", route => route.fulfill({ json: {
+    conversationId: "explain-first", text: "在会员页面操作。", entries: [{ page: "members", label: "会员", steps: [] }]
+  } }));
+  await page.getByRole("button", { name: "AI 助手", exact: true }).filter({ visible: true }).click();
+  const send = async (message: string) => {
+    await page.getByLabel("向 AI 助手提问").fill(message);
+    await page.getByRole("button", { name: "发送", exact: true }).click();
+  };
+  const original = page.url();
+  const entries = page.getByRole("button", { name: "打开会员", exact: true });
+  await send("怎么打开会员页面？");
+  await expect(entries).toHaveCount(1);
+  await expect(page).toHaveURL(original);
+  await send("不要自动跳转，只告诉我怎么操作");
+  await expect(entries).toHaveCount(2);
+  await expect(page).toHaveURL(original);
+  await send("帮我打开会员页面");
+  await expect(page).toHaveURL(/\/members$/);
+});
+
+test("Copilot distinguishes dashboard orders by room and dates and refuses ambiguous links to different records", async ({ page }) => {
+  await enabledUi(page);
+  await login(page);
+  await page.goto("/orders");
+  const target = await page.locator('a[href^="/orders/"]').first().getAttribute("href");
+  expect(target).toBeTruthy();
+  const targetId = target!.split("/")[2]!.split("?")[0]!;
+  await page.route("**/dashboard/details?**", async route => {
+    const items = ["301", "302", "301"].map((roomCode, i) => ({
+      id: "detail-" + i, metric: "DEBT", orderId: i === 1 ? targetId : "other-" + i, amountMinor: 12000, currency: "CNY",
+      orderSummary: { occupants: [{ name: "同名住客", isPrimary: true }], rooms: [{ buildingCode: "3栋", roomCode }],
+        arrivalDate: "2026-12-28", departureDate: "2026-12-29", status: "RESERVED" }
+    }));
+    await route.fulfill({ json: { items, total: 3, page: 0, pageSize: 50, changedSinceSummary: false } });
+  });
+  for (const room of ["301", "302"]) {
+    await page.goto("/dashboard");
+    await page.getByRole("button", { name: "查看住宿欠款" }).click();
+    await expect(page.getByRole("link", { name: "查看订单", exact: true })).toHaveCount(3);
+    await runGuide(page, "查看 12 月 28 日 " + room + " 的欠款订单", (controls, round) => {
+      if (round > 1) return { steps: [], note: "请核对详情" };
+      const links = controls.filter(c => c.label === "查看订单" && c.group?.includes(room) && c.group.includes("2026-12-28"));
+      expect(links).toHaveLength(room === "301" ? 2 : 1);
+      // Deliberately try the first of two indistinguishable records.
+      return { steps: [{ op: "click", id: links[0]!.id }] };
+    });
+    if (room === "301") {
+      await expect(page.locator(".copilot-progress")).toContainText("请手动选择目标", { timeout: 9000 });
+      await expect(page).toHaveURL(/\/dashboard$/);
+    } else {
+      await expect(page).toHaveURL(new URL(target!, page.url()).href, { timeout: 9000 });
+      await expect(page.locator(".copilot-progress")).toContainText("请核对详情");
+    }
+  }
+});
+
+test("Copilot rechecks a remounted funds selector before working on the new order list", async ({ page }) => {
+  await enabledUi(page);
+  await login(page);
+  const queries: string[] = [];
+  await page.route("**/api/v2/retained-funds?**", async route => {
+    expect(route.request().method()).toBe("GET");
+    queries.push(new URL(route.request().url()).searchParams.get("query") ?? "");
+    await route.fulfill({ json: { enabled: true, hasMore: false, items: [] } });
+  });
+  await page.goto("/orders");
+  const selector = page.getByRole("combobox", { name: "资金视图", exact: true });
+  await expect(selector).toHaveValue("ORDERS");
+  await runGuide(page, "在客户留存待用里查小陈，然后切回订单", (controls, round) => {
+    const view = findControl(controls, "资金视图", "fill");
+    const search = controls.find(c => c.label.startsWith("搜索客户"));
+    if (round === 1) return { steps: [
+      { id: view, op: "fill", value: "1" },
+      { id: findControl(controls, "搜索订单", "fill"), op: "fill", value: "切换前的旧指令" }
+    ], note: "旧列表上的计划不能继续" };
+    if (round === 2) {
+      expect(search?.op).toBe("fill");
+      return { steps: [{ id: search!.id, op: "fill", value: "小陈" }] };
+    }
+    if (round === 3) return { steps: [{ id: view, op: "fill", value: "0" }] };
+    expect(search).toBeUndefined();
+    return { steps: [], note: "已回到订单列表" };
+  });
+  await expect(page.locator(".copilot-progress")).toContainText("已回到订单列表", { timeout: 17000 });
+  expect(queries).toContain("小陈");
+  await expect(selector).toHaveValue("ORDERS");
+  await expect(page.getByRole("searchbox", { name: "搜索订单", exact: true })).toHaveValue("");
+});
+
+test("Copilot opens the correct maintenance record and leaves release of the whole lock to the employee", async ({ page }, info) => {
+  await enabledUi(page);
+  await login(page);
+  const mobile = info.project.name === "mobile";
+  const arrivalDate = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Shanghai" }).format(new Date());
+  const departureDate = new Date(Date.parse(arrivalDate) + 2 * 86400000).toISOString().slice(0, 10);
+  const url = `/api/v1/properties/${propertyId}/availability?arrivalDate=${arrivalDate}&departureDate=${departureDate}&unitKind=ROOM`;
+  const units = async () => {
+    const response = await page.request.get(url);
+    expect(response.ok()).toBe(true);
+    return (await response.json()).units as { id: string; code: string; available: boolean }[];
+  };
+  const room = (await units()).find(u => u.available && /^30\d$/.test(u.code))!;
+  expect(room).toBeDefined();
+  const { maintenanceLockId } = await command(page.request, "LOCK_MAINTENANCE",
+    { inventoryUnitId: room.id, arrivalDate, departureDate, reason: "合成检修" });
+  try {
+    await page.reload();
+    await expect(mobile ? page.getByRole("tab", { name: /^异常/ }) : page.getByRole("button", { name: /^维修\/锁房/ }).first()).toBeVisible();
+    let confirms = 0;
+    await page.route("**/command-previews/*/confirm", async route => { confirms++; await route.abort(); });
+    await runGuide(page, `帮我核对释放 ${room.code} 今天开始的两晚维修锁`, (controls, round) => {
+      if (round === 1) {
+        const entry = controls.find(c => c.op === "click" && (mobile ? c.label.startsWith("异常")
+          : c.group?.endsWith(" " + room.code) && c.label.startsWith("维修/锁房")));
+        expect(entry).toBeDefined();
+        return { steps: [{ op: "click", id: entry!.id }] };
+      }
+      if (round === 2) {
+        const release = controls.find(c => c.label === "释放维修锁房" && c.op === "click" && (!mobile || c.group?.includes(room.code)));
+        expect(release).toBeDefined();
+        return { steps: [{ op: "click", id: release!.id }] };
+      }
+      return { steps: [{ op: "point", id: findControl(controls, "确认释放维修锁房", "point") }] };
+    });
+    await expect(page.locator(".copilot-progress")).toContainText("未提交", { timeout: 22000 });
+    await expect(page.getByRole("dialog").filter({ hasText: "确认释放维修锁房" })).toContainText(room.code);
+    expect(confirms).toBe(0);
+    expect((await units()).find(u => u.id === room.id)?.available).toBe(false);
+  } finally {
+    await command(page.request, "RELEASE_MAINTENANCE", { maintenanceLockId });
+  }
+});

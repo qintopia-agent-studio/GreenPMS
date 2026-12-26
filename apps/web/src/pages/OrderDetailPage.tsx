@@ -1254,7 +1254,7 @@ function StayCollectionConversionDialog({ view, members, membershipProducts, uni
   }
 
   return <Modal title="升级会员" onClose={onClose} footer={null}>
-    <form className="modal-form" onSubmit={submit} noValidate>
+    <form data-copilot="review" className="modal-form" onSubmit={submit} noValidate>
       <InlineError error={validationError} title="无法继续" />
       {disabledReason ? <div className="form-field-note" role="status"><strong>当前暂不能升级会员</strong><span>{disabledReason}</span></div> : null}
       <div className="form-grid form-grid-two">
@@ -1308,7 +1308,7 @@ function StayCollectionConversionDialog({ view, members, membershipProducts, uni
           <label className="span-two">差额收款备注（选填）<textarea data-copilot="draft" rows={2} value={remainingPaymentNote} onChange={(event) => setRemainingPaymentNote(event.target.value)} maxLength={1000} /></label>
         </> : null}
       </div>
-      <div className="form-actions"><button type="button" className="button button-secondary" onClick={onClose}>取消</button><button type="submit" className="button button-primary" disabled={Boolean(disabledReason)}>下一步</button></div>
+      <div className="form-actions"><button type="button" className="button button-secondary" onClick={onClose}>取消</button><button data-copilot="review" type="submit" className="button button-primary" disabled={Boolean(disabledReason)}>下一步</button></div>
     </form>
   </Modal>;
 }
@@ -1421,7 +1421,7 @@ function CompleteStayDialog({ view, draft, onClose, onSubmit }: {
   }
 
   return <Modal title="完成住宿" onClose={onClose} footer={null}>
-    <form className="modal-form" onSubmit={submit} noValidate>
+    <form data-copilot="review" className="modal-form" onSubmit={submit} noValidate>
       <InlineError error={validationError} title="无法继续" />
       <div className="form-grid">
         <div className="span-two form-field-note" role="status">
@@ -1437,7 +1437,7 @@ function CompleteStayDialog({ view, draft, onClose, onSubmit }: {
         </label>
         {canRecordCollection ? (
           <label className="span-two check-row">
-            <input type="checkbox" checked={recordCollection} onChange={(event) => { setRecordCollection(event.target.checked); setValidationError(undefined); }} data-testid="complete-stay-record-collection" />
+            <input data-copilot="draft" type="checkbox" checked={recordCollection} onChange={(event) => { setRecordCollection(event.target.checked); setValidationError(undefined); }} data-testid="complete-stay-record-collection" />
             <span>同时登记本次实际收到的款项（可跳过；未收清将显示“欠款”）</span>
           </label>
         ) : null}
@@ -1459,7 +1459,7 @@ function CompleteStayDialog({ view, draft, onClose, onSubmit }: {
           <span>本次不登记收款；订单完成住宿后仍保留欠款，可在订单详情后续补收。</span>
         </div> : null}
       </div>
-      <div className="form-actions"><button type="button" className="button button-secondary" onClick={onClose}>取消</button><button type="submit" className="button button-primary" data-testid="complete-stay-submit">核对并完成住宿</button></div>
+      <div className="form-actions"><button type="button" className="button button-secondary" onClick={onClose}>取消</button><button data-copilot="review" type="submit" className="button button-primary" data-testid="complete-stay-submit">核对并完成住宿</button></div>
     </form>
   </Modal>;
 }
@@ -1557,7 +1557,7 @@ function OtherActionFormDialog({ action, view, initialFactId, draft, writeBlocke
 
   return (
     <Modal title={formTitles[action]} onClose={onClose} footer={null} {...(action === "REVERSE_FACT" ? { className: "order-reversal-modal" } : {})}>
-      <form className="modal-form" onSubmit={submit} noValidate>
+      <form data-copilot="review" className="modal-form" onSubmit={submit} noValidate>
         <InlineError error={validationError} title="无法继续" />
         {action === "REVERSE_FACT" ? (
           <div className="form-grid form-grid-two">
@@ -1587,7 +1587,7 @@ function OtherActionFormDialog({ action, view, initialFactId, draft, writeBlocke
             <label>金额更正原因<textarea data-copilot="draft" value={repriceReason} onChange={(event) => { setRepriceReason(event.target.value); setValidationError(undefined); }} required maxLength={1000} rows={3} data-testid="reprice-reason" /></label>
           </div>
         ) : null}
-        <div className="form-actions"><button type="button" className="button button-secondary" onClick={onClose}>取消</button><button type="submit" className="button button-primary" disabled={writeBlocked || (action === "REVERSE_FACT" && !selectedReverseFact)}>继续核对</button></div>
+        <div className="form-actions"><button type="button" className="button button-secondary" onClick={onClose}>取消</button><button data-copilot="review" type="submit" className="button button-primary" disabled={writeBlocked || (action === "REVERSE_FACT" && !selectedReverseFact)}>继续核对</button></div>
       </form>
     </Modal>
   );
@@ -2222,7 +2222,7 @@ function ScopedOrderDetailPage() {
           <div className="section-title-row"><h2 id="guest-snapshot-heading">住宿人</h2><span>{occupants.length} 人</span>{enabledActions.has("MANAGE_ORDER_OCCUPANTS") ? <button data-copilot="open" type="button" className="button button-secondary" disabled={orderActionsBlocked} data-order-action="MANAGE_ORDER_OCCUPANTS" onClick={() => setCompanionAction({})}><UserPlus aria-hidden="true" size={16} />添加同住人</button> : null}</div>
           <ol className="order-occupant-list">
             {occupants.map((occupant) => (
-              <li key={occupant.id} data-occupant-id={occupant.id} data-testid="order-occupant">
+              <li key={occupant.id} data-copilot-group={`${occupant.role === "PRIMARY" ? "主要联系人" : `同行人 ${occupant.ordinal - 1}`} · ${occupant.nickname ?? ""}`} data-occupant-id={occupant.id} data-testid="order-occupant">
                 <div className="order-occupant-heading">
                   <span className="order-occupant-role">{occupant.role === "PRIMARY" ? "主要联系人" : `同行人 ${occupant.ordinal - 1}`}</span>
                   <strong>{occupant.nickname?.trim() || "历史未记录"}</strong>
@@ -2248,7 +2248,7 @@ function ScopedOrderDetailPage() {
       {(meta.reversedAllocationReviewProperties?.includes(view.order.property_id) || principalCan(principal, view.order.property_id, "RECORD_COLLECTION")) && view.collectionFacts.some(fact => fact.fact_type === "REVERSAL") && (
         <UnreleasedReversalReview admin={!!meta.reversedAllocationReviewProperties?.includes(view.order.property_id)} key={principalOrderScope+view.order.id} onCommitted={() => refreshOrderRef.current?.()} blocked={orderActionsBlocked} propertyId={view.order.property_id} orderId={view.order.id} />
       )}
-      <section id="order-funds" className="detail-section full-detail" aria-labelledby="facts-heading"><div className="section-title-row"><h2 id="facts-heading">收退款与冲销记录</h2><span>{itemCountLabel(view.collectionFacts.length)}</span></div>{view.collectionFacts.length ? <div className="table-region" role="region" aria-label="收退款与冲销记录表格" tabIndex={0}><table className="data-table compact-table"><thead><tr><th scope="col">序号</th><th scope="col">类型</th><th scope="col">金额</th><th scope="col">净影响</th><th scope="col">外部交易单号</th><th scope="col">收退款方式</th><th scope="col">备注 / 退款原因</th><th scope="col">记录时间</th><th scope="col" className="fact-actions-col">操作</th></tr></thead><tbody>{view.collectionFacts.map((fact, index) => <tr key={fact.fact_id}><td><span className="fact-sequence">{index + 1}</span></td><th scope="row"><StatusBadge value={fact.fact_type} label={collectionFactTypeLabel(fact.fact_type)} /></th><td>{formatMinor(fact.amount_minor, fact.currency)}</td><td>{formatMinor(fact.net_effect_minor, fact.currency)}</td><td>{collectionFactTransactionReferenceLabel(view.collectionFacts, fact)}</td><td>{collectionMethodLabel(fact.method)}</td><td><CollectionFactNote fact={fact} /></td><td>{formatDateTime(fact.created_at)}</td><td><FactActions fact={fact} facts={view.collectionFacts} canRefund={enabledActions.has("RECORD_REFUND") && remainingRefundableMinor(view.collectionFacts, fact) > 0} canReverse={collectionFactCanReverse(view.collectionFacts, fact, enabledActions.has("REVERSE_FACT"))} disabled={orderActionsBlocked} onRefund={() => openForm("RECORD_REFUND", fact.fact_id)} onReverse={trigger => { reversalTrigger.current = trigger; openForm("REVERSE_FACT", fact.fact_id); }} /></td></tr>)}</tbody></table></div> : <EmptyState title={externalChannelFunds ? "渠道资金另有记录" : "尚无收退款记录"} detail={externalChannelFunds ? "渠道退款见上方“渠道成交与退款”；此处保留直接收款与冲销记录。" : "使用订单操作记录第一笔独立收款。"} />}</section>
+      <section id="order-funds" className="detail-section full-detail" aria-labelledby="facts-heading"><div className="section-title-row"><h2 id="facts-heading">收退款与冲销记录</h2><span>{itemCountLabel(view.collectionFacts.length)}</span></div>{view.collectionFacts.length ? <div className="table-region" role="region" aria-label="收退款与冲销记录表格" tabIndex={0}><table className="data-table compact-table"><thead><tr><th scope="col">序号</th><th scope="col">类型</th><th scope="col">金额</th><th scope="col">净影响</th><th scope="col">外部交易单号</th><th scope="col">收退款方式</th><th scope="col">备注 / 退款原因</th><th scope="col">记录时间</th><th scope="col" className="fact-actions-col">操作</th></tr></thead><tbody>{view.collectionFacts.map((fact, index) => <tr key={fact.fact_id} data-copilot-group={`第 ${index + 1} 笔 · ${collectionFactTypeLabel(fact.fact_type)} · ${formatMinor(fact.amount_minor, fact.currency)}`}><td><span className="fact-sequence">{index + 1}</span></td><th scope="row"><StatusBadge value={fact.fact_type} label={collectionFactTypeLabel(fact.fact_type)} /></th><td>{formatMinor(fact.amount_minor, fact.currency)}</td><td>{formatMinor(fact.net_effect_minor, fact.currency)}</td><td>{collectionFactTransactionReferenceLabel(view.collectionFacts, fact)}</td><td>{collectionMethodLabel(fact.method)}</td><td><CollectionFactNote fact={fact} /></td><td>{formatDateTime(fact.created_at)}</td><td><FactActions fact={fact} facts={view.collectionFacts} canRefund={enabledActions.has("RECORD_REFUND") && remainingRefundableMinor(view.collectionFacts, fact) > 0} canReverse={collectionFactCanReverse(view.collectionFacts, fact, enabledActions.has("REVERSE_FACT"))} disabled={orderActionsBlocked} onRefund={() => openForm("RECORD_REFUND", fact.fact_id)} onReverse={trigger => { reversalTrigger.current = trigger; openForm("REVERSE_FACT", fact.fact_id); }} /></td></tr>)}</tbody></table></div> : <EmptyState title={externalChannelFunds ? "渠道资金另有记录" : "尚无收退款记录"} detail={externalChannelFunds ? "渠道退款见上方“渠道成交与退款”；此处保留直接收款与冲销记录。" : "使用订单操作记录第一笔独立收款。"} />}</section>
 
       {view.amendments.some((amendment) => amendment.amendment_type === "MANAGE_ORDER_OCCUPANTS") ? <details className="detail-disclosure"><summary>同住人登记记录</summary><section className="detail-section full-detail" aria-labelledby="companion-history-heading">
         <div className="section-title-row"><h2 id="companion-history-heading">同住人登记记录</h2></div>

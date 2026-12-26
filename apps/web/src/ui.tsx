@@ -7334,10 +7334,10 @@ export function CommandDialog({
                   : membershipRefund ? "返回订单" : request.commandType === "CORRECT_ORDER_OCCUPANT" ? "返回修改资料" : "返回修改"
               : receipt ? "完成" : backfillStay ? "返回修改" : "取消"}
           </button>
-          {!preview && !receipt && !networkUncertain && !deterministicPreviewFailure && (!businessFacing || Boolean(error) || shellState.phase === "EDITING") ? <button className="button button-primary" type="button" onClick={() => void loadPreview()} disabled={busy || writeBlocked} data-testid="create-command-preview">
+          {!preview && !receipt && !networkUncertain && !deterministicPreviewFailure && (!businessFacing || Boolean(error) || shellState.phase === "EDITING") ? <button data-copilot="open" className="button button-primary" type="button" onClick={() => void loadPreview()} disabled={busy || writeBlocked} data-testid="create-command-preview">
             {busy ? <LoaderCircle className="spin" aria-hidden="true" size={17} /> : null}{shellState.phase === "EDITING" ? "继续核对" : businessFacing ? "重新载入核对信息" : "生成服务端预览"}
           </button> : null}
-          {preview && previewExpired && !receipt && !confirmationKey && !networkUncertain ? <button className="button button-primary" type="button" onClick={regeneratePreview} disabled={busy || writeBlocked} data-testid="regenerate-command-preview">
+          {preview && previewExpired && !receipt && !confirmationKey && !networkUncertain ? <button data-copilot="open" className="button button-primary" type="button" onClick={regeneratePreview} disabled={busy || writeBlocked} data-testid="regenerate-command-preview">
             {busy ? <LoaderCircle className="spin" aria-hidden="true" size={17} /> : <RefreshCw aria-hidden="true" size={17} />}{businessFacing ? "重新载入核对信息" : "重新生成服务端预览"}
           </button> : null}
           {preview && !previewExpired && !receipt && !confirmationKey && !networkUncertain ? <button className={`button ${businessFacing ? "button-primary" : "button-danger"} command-confirm-button`} type="button" onClick={() => void confirm()} disabled={!canConfirm} data-testid="confirm-command">
@@ -7347,7 +7347,7 @@ export function CommandDialog({
       }
     >
       {request.description ? <p className="command-description" data-command-shell-state={u1CommandType ? shellState.phase : undefined}>{request.description}</p> : null}
-      <div aria-live="polite" className="sr-status">{busy ? "正在处理" : receipt ? (receipt.businessCommitted ? "操作已完成" : "操作未完成") : ""}</div>
+      <div aria-live="polite" aria-busy={busy} className="sr-status">{busy ? "正在处理" : receipt ? (receipt.businessCommitted ? "操作已完成" : "操作未完成") : ""}</div>
       <InlineError
         error={error && businessFacing ? new Error(request.commandType === "CONVERT_STAY_COLLECTIONS_TO_MEMBERSHIP" && networkUncertain
           ? "升级结果待核对，请先查询原操作回执，不要重复办理或收款。"
@@ -7405,7 +7405,7 @@ export function CommandDialog({
         <h3 id="fulfillment-edit-reason-heading">修改办理原因</h3>
         <div className="form-grid">
           <label className="span-two">填写后会记录在本次变更历史中
-            <textarea value={reasonNote} onChange={(event) => setReasonNote(event.target.value)} required maxLength={1000} rows={2} data-testid="reason-note" />
+            <textarea data-copilot="draft" value={reasonNote} onChange={(event) => setReasonNote(event.target.value)} required maxLength={1000} rows={2} data-testid="reason-note" />
           </label>
         </div>
       </section> : null}
@@ -7427,7 +7427,7 @@ export function CommandDialog({
           {["MANAGE_ROOM_CATALOG", "MANAGE_MEMBERSHIP_CATALOG"].includes(request.commandType) ? <section className="reason-section" aria-labelledby="catalog-reason-heading">
             <h3 id="catalog-reason-heading">修改原因</h3>
             <label>填写后保留在修改记录中
-              <textarea value={reasonNote} onChange={(event) => setReasonNote(event.target.value)} required maxLength={500} rows={2} data-testid="reason-note" />
+              <textarea data-copilot="draft" value={reasonNote} onChange={(event) => setReasonNote(event.target.value)} required maxLength={500} rows={2} data-testid="reason-note" />
             </label>
           </section> : null}
           {!businessFacing ? <section className="reason-section" aria-labelledby="reason-heading">
@@ -7441,7 +7441,7 @@ export function CommandDialog({
             <h3 id="fulfillment-reason-heading">{lodgingFulfillment ? "办理备注" : "办理原因"}</h3>
             <div className="form-grid">
               <label className="span-two">{lodgingFulfillment ? "办理备注（选填）" : "填写后会记录在本次变更历史中"}
-                <textarea value={reasonNote} onChange={(event) => setReasonNote(event.target.value)} required={!lodgingFulfillment} maxLength={1000} rows={2} placeholder={lodgingFulfillment ? "可补充本次办理情况" : "记录本次人工确认依据"} data-testid="reason-note" />
+                <textarea data-copilot="draft" value={reasonNote} onChange={(event) => setReasonNote(event.target.value)} required={!lodgingFulfillment} maxLength={1000} rows={2} placeholder={lodgingFulfillment ? "可补充本次办理情况" : "记录本次人工确认依据"} data-testid="reason-note" />
               </label>
             </div>
           </section> : null}

@@ -172,7 +172,7 @@ function BillReview({
         </>
       )}
       {(status?.mayReview || status?.singleAdmin) && (
-        <button type="button" className="button button-secondary" disabled={blocked} onClick={onPreview}>
+        <button data-copilot="open" type="button" className="button button-secondary" disabled={blocked} onClick={onPreview}>
           {status.singleAdmin ? "管理员单人纠错 · " : ""}预览流水 {reference} 核销
         </button>
       )}

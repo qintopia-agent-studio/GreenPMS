@@ -1,23 +1,39 @@
-// Only page owners opt in to activation. Other actions (including native
-// submits and settings that save on change) can be pointed at but not run.
-export type Operation = "click" | "fill" | "point" | "hover";
+import { calendarCells } from "./calendar";
+
+// Only page owners opt in. Business confirmation and immediate mutations stay point-only.
+export type Operation = "range" | "click" | "fill" | "point" | "hover";
 export interface Step { id: number; op: Operation; value?: string }
-export interface Batch { steps: Step[]; note?: string }
+export interface Batch { steps: Step[]; note?: string; next?: true }
+export interface ScreenOffset { control: Control; option: number }
+interface OfferedAction {
+  op: Operation;
+  clearable?: boolean;
+  optionWindow?: { start: number; end: number };
+}
 export const changed = "页面、权限或目标已变化，已停止。请重新核对。";
 
-export function parseBatch(raw: string, controls: readonly { op: Operation }[]): Batch {
+function validFill(c: OfferedAction, value: unknown): value is string {
+  if (typeof value !== "string" || value.length > 1000) return false;
+  if (c.optionWindow) return /^\d+$/.test(value) && Number(value) >= c.optionWindow.start && Number(value) < c.optionWindow.end;
+  return Boolean(value.trim()) || (value === "" && c.clearable === true);
+}
+
+export function parseBatch(raw: string, controls: readonly OfferedAction[]): Batch {
   const invalid = new Error("没有收到可核对的页面步骤，已停止。请换个说法或手动办理。");
   let data;
   try { data = JSON.parse(raw.trim().replace(/^```(?:json)?\s*|\s*```$/g, "")); }
   catch { throw invalid; }
   if (!data || !Array.isArray(data.steps) || data.steps.length > 8 ||
+      (data.next !== undefined && (data.next !== true || data.steps.length || data.note !== undefined)) ||
       (data.note !== undefined && (typeof data.note !== "string" || data.note.length > 200))) throw invalid;
   const seen = new Set<number>();
   for (const step of data.steps) {
-    if (!step || !Number.isInteger(step.id) || !controls[step.id] || seen.has(step.id) ||
-      !["point", "hover", controls[step.id]!.op].includes(step.op) ||
-      (step.op === "fill" && (typeof step.value !== "string" || !step.value.trim() || step.value.length > 1000)) ||
-      ((step.op === "click" || step.op === "point") && step !== data.steps.at(-1))) throw invalid;
+    if (!step || !Number.isInteger(step.id) || seen.has(step.id)) throw invalid;
+    const offered = controls[step.id];
+    if (!offered || !["point", "hover", offered.op].includes(step.op) ||
+      (step.op === "fill" && !validFill(offered, step.value)) ||
+      (step.op === "range" && (typeof step.value !== "string" || !/^\d{4}-\d{2}-\d{2}\/\d{4}-\d{2}-\d{2}$/.test(step.value))) ||
+      (["click", "range", "point"].includes(step.op) && step !== data.steps.at(-1))) throw invalid;
     seen.add(step.id);
   }
   return data;
@@ -33,7 +49,12 @@ function checkedField(el: HTMLElement): el is HTMLInputElement {
 function valueOf(el: HTMLElement) {
   if (checkedField(el)) return String(el.checked);
   if (field(el)) return el.value;
-  return el instanceof HTMLAnchorElement ? el.href : el.dataset.memberId ?? el.dataset.orderAction ?? "";
+  if (el.dataset.copilot === "range") return calendarCells(el).map(cell =>
+    [cell.dataset.unitId, cell.dataset.serviceDate, cell.getAttribute("aria-label")].join(":")).join("|");
+  if (el instanceof HTMLAnchorElement) return el.href;
+  if (el.tagName === "SUMMARY") return String(el.parentElement?.hasAttribute("open"));
+  return JSON.stringify([el.dataset.memberId, el.dataset.orderAction, el.getAttribute("aria-selected"),
+    el.getAttribute("aria-pressed"), el.getAttribute("aria-expanded")]);
 }
 function visible(el: HTMLElement) {
   return el.isConnected && el.getClientRects().length > 0 && el.getBoundingClientRect().width > 0
@@ -42,33 +63,39 @@ function visible(el: HTMLElement) {
 }
 export function activeLayer() {
   return [...document.querySelectorAll<HTMLDialogElement>("dialog:modal")].at(-1)
-    ?? [...document.querySelectorAll<HTMLDialogElement>("dialog[open]")].at(-1);
+    ?? [...document.querySelectorAll<HTMLDialogElement>("dialog[open]")].at(-1)
+    ?? document.querySelector<HTMLElement>('.account-more-menu[role=menu], .room-status-quick-popover[data-trigger="explicit"]') ?? undefined;
 }
 
 function clean(text: string) {
-  return text.replace(/\s+/g, " ").trim().replace(/[\d -]{7,}[\dxX]/g, "•••").replace(/[\w-]{28,}/g, "•••").slice(0, 65);
+  return text.replace(/\s+/g, " ").trim().replace(/[\d -]{7,}[\dxX]/g, match =>
+    /^\d{4}-\d{2}-\d{2}$/.test(match.trim()) ? match : "•••").replace(/[\w-]{28,}/g, "•••").slice(0, 65);
 }
 function caption(el: HTMLElement) {
   // Payment references and member details are not page labels.
   if (el.matches(".external-payment-option")) return clean(el.querySelector(".external-payment-primary")?.textContent ?? "流水");
   if (el.matches(".external-payment-trigger")) return "选择收退款流水";
   if (el.matches(".member-list-item")) return clean("会员 " + el.querySelector("strong")?.innerText);
-  const explicit = el.getAttribute("aria-label") || el.title;
+  const explicit = el.dataset.copilotLabel || el.getAttribute("aria-label") || el.title;
   if (explicit) return clean(explicit);
   if (!field(el)) return clean(el.innerText);
   const label = el.labels?.[0]?.cloneNode(true) as HTMLElement | undefined;
   label?.querySelectorAll("input,textarea,select,small,button").forEach(node => node.remove());
   return clean(label?.textContent?.trim() || el.getAttribute("placeholder") || el.dataset.testid || "");
 }
-const secret = /密码|口令|密钥值|验证码|证件|身份证|API\s*Key|Base URL|密文|凭证原文/i;
+const secret = /密码|口令|密钥值|验证码(?!模板)|证件|身份证|API\s*Key|Base URL|密文|凭证原文/i;
 function internal(el: HTMLElement) {
   return el instanceof HTMLAnchorElement && !el.target && !el.hasAttribute("download")
     && el.origin === location.origin && /^\/(?:orders(?:\/[^/]+)?|members(?:\/bookings)?|today|dashboard|settings(?:\/(?:rooms|memberships|accounts|tokens|ai|member-notifications))?)?$/.test(el.pathname);
 }
 function operation(el: HTMLElement, label: string): Operation {
+  if (el.dataset.copilot === "range" && el.matches(".room-status-day-track")) return "range";
   if (internal(el) || el.tagName === "SUMMARY") return "click";
   if (el instanceof HTMLButtonElement) {
-    if (el.dataset.copilot === "search" && el.form?.matches(".dashboard-filters, :has(#member-search-query)")) return "click";
+    // A plain submit or a mark on only one side never grants access.
+    if (el.type === "submit" && el.dataset.copilot === "review" && el.form?.dataset.copilot === "review"
+      && el.form.closest("dialog[open], .quote-workbench, #main-content .channel-refund-reversal") && !el.hasAttribute("formaction")) return "click";
+    if (el.dataset.copilot === "search" && !el.hasAttribute("formaction") && el.form?.matches(".dashboard-filters, :has(#member-search-query)")) return "click";
     if (el.dataset.copilot === "open" && !(el.type === "submit" && el.form)) return "click";
   }
   if (field(el) && el.dataset.copilot === "draft" && !secret.test(label)
@@ -76,67 +103,116 @@ function operation(el: HTMLElement, label: string): Operation {
   return "point";
 }
 
-export interface Control {
+export interface Control extends OfferedAction {
   el: HTMLElement;
   label: string;
-  op: Operation;
   original: string;
   options: { label: string; value: string }[];
-  layer: HTMLDialogElement | undefined;
+  layer: HTMLElement | undefined;
   url: string;
   group: string;
+}
+function groupOf(el: HTMLElement) {
+  // Use only the caption next to the help button, not the metric or its tooltip.
+  const metric = el.closest(".dashboard-hint")?.parentElement;
+  if (metric) return [...metric.childNodes].filter(node => node.nodeType === Node.TEXT_NODE)
+    .map(node => node.textContent).join(" ").trim();
+  return el.closest<HTMLElement>("[data-copilot-group]")?.dataset.copilotGroup
+    ?? el.closest(".historical-correction-item")?.getAttribute("aria-label")
+    ?? el.closest("fieldset")?.querySelector("legend")?.textContent?.trim()
+    ?? el.closest("tr")?.querySelector("th")?.innerText
+    ?? el.closest("[data-room-status-row]")?.querySelector("strong")?.innerText ?? "";
 }
 function optionsOf(el: HTMLElement) {
   return el instanceof HTMLSelectElement
     ? [...el.options].filter(o => o.value && !o.matches(":disabled")).map(o => ({ label: clean(o.text), value: o.value })) : [];
 }
-export function controlFor(el: HTMLElement, locked = false): Control {
+export function controlFor(el: HTMLElement, locked = false, layer: HTMLElement | null = activeLayer() ?? null): Control {
   const label = caption(el);
   return { el, label, op: locked ? "point" : operation(el, label), original: valueOf(el),
-    options: optionsOf(el), layer: activeLayer(), url: location.href, group: el.closest("tr")?.querySelector("th")?.innerText ?? "" };
+    clearable: el instanceof HTMLInputElement && el.type === "search" && !el.required,
+    options: optionsOf(el), layer: layer ?? undefined, url: location.href, group: groupOf(el) };
 }
 export function current(c: Control) {
   return c.url === location.href && c.layer === activeLayer() && visible(c.el)
-    && c.group === (c.el.closest("tr")?.querySelector("th")?.innerText ?? "")
+    && c.group === groupOf(c.el)
     && (!c.layer || c.layer.contains(c.el)) && caption(c.el) === c.label && valueOf(c.el) === c.original
     && (c.op === "point" || operation(c.el, c.label) === c.op)
     && JSON.stringify(optionsOf(c.el)) === JSON.stringify(c.options);
 }
-export function pageSnapshot(locked: (el: HTMLElement) => boolean, done: string[]) {
+export function pageSnapshot(locked: (el: HTMLElement) => boolean, done: string[], offset?: ScreenOffset) {
   const layer = activeLayer();
-  const scope = layer ?? document.querySelector<HTMLElement>(".account-more-menu[role=menu]")
-    ?? document.querySelector<HTMLElement>("#main-content");
+  const scope = layer ?? document.querySelector<HTMLElement>("#main-content");
   if (!scope) throw new Error(changed);
-  const nav = layer || scope.matches("[role=menu]") ? [] : [...document.querySelectorAll<HTMLElement>(".primary-navigation a,.mobile-navigation a")];
+  const nav = layer ? [] : [...document.querySelectorAll<HTMLElement>(".primary-navigation a,.mobile-navigation a")];
   const quote = scope.querySelector<HTMLElement>(".quote-workbench");
   const body = quote && visible(quote) ? quote : scope;
   const elements = [...(body === scope ? nav : []), ...body.querySelectorAll<HTMLElement>(
-    "a[href], button, input, textarea, select, summary")];
+    'a[href], button, input, textarea, select, summary, [data-copilot="range"]')];
   const controls: Control[] = [];
   const descriptions = [];
   let remaining = 24200;
-  for (const el of elements) {
+  let next: ScreenOffset | undefined;
+  const start = offset ? elements.indexOf(offset.control.el) : 0;
+  if (start < 0 || offset && !current(offset.control)) throw new Error(changed);
+  for (const el of elements.slice(start)) {
     if (!visible(el) || el.matches("[type=password],[type=hidden],[type=file]") ||
       el.closest(".room-status-grid-body") && !el.dataset.copilot) continue;
-    const c = controlFor(el, locked(el));
+    const c = controlFor(el, locked(el), layer ?? null);
     if (!c.label || field(el) && secret.test(c.label)) continue;
     const group = c.group && clean(c.group) !== c.label ? clean(c.group) : undefined;
+    const cells = c.op === "range" ? calendarCells(el) : [];
+    // A long list can span multiple descriptions. The model never chooses a
+    // selector or an offset and may only fill options in this description.
+    const from = el === offset?.control.el ? offset.option : 0;
+    const options = c.op === "fill" ? c.options.slice(from, from + 150).map((o, i) => [from + i, o.label]) : [];
+    if (from && !options.length) throw new Error(changed);
     const desc = { id: controls.length, op: c.op, label: c.label, group,
+      ...(cells.length ? { firstNight: cells[0]!.dataset.serviceDate, lastNight: cells.at(-1)!.dataset.serviceDate } : {}),
+      ...(el.dataset.copilot === "review" ? { review: true } : {}),
+      ...(el.hasAttribute("aria-selected") || el.hasAttribute("aria-pressed")
+        ? { selected: el.matches('[aria-selected="true"],[aria-pressed="true"]') } : {}),
+      ...(el.hasAttribute("aria-expanded") ? { expanded: el.getAttribute("aria-expanded") === "true" } : {}),
+      ...(el.tagName === "SUMMARY" ? { expanded: el.parentElement?.hasAttribute("open") } : {}),
       ...(field(el) && c.op === "fill" ? { kind: el.type, required: el.required,
         value: el instanceof HTMLSelectElement ? clean(el.selectedOptions[0]?.text ?? "")
           : checkedField(el) || el.type === "date" ? c.original : c.original ? "已有内容" : "",
-        options: c.options.length ? c.options.slice(0, 250).map((o, i) => [i, o.label]) : undefined } : {}) };
+        options: options.length ? options : undefined } : {}) };
     const size = JSON.stringify(desc).length + 1;
-    if (size > remaining) continue;
+    if (size > remaining) {
+      next = { control: c, option: from };
+      break;
+    }
     remaining -= size;
     descriptions.push(desc);
     controls.push(c);
+    if (options.length) {
+      const end = from + options.length;
+      c.optionWindow = { start: from, end };
+      if (end < c.options.length) {
+        next = { control: c, option: end };
+        break;
+      }
+    }
   }
-  const screen = JSON.stringify({ page: location.pathname.startsWith("/orders/") ? "订单详情" : location.pathname.split("/")[1] || "房态",
+  const screen = JSON.stringify({ page: location.pathname.startsWith("/orders/") ? "订单详情" : location.pathname.slice(1) || "房态",
     heading: clean(body.getAttribute("aria-label") || body.querySelector<HTMLElement>("h1,h2,h3")?.innerText || ""),
-    dialog: Boolean(layer), done: done.slice(-20), controls: descriptions });
+    dialog: Boolean(layer), more: next ? true : undefined, done: done.slice(-20), controls: descriptions });
   if (screen.length > 28000) throw new Error("请先缩小当前列表的筛选范围。");
-  return { screen, controls };
+  return { screen, controls, next };
+}
+
+// The employee must be able to identify the same record from the visible
+// description. Check the whole list again after pointing, including other chunks.
+function ambiguousRecord(c: Control) {
+  const el = c.el;
+  const scope = c.layer ?? document.querySelector("#main-content");
+  if (!scope?.contains(el) || !(el instanceof HTMLAnchorElement || el.matches(".member-list-item, .external-payment-option") ||
+    el.closest("[data-copilot-group]"))) return false;
+  const group = clean(c.group);
+  return [...scope.querySelectorAll<HTMLElement>(el.tagName)].some(other =>
+    other !== el && !(el instanceof HTMLAnchorElement && other instanceof HTMLAnchorElement && el.href === other.href)
+    && visible(other) && caption(other) === c.label && clean(groupOf(other)) === group && operation(other, c.label) === "click");
 }
 
 export function applyStep(c: Control, step: Step) {
@@ -149,8 +225,12 @@ export function applyStep(c: Control, step: Step) {
     return;
   }
   if (step.op !== c.op) throw new Error(changed);
-  if (step.op === "click") { el.click(); return; }
-  if (!field(el) || !step.value) throw new Error(changed);
+  if (step.op === "click") {
+    if (ambiguousRecord(c)) throw new Error("有多个相同的「" + c.label + "」，请手动选择目标。");
+    el.click();
+    return;
+  }
+  if (!field(el) || !validFill(c, step.value)) throw new Error(changed);
   const value = step.value;
   if (checkedField(el)) {
     if (!/^(true|false)$/.test(value) || (el.type === "radio" && value === "false")) throw new Error(changed);
@@ -158,7 +238,7 @@ export function applyStep(c: Control, step: Step) {
     return;
   }
   if (el instanceof HTMLSelectElement) {
-    const option = /^\d+$/.test(value) ? c.options[Number(value)] : undefined;
+    const option = c.optionWindow && c.options[Number(value)];
     if (!option || c.options.filter(o => o.label === option.label).length !== 1) throw new Error("选项不唯一或已变化，请手动选择。");
     el.value = option.value;
     el.dispatchEvent(new Event("change", { bubbles: true }));

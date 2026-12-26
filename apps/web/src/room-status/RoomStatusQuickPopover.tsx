@@ -203,7 +203,7 @@ function QuickActionButton({
 }) {
   const disabled = !action.enabled;
   return <div className="room-status-action-with-reason">
-    <button
+    <button data-copilot="open"
       type="button"
       className={`button ${primary ? "button-primary" : "button-secondary"}`}
       disabled={disabled}
@@ -281,7 +281,7 @@ function QuickOrderActionButton({ item, disabledReason, onAction }: {
       setOpen(false);
     }}
   >
-    <button
+    <button data-copilot="open"
       type="button"
       className={`button ${item.primary ? "button-primary" : "button-secondary"}`}
       disabled={disabled}
@@ -533,6 +533,7 @@ export function RoomStatusQuickPopover({
   useEffect(() => {
     const onPointerDown = (event: PointerEvent) => {
       const target = event.target;
+      if (autoFocus && target instanceof Element && target.closest(".assistant-portal")) return;
       if (!(target instanceof Node) || popoverRef.current?.contains(target) || anchor.contains(target)) return;
       close(false);
     };
@@ -598,6 +599,7 @@ export function RoomStatusQuickPopover({
       }}
       onBlur={(event) => {
         const next = event.relatedTarget;
+        if (autoFocus && next instanceof Element && next.closest(".assistant-portal")) return;
         if (next instanceof Node && (event.currentTarget.contains(next) || anchor.contains(next))) return;
         close(false);
       }}
@@ -621,7 +623,7 @@ export function RoomStatusQuickPopover({
           {orderOptions.orders.length > 1 ? (
             <div className="room-status-quick-orders" aria-label="当前订单列表">
               {orderOptions.orders.map((option) => (
-                <button key={`${option.identity.orderId}:${option.identity.stayId}`} type="button"
+                <button data-copilot="open" key={`${option.identity.orderId}:${option.identity.stayId}`} type="button"
                   {...(onSelectOrder && orderOptions.orders.length > 1 ? { "aria-pressed": matchingOrder === option } : {})}
                   onClick={() => {
                     onSelectOrder?.(option);
@@ -641,7 +643,7 @@ export function RoomStatusQuickPopover({
             writeBlock={writeBlock}
             onAction={onOrderAction ? (action) => { onClose("ACTION"); onOrderAction(action); } : undefined}
           /> : selectedOrderCount > 0 && orderLoading ? <p className="room-status-quick-order-note" role="status">正在载入订单操作…</p> : null}
-          {selectedOrderCount > 0 && orderError ? <div className="room-status-quick-order-error" role="alert"><p>订单操作暂不可用，请重新载入。</p>{onRetryOrder ? <button type="button" className="room-status-text-button" onClick={onRetryOrder}><RefreshCw aria-hidden="true" size={15} />重新载入</button> : null}</div> : null}
+          {selectedOrderCount > 0 && orderError ? <div className="room-status-quick-order-error" role="alert"><p>订单操作暂不可用，请重新载入。</p>{onRetryOrder ? <button data-copilot="open" type="button" className="room-status-text-button" onClick={onRetryOrder}><RefreshCw aria-hidden="true" size={15} />重新载入</button> : null}</div> : null}
           {hasQuickAction ? (
             <div className="room-status-quick-actions">
               {createAction ? <QuickActionButton action={createAction} label="预订" icon={<CalendarPlus2 aria-hidden="true" size={17} />} primary reasonId={actionReasonId(createAction)} disabledReason={disabledReason(createAction)} onRun={runCreate} /> : null}

@@ -38,7 +38,7 @@ export function WorkbenchExceptionsQueue({ state, retry, nextPage, firstPage, gr
       <button data-copilot="open" className="button button-secondary" type="button" onClick={retry}>重新加载</button>
       {page > 1 ? <button data-copilot="open" className="button button-secondary" type="button" onClick={firstPage}>回到首页</button> : null}
     </div> : data ? <>
-      {data.items.length === 0 ? <EmptyState title={page > 1 || data.totalOrders > 0 ? "这一页没有订单了" : business ? "目前没有业务异常" : "目前没有订单款项问题"} detail={data.totalOrders === 0 ? business ? "没有需要处理的入住、退房或房间问题。" : "企微收退款的记录请继续看下方清单。" : "清单可能已经更新，请回到首页查看。"} /> : data.items.map((item) => <article className="queue-row queue-exception-row" key={item.orderId}>
+      {data.items.length === 0 ? <EmptyState title={page > 1 || data.totalOrders > 0 ? "这一页没有订单了" : business ? "目前没有业务异常" : "目前没有订单款项问题"} detail={data.totalOrders === 0 ? business ? "没有需要处理的入住、退房或房间问题。" : "企微收退款的记录请继续看下方清单。" : "清单可能已经更新，请回到首页查看。"} /> : data.items.map((item) => <article className="queue-row queue-exception-row" key={item.orderId} data-copilot-group={`${item.unitLabel ?? "房间信息不完整"} · ${item.arrivalDate} 至 ${item.departureDate}`}>
         <div className="queue-icon" aria-hidden="true"><AlertTriangle size={19} /></div>
         <div className="queue-primary">
           <strong>{item.guestName}</strong>

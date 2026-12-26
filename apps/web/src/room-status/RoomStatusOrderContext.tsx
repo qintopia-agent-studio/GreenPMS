@@ -358,7 +358,7 @@ export function RoomStatusOrderContext({
         <div className="room-status-context-section-heading"><Users aria-hidden="true" size={17} /><h3 id="room-status-order-occupants-heading">住宿人</h3></div>
         <ol className="room-status-order-occupants">
           {[...view.occupants].sort((left, right) => left.ordinal - right.ordinal).map((occupant) => (
-            <li key={occupant.id}>
+            <li key={occupant.id} data-copilot-group={`${occupant.role === "PRIMARY" ? "主要联系人" : `同行人 ${Math.max(1, occupant.ordinal - 1)}`} · ${occupantLabel(occupant)}`}>
               <div><strong>{occupantLabel(occupant)}</strong><span>{occupant.role === "PRIMARY" ? "主要联系人" : `同行人 ${Math.max(1, occupant.ordinal - 1)}`}</span></div>
               <small>{occupant.fullName || "姓名未记录"}{occupant.phone ? ` · ${occupant.phone}` : ""}</small>
               {canCorrectOccupants ? <button data-copilot="open" type="button" className="room-status-text-button" disabled={writeBlocked} onClick={() => onCorrectOccupant(occupant)}><FilePenLine aria-hidden="true" size={15} />更正资料</button> : null}

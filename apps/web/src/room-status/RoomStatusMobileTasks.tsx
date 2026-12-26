@@ -523,7 +523,7 @@ export function RoomStatusMobileTasks({
           </p> : null}
           {showOccupancyList ? <ul>
             {lodgingOccupancySummaries.map((summary) => (
-              <li key={summary.key}>
+              <li key={summary.key} data-copilot-group={`${roomStatusUnitLabel(summary.room)} · ${summary.serviceDate}`}>
                 <div className="room-status-mobile-occupancy-heading">
                   <strong>{roomStatusUnitLabel(summary.room)}</strong>
                   <span>{formatRoomStatusDate(summary.serviceDate)}{summary.ratio ? ` · ${summary.ratio}` : ""} · {roomStatusMobileLifecycleLabel(summary.status)}</span>
@@ -588,7 +588,7 @@ export function RoomStatusMobileTasks({
               const businessPeriod = roomStatusMobileTaskPeriod(interval);
               const businessLabel = mobileLodgingOccupantSummary(interval);
               return (
-                <li key={interval.id}>
+                <li key={interval.id} data-copilot-group={[unit && roomStatusUnitLabel(unit), businessPeriod.arrivalDate, businessPeriod.departureDate, lodging && businessLabel].filter(Boolean).join(" · ")}>
                   <button data-copilot="open"
                     type="button"
                     className="room-status-mobile-task-open"
@@ -640,7 +640,7 @@ export function RoomStatusMobileTasks({
           onClose={closeDetail}
           footer={(
             <div className="room-status-mobile-detail-actions">
-              <button type="button" className="room-status-button room-status-button-secondary" onClick={closeDetail}>返回任务列表</button>
+              <button data-copilot="open" type="button" className="room-status-button room-status-button-secondary" onClick={closeDetail}>返回任务列表</button>
               {detailAction ? (
                 <button data-copilot="open"
                   type="button"
@@ -711,11 +711,11 @@ export function RoomStatusMobileTasks({
                 <h2 id={`${tabsId}-detail-history`}><Clock3 aria-hidden="true" size={18} />办理历史</h2>
                 <ol className="room-status-mobile-detail-history">
                   {detailInterval.history.map((item, index) => (
-                    <li key={`${item.occurredAt}:${item.commandId ?? index}`}>
+                    <li key={`${item.occurredAt}:${item.commandId ?? index}`} data-copilot-group={`${formatRoomStatusDateTime(item.occurredAt)} · ${historyActionLabels[item.action] ?? "运营状态更新"}`}>
                       <strong>{historyActionLabels[item.action] ?? "运营状态更新"}</strong>
                       <span>{formatRoomStatusDateTime(item.occurredAt)} · {historySourceLabels[item.source]} · {item.actorId ? "工作人员" : "系统记录"}</span>
                       {item.receiptId ? (
-                        <button type="button" className="room-status-text-button" onClick={() => {
+                        <button data-copilot="open" type="button" className="room-status-text-button" onClick={() => {
                           setDetailIntervalId(null);
                           onOpenReceipt(item.receiptId!);
                         }}>查看办理记录</button>

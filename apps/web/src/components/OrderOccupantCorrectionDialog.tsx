@@ -129,7 +129,7 @@ export function OrderOccupantCorrectionDialog({
 
   return (
     <Modal title="更正住宿人资料" onClose={onClose} footer={null}>
-      <form className="modal-form" onSubmit={submit}>
+      <form data-copilot="review" className="modal-form" onSubmit={submit}>
         <InlineError error={validationError} title="无法继续" />
         <div className="form-grid form-grid-two">
           <label>昵称<input data-copilot="draft" value={nickname} onChange={(event) => setNickname(event.target.value)} required maxLength={200} data-testid="occupant-correction-nickname" /></label>
@@ -141,7 +141,7 @@ export function OrderOccupantCorrectionDialog({
         </div>
         <div className="form-actions">
           <button type="button" className="button button-secondary" onClick={onClose}>取消</button>
-          <button type="submit" className="button button-primary">继续核对更正</button>
+          <button data-copilot="review" type="submit" className="button button-primary">继续核对更正</button>
         </div>
       </form>
     </Modal>

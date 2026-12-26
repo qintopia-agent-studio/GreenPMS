@@ -456,7 +456,7 @@ export function MoveUnitDrawer({
     onClose={onClose}
     footer={<>
       <button type="button" className="button button-secondary" onClick={onClose}>取消</button>
-      <button type="submit" form="move-unit-form" className="button button-primary" disabled={writeBlocked || !allowed?.enabled || !draft.reason.trim() || !selectedTargetAvailable || preview.status !== "READY" || preview.signature !== previewSignature}>继续核对</button>
+      <button data-copilot="review" type="submit" form="move-unit-form" className="button button-primary" disabled={writeBlocked || !allowed?.enabled || !draft.reason.trim() || !selectedTargetAvailable || preview.status !== "READY" || preview.signature !== previewSignature}>继续核对</button>
     </>}
   >
     <div className="stay-date-change-heading">
@@ -476,7 +476,7 @@ export function MoveUnitDrawer({
     <InlineError error={error} title="无法继续核对" />
     <InlineError error={!allowed?.enabled ? new Error(allowed?.disabledReason || "当前订单状态暂不能办理换房") : undefined} title="暂不能办理" hideTechnicalDetails />
     <InlineError error={writeBlocked ? new Error(writeBlockedReason ?? "当前订单或房态事实已经变化，请关闭后重新打开换房") : undefined} title="写入已暂停" hideTechnicalDetails />
-    <form id="move-unit-form" className="modal-form" onSubmit={submit}>
+    <form data-copilot="review" id="move-unit-form" className="modal-form" onSubmit={submit}>
       <div className="form-grid">
         <label>换房生效日期<input data-copilot="draft" type="date" min={minEffectiveDate} max={shiftDate(view.effectiveArrangement.departureDate, -1)} value={draft.effectiveDate} onChange={(event) => update({ effectiveDate: event.target.value })} required data-testid="move-effective-date" /></label>
         <div className="move-unit-target-picker">
