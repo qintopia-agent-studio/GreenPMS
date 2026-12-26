@@ -1,6 +1,6 @@
 import { AssistantProvider, AssistantTrigger } from "./assistant/Assistant";
 import { Suspense, createContext, useContext, useEffect, useMemo, useRef, useState, type Dispatch, type FormEvent, type ReactNode, type SetStateAction } from "react";
-import { AlertCircle, ChartNoAxesCombined, BadgeCheck, BedDouble, Building2, ChevronDown, ClipboardList, KeyRound, LogOut, PanelLeftClose, PanelLeftOpen, RefreshCw, Smartphone, Settings, UserRound } from "lucide-react";
+import { AlertCircle, ChartNoAxesCombined, BadgeCheck, BedDouble, Building2, ChevronDown, ClipboardList, KeyRound, LogOut, MapPin, PanelLeftClose, PanelLeftOpen, RefreshCw, Smartphone, Settings, UserRound } from "lucide-react";
 import { NavLink, Outlet } from "react-router-dom";
 import { version as applicationVersion } from "../../../package.json";
 import { api, ApiError } from "./api";
@@ -319,7 +319,6 @@ export function AppShell({ onLogout }: { onLogout: () => void }) {
   const { principal, meta, propertyId, setPropertyId } = useWorkspace();
   const property = meta.properties.find((item) => item.id === propertyId);
   const propertyLabel = propertyDisplayName(property);
-  const propertyAccess = principal.propertyAccess[propertyId] ?? "READ";
   const [logoutFailure, setLogoutFailure] = useState<{ error: unknown; sessionState: "ACTIVE" | "UNKNOWN" }>();
   const [loggingOut, setLoggingOut] = useState(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(() => storedSidebarCollapsed(
@@ -394,8 +393,14 @@ export function AppShell({ onLogout }: { onLogout: () => void }) {
         <Navigation principal={principal} propertyId={propertyId} collapsed={sidebarCollapsed} />
         <div className="sidebar-utilities">
           <div className="assistant-sidebar-slot"><AssistantTrigger /></div>
-          <div className="sidebar-property" title={propertyLabel}>
-            <Building2 aria-hidden="true" size={18} />
+          <div className="sidebar-property sidebar-landscape" title={propertyLabel}>
+            <svg className="sidebar-mountains" viewBox="0 0 158 28" preserveAspectRatio="none" aria-hidden="true">
+              <circle cx="118" cy="11" r="8" fill="#ffbc5c" />
+              <path fill="#a7cbd9" d="M0 19Q20 -1 40 10T83 12T126 15L158 2V28H0" />
+              <path fill="#6caea5" d="M0 14Q35 27 64 18T108 19Q126 24 158 8V28H0" />
+              <path fill="#357c70" d="M0 24Q32 12 68 23T158 16V28H0" />
+            </svg>
+            <MapPin className="sidebar-pin" aria-hidden="true" size={16} />
             <label className="sr-only" htmlFor="property-select">门店</label>
             <select id="property-select" value={propertyId} onChange={(event) => setPropertyId(event.target.value)} data-testid="property-select" aria-label="门店">
               {meta.properties.map((item) => <option key={item.id} value={item.id}>{propertyDisplayName(item)}</option>)}
@@ -403,9 +408,11 @@ export function AppShell({ onLogout }: { onLogout: () => void }) {
             <ChevronDown className="sidebar-property-chevron" aria-hidden="true" size={14} />
           </div>
           <div className="sidebar-user">
-            <UserRound aria-hidden="true" size={18} />
-            <div title={principal.displayName}><strong>{principal.displayName}</strong><span>{principal.propertyAccess[propertyId] === "WRITE" ? "可写" : "只读"}</span></div>
-            <button className="icon-button" type="button" onClick={() => void logout()} disabled={loggingOut} aria-label="退出登录" title={`退出登录 · ${principal.displayName}`}><LogOut aria-hidden="true" size={16} /></button>
+            <UserRound className="sidebar-avatar" aria-hidden="true" size={30} />
+            <strong title={principal.displayName}>{principal.displayName}</strong>
+            <button className="sidebar-logout" type="button" onClick={() => void logout()} disabled={loggingOut} aria-label="退出登录" title={`退出登录 · ${principal.displayName}`}>
+              <LogOut aria-hidden="true" size={15} /><span>退出登录</span>
+            </button>
           </div>
         </div>
       </aside>
