@@ -9,7 +9,7 @@ import { runtimeDatabaseTestPassword } from "./runtime-database.ts";
 
 export const testDatabaseUrl = process.env.TEST_DATABASE_URL ?? "postgres://qintopia:qintopia@127.0.0.1:55432/qintopia_test";
 
-async function migrateAndSeedDatabase(databaseUrl: string): Promise<Kysely<Database>> {
+async function migrateAndSeedDatabase(databaseUrl: string, seedConnection?: Kysely<Database>): Promise<Kysely<Database>> {
   const client = new pg.Client({ connectionString: databaseUrl });
   await client.connect();
   try {
@@ -27,7 +27,7 @@ async function migrateAndSeedDatabase(databaseUrl: string): Promise<Kysely<Datab
   } finally {
     await client.end();
   }
-  const db = createDatabase(databaseUrl);
+  const db = seedConnection ?? createDatabase(databaseUrl);
   await seedDemo(db, { includeProtocolFixturePolicy: true });
   // Dedicated maintained-catalog suite exercises lifecycle commands after the
   // first operational catalog write, while ordinary fixtures retain version 0.
@@ -74,7 +74,7 @@ export async function resetDatabase(databaseUrl: string): Promise<Kysely<Databas
   return migrateAndSeedDatabase(databaseUrl);
 }
 
-export async function resetDatabaseInPlace(databaseUrl: string): Promise<Kysely<Database>> {
+export async function resetDatabaseInPlace(databaseUrl: string, seedConnection?: Kysely<Database>): Promise<Kysely<Database>> {
   const client = new pg.Client({ connectionString: databaseUrl });
   await client.connect();
   try {
@@ -84,7 +84,7 @@ export async function resetDatabaseInPlace(databaseUrl: string): Promise<Kysely<
   } finally {
     await client.end();
   }
-  return migrateAndSeedDatabase(databaseUrl);
+  return migrateAndSeedDatabase(databaseUrl, seedConnection);
 }
 
 export async function resetTestDatabase(): Promise<Kysely<Database>> {

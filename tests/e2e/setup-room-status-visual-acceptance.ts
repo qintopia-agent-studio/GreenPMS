@@ -23,7 +23,7 @@ import {
   withExclusiveAcceptanceWriterGate
 } from "../../scripts/purge-local-acceptance-business-data.ts";
 import { authScope } from "../helpers/auth-principals.ts";
-import { resetE2eDatabase } from "./reset-database.ts";
+import { resetDatabaseInPlace } from "../helpers/database.ts";
 
 const defaultDatabaseUrl = process.env.ROOM_STATUS_VISUAL_DATABASE_URL
   ?? process.env.E2E_DATABASE_URL
@@ -961,8 +961,11 @@ export async function prepareRoomStatusVisualAcceptance(
 
   if (target === "ISOLATED") {
     return withPurgedIsolatedAcceptanceDatabase(databaseUrl, demo.propertyId, {
-      prepare: () => resetE2eDatabase(databaseUrl),
       initialize: async (db) => {
+        // Demo staff reconciliation takes a shared protocol lock. Run it on
+        // the session already holding the exclusive acceptance writer gate.
+        // The visual fixture purges all demo business rows before setup.
+        await resetDatabaseInPlace(databaseUrl, db);
         await db.insertInto("room_status_revisions")
           .values({ property_id: demo.propertyId, revision: 0 })
           .onConflict((conflict) => conflict.column("property_id").doNothing())

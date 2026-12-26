@@ -11,6 +11,7 @@ import { demo } from "../../packages/db/src/seed.ts";
 import {
   AcceptanceBusinessPurgeCommittedVerificationError,
   acceptanceBusinessTables,
+  isolatedEmptyDependencies,
   preservedBaseTables,
   assertBusinessTablesEmpty,
   assertQintopiaLocalTarget,
@@ -150,17 +151,29 @@ describe("acceptance business-data purge isolation", () => {
         join purge_closure on constraint_.confrelid = purge_closure.table_oid
         where constraint_.contype = 'f'
       )
-      select relation.relname as table_name
+      select relation.oid::regclass::text as table_name
       from purge_closure
       join pg_class as relation on relation.oid = purge_closure.table_oid
-      order by relation.relname
+      order by table_name
     `.execute(db!);
-    const missing = closure.rows.map((row) => row.table_name)
-      .filter((table) => !(acceptanceBusinessTables as readonly string[]).includes(table));
-    expect(missing).toEqual([]);
+    expect(closure.rows.map(row => row.table_name).sort())
+      .toEqual([...acceptanceBusinessTables, ...isolatedEmptyDependencies].sort());
     for (const table of preservedPaymentHistoryTables) {
       expect(closure.rows.map((row) => row.table_name)).not.toContain(table);
     }
+  });
+
+  it("refuses the isolated purge before removing any rows if a protected dependency has data", async () => {
+    const currentDb = db!;
+    await sql`insert into wechat_member_sms_challenges
+      (id, app_id, property_id, session_hash, wechat_key, phone_key, code_mac)
+      values ('synthetic', 'demo', ${demo.propertyId}, 'sample', 'sample', 'sample', 'sample')`.execute(currentDb);
+    await expect(withExclusiveAcceptanceWriterGate(currentDb, connection =>
+      truncateAcceptanceBusinessDataWithinExclusiveGate(connection, demo.propertyId)
+    )).rejects.toThrow("wechat_member_sms_challenges is not empty");
+    expect((await sql`select id from wechat_member_sms_challenges`.execute(currentDb)).rows).toEqual([{ id: "synthetic" }]);
+    expect(await currentDb.selectFrom("members").select("id").where("id", "=", demo.memberId).executeTakeFirst())
+      .toEqual({ id: demo.memberId });
   });
 
   it("purges populated payment attribution and retained funds while preserving source and event bytes", async () => {
