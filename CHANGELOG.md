@@ -2,6 +2,13 @@
 
 每个部署版本使用独立 Git 标签和 GitHub Release，优化说明与升级说明随代码保存。版本规则及发布步骤见 [发布约定](docs/releases/README.md)。
 
+## [1.39.0](https://github.com/qintopia-agent-studio/GreenPMS/compare/v1.38.0...v1.39.0) (2026-12-26)
+
+
+### Features
+
+* **copilot:** 岸岸跨页面提示缺项与人工接管，修复全站回归问题 ([#201](https://github.com/qintopia-agent-studio/GreenPMS/issues/201)) ([97dc69b](https://github.com/qintopia-agent-studio/GreenPMS/commit/97dc69b6aa69cd1ffea93b6828289a1d2424110f))
+
 ## [1.38.0](https://github.com/qintopia-agent-studio/GreenPMS/compare/v1.37.0...v1.38.0) (2026-12-26)
 
 
