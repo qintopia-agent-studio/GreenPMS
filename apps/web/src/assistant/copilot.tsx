@@ -184,7 +184,13 @@ export function useCopilot(principal: PrincipalDto, propertyId: string, path: st
         const expected = el instanceof HTMLSelectElement ? c.options[Number(step.value)]?.value : step.value;
         const value = el instanceof HTMLInputElement && ["radio", "checkbox"].includes(el.type) ? String(el.checked)
           : (el as HTMLInputElement).value;
-        if (!el.isConnected || value !== expected) throw new Error("页面未保留「" + c.label + "」的值，请核对。");
+        // A view switch can move a select into a different toolbar. Verify the
+        // new selection without ever replaying a step on the replacement.
+        if (!el.isConnected && el instanceof HTMLSelectElement && el.dataset.copilotView && expected) {
+          const matches = [...document.querySelectorAll<HTMLSelectElement>("select[data-copilot-view]")]
+            .filter(other => other.dataset.copilotView === el.dataset.copilotView);
+          if (matches.length !== 1 || !current({ ...c, el: matches[0]!, original: expected })) throw new Error(changed);
+        } else if (!el.isConnected || value !== expected) throw new Error("页面未保留「" + c.label + "」的值，请核对。");
       }
       remember(label);
     }
@@ -240,7 +246,7 @@ export function useCopilot(principal: PrincipalDto, propertyId: string, path: st
       if (!prior && plan.destination && !activeLayer()) await go(plan.destination);
       let last = "";
       let offset: ScreenOffset | undefined;
-      for (let round = 0; round < 12; round++) {
+      rounds: for (let round = 0; round < 12; round++) {
         setTarget(null);
         setProgress(task.done.length ? "正在核对页面变化，准备下一步" : "正在识别可用入口和表单");
         await pause(550);
@@ -271,6 +277,7 @@ export function useCopilot(principal: PrincipalDto, propertyId: string, path: st
           const c = controls[step.id]!;
           await execute(c, step);
           if (step.op === "point") return "请你核对并操作「" + c.label + "」。未提交。";
+          if (step.op === "fill" && c.el.dataset.copilotView) continue rounds;
         }
         if (batch.note && !["range", "click"].includes(batch.steps.at(-1)!.op)) return batch.note;
       }

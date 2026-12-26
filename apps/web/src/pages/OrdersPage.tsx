@@ -376,7 +376,7 @@ export function OrdersPage() {
   const fundsViewControl = retainedEnabled ? (
     <label className="filter-select-control">
       <span className="sr-only">资金视图</span>
-      <select data-copilot="draft" aria-label="资金视图" value={retainedView ? "RETAINED" : "ORDERS"} onChange={(event) => setRetainedView(event.target.value === "RETAINED")}>
+      <select data-copilot="draft" data-copilot-view="order-funds" aria-label="资金视图" value={retainedView ? "RETAINED" : "ORDERS"} onChange={(event) => setRetainedView(event.target.value === "RETAINED")}>
         <option value="ORDERS">资金视图</option>
         <option value="RETAINED">客户留存待用</option>
       </select>

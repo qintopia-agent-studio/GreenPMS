@@ -910,3 +910,36 @@ test("Copilot distinguishes dashboard orders by room and dates and refuses ambig
     }
   }
 });
+
+test("Copilot rechecks a remounted funds selector before working on the new order list", async ({ page }) => {
+  await enabledUi(page);
+  await login(page);
+  const queries: string[] = [];
+  await page.route("**/api/v2/retained-funds?**", async route => {
+    expect(route.request().method()).toBe("GET");
+    queries.push(new URL(route.request().url()).searchParams.get("query") ?? "");
+    await route.fulfill({ json: { enabled: true, hasMore: false, items: [] } });
+  });
+  await page.goto("/orders");
+  const selector = page.getByRole("combobox", { name: "资金视图", exact: true });
+  await expect(selector).toHaveValue("ORDERS");
+  await runGuide(page, "在客户留存待用里查小陈，然后切回订单", (controls, round) => {
+    const view = findControl(controls, "资金视图", "fill");
+    const search = controls.find(c => c.label.startsWith("搜索客户"));
+    if (round === 1) return { steps: [
+      { id: view, op: "fill", value: "1" },
+      { id: findControl(controls, "搜索订单", "fill"), op: "fill", value: "切换前的旧指令" }
+    ], note: "旧列表上的计划不能继续" };
+    if (round === 2) {
+      expect(search?.op).toBe("fill");
+      return { steps: [{ id: search!.id, op: "fill", value: "小陈" }] };
+    }
+    if (round === 3) return { steps: [{ id: view, op: "fill", value: "0" }] };
+    expect(search).toBeUndefined();
+    return { steps: [], note: "已回到订单列表" };
+  });
+  await expect(page.locator(".copilot-progress")).toContainText("已回到订单列表", { timeout: 17000 });
+  expect(queries).toContain("小陈");
+  await expect(selector).toHaveValue("ORDERS");
+  await expect(page.getByRole("searchbox", { name: "搜索订单", exact: true })).toHaveValue("");
+});
