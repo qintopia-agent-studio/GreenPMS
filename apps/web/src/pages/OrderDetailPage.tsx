@@ -360,6 +360,21 @@ export function enabledOrderActionCodes(actions: readonly OrderAllowedActionDto[
   return actions.filter((action) => action.enabled).map((action) => action.code);
 }
 
+export function emptyOrderFundsDetail(
+  status: string,
+  enabled: ReadonlySet<OrderActionCode>,
+  reconciliationAvailable: boolean,
+  blocked: boolean
+): string {
+  if (blocked) return "当前订单操作已暂停。";
+  const guidance = enabled.has("RECORD_COLLECTION")
+    ? "如需登记第一笔收款，请点击“收款”。"
+    : "订单状态：" + businessStatusLabel(status) + "。当前不能直接登记收款。";
+  return reconciliationAvailable && enabled.has("RECORD_REFUND")
+    ? guidance + "如企微收款和退款均已发生且漏记，可在“退款”中选择“原收款尚未登记，一起补齐”。"
+    : guidance;
+}
+
 export interface OrderFulfillmentNotice {
   action: "CHECK_IN" | "CHECK_OUT";
   title: string;
@@ -1171,7 +1186,7 @@ function StayCollectionConversionDialog({ view, members, membershipProducts, uni
     .filter((fact) => fact.fact_type === "COLLECTION")
     .map((fact) => fact.transaction_reference)
     .filter((value): value is string => Boolean(value)));
-  const disabledReason = !primaryPhone ? "主要住宿人缺少手机号，请回到订单的住宿人区域更正资料后继续核对。"
+  const disabledReason = !primaryPhone ? "主住客缺少手机号，请关闭窗口后重新点击“升级会员”核对。"
     : matchedMembers.length === 0 ? "没有找到手机号一致的会员，请到会员档案核对或建档后再返回本单。"
       : eligibleProducts.length === 0 ? "当前住宿房型没有匹配的会员产品，请联系管理员核对在售产品。"
         : fundsState.disabledReason;
@@ -1951,10 +1966,14 @@ function ScopedOrderDetailPage() {
     if (entry.state === "CORRECT_PRIMARY_OCCUPANT") {
       const occupant = currentView.occupants.find((candidate) => candidate.id === entry.primaryOccupantId);
       if (!occupant || !enabledActions.has("CORRECT_ORDER_OCCUPANT")) {
-        setCommandNotice({ message: "主要住宿人缺少手机号，请先在住宿人区域更正资料。", phase: "blocked" });
+        const message = !occupant
+          ? "未找到主住客资料，请刷新订单后重试。"
+          : principalCan(principal, currentView.order.property_id, "CORRECT_ORDER_OCCUPANT")
+            ? "主住客缺少手机号，当前订单暂不能更正资料。"
+            : "请管理员在本单补齐主住客手机号，再继续升级会员。";
+        setCommandNotice({ message, phase: "blocked" });
         return;
       }
-      setCommandNotice("主要住宿人缺少手机号，请在更正资料中补齐，保存后继续核对升级。");
       setPendingStayMembershipUpgrade({
         action: "STAY_MEMBERSHIP_UPGRADE",
         orderId: entry.orderId,
@@ -1981,7 +2000,9 @@ function ScopedOrderDetailPage() {
         ? "该手机号匹配到多个会员档案，请先核对会员资料后再升级。"
         : entry.reason === "MEMBERSHIP_PRODUCT_NOT_APPLICABLE"
           ? "当前住宿房型没有匹配的正式会员产品，不能升级会员。"
-          : "当前订单暂不能升级会员。"
+          : entry.reason === "PRIMARY_OCCUPANT_REQUIRED"
+            ? "未找到主住客资料，请刷新订单后重试。"
+            : "当前订单暂不能升级会员。"
     });
   }
 
@@ -2256,7 +2277,7 @@ function ScopedOrderDetailPage() {
       {(meta.reversedAllocationReviewProperties?.includes(view.order.property_id) || principalCan(principal, view.order.property_id, "RECORD_COLLECTION")) && view.collectionFacts.some(fact => fact.fact_type === "REVERSAL") && (
         <UnreleasedReversalReview admin={!!meta.reversedAllocationReviewProperties?.includes(view.order.property_id)} key={principalOrderScope+view.order.id} onCommitted={() => refreshOrderRef.current?.()} blocked={orderActionsBlocked} propertyId={view.order.property_id} orderId={view.order.id} />
       )}
-      <section id="order-funds" className="detail-section full-detail" aria-labelledby="facts-heading"><div className="section-title-row"><h2 id="facts-heading">收退款与冲销记录</h2><span>{itemCountLabel(view.collectionFacts.length)}</span></div>{view.collectionFacts.length ? <div className="table-region" role="region" aria-label="收退款与冲销记录表格" tabIndex={0}><table className="data-table compact-table"><thead><tr><th scope="col">序号</th><th scope="col">类型</th><th scope="col">金额</th><th scope="col">净影响</th><th scope="col">外部交易单号</th><th scope="col">收退款方式</th><th scope="col">备注 / 退款原因</th><th scope="col">记录时间</th><th scope="col" className="fact-actions-col">操作</th></tr></thead><tbody>{view.collectionFacts.map((fact, index) => <tr key={fact.fact_id} data-copilot-group={`第 ${index + 1} 笔 · ${collectionFactTypeLabel(fact.fact_type)} · ${formatMinor(fact.amount_minor, fact.currency)}`}><td><span className="fact-sequence">{index + 1}</span></td><th scope="row"><StatusBadge value={fact.fact_type} label={collectionFactTypeLabel(fact.fact_type)} /></th><td>{formatMinor(fact.amount_minor, fact.currency)}</td><td>{formatMinor(fact.net_effect_minor, fact.currency)}</td><td>{collectionFactTransactionReferenceLabel(view.collectionFacts, fact)}</td><td>{collectionMethodLabel(fact.method)}</td><td><CollectionFactNote fact={fact} /></td><td>{formatDateTime(fact.created_at)}</td><td><FactActions fact={fact} facts={view.collectionFacts} canRefund={enabledActions.has("RECORD_REFUND") && remainingRefundableMinor(view.collectionFacts, fact) > 0} canReverse={collectionFactCanReverse(view.collectionFacts, fact, enabledActions.has("REVERSE_FACT"))} disabled={orderActionsBlocked} onRefund={() => openForm("RECORD_REFUND", fact.fact_id)} onReverse={trigger => { reversalTrigger.current = trigger; openForm("REVERSE_FACT", fact.fact_id); }} /></td></tr>)}</tbody></table></div> : <EmptyState title={externalChannelFunds ? "渠道资金另有记录" : "尚无收退款记录"} detail={externalChannelFunds ? "渠道退款见上方“渠道成交与退款”；此处保留直接收款与冲销记录。" : "使用订单操作记录第一笔独立收款。"} />}</section>
+      <section id="order-funds" className="detail-section full-detail" aria-labelledby="facts-heading"><div className="section-title-row"><h2 id="facts-heading">收退款与冲销记录</h2><span>{itemCountLabel(view.collectionFacts.length)}</span></div>{view.collectionFacts.length ? <div className="table-region" role="region" aria-label="收退款与冲销记录表格" tabIndex={0}><table className="data-table compact-table"><thead><tr><th scope="col">序号</th><th scope="col">类型</th><th scope="col">金额</th><th scope="col">净影响</th><th scope="col">外部交易单号</th><th scope="col">收退款方式</th><th scope="col">备注 / 退款原因</th><th scope="col">记录时间</th><th scope="col" className="fact-actions-col">操作</th></tr></thead><tbody>{view.collectionFacts.map((fact, index) => <tr key={fact.fact_id} data-copilot-group={`第 ${index + 1} 笔 · ${collectionFactTypeLabel(fact.fact_type)} · ${formatMinor(fact.amount_minor, fact.currency)}`}><td><span className="fact-sequence">{index + 1}</span></td><th scope="row"><StatusBadge value={fact.fact_type} label={collectionFactTypeLabel(fact.fact_type)} /></th><td>{formatMinor(fact.amount_minor, fact.currency)}</td><td>{formatMinor(fact.net_effect_minor, fact.currency)}</td><td>{collectionFactTransactionReferenceLabel(view.collectionFacts, fact)}</td><td>{collectionMethodLabel(fact.method)}</td><td><CollectionFactNote fact={fact} /></td><td>{formatDateTime(fact.created_at)}</td><td><FactActions fact={fact} facts={view.collectionFacts} canRefund={enabledActions.has("RECORD_REFUND") && remainingRefundableMinor(view.collectionFacts, fact) > 0} canReverse={collectionFactCanReverse(view.collectionFacts, fact, enabledActions.has("REVERSE_FACT"))} disabled={orderActionsBlocked} onRefund={() => openForm("RECORD_REFUND", fact.fact_id)} onReverse={trigger => { reversalTrigger.current = trigger; openForm("REVERSE_FACT", fact.fact_id); }} /></td></tr>)}</tbody></table></div> : <EmptyState title={externalChannelFunds ? "渠道资金另有记录" : "尚无收退款记录"} detail={externalChannelFunds ? "渠道退款见上方“渠道成交与退款”；此处保留直接收款与冲销记录。" : emptyOrderFundsDetail(view.order.status, enabledActions, view.refundReconciliationAvailable === true, orderActionsBlocked)} />}</section>
 
       {view.amendments.some((amendment) => amendment.amendment_type === "MANAGE_ORDER_OCCUPANTS") ? <details className="detail-disclosure"><summary>同住人登记记录</summary><section className="detail-section full-detail" aria-labelledby="companion-history-heading">
         <div className="section-title-row"><h2 id="companion-history-heading">同住人登记记录</h2></div>
