@@ -2,6 +2,14 @@
 
 每个部署版本使用独立 Git 标签和 GitHub Release，优化说明与升级说明随代码保存。版本规则及发布步骤见 [发布约定](docs/releases/README.md)。
 
+## [1.39.1](https://github.com/qintopia-agent-studio/GreenPMS/compare/v1.39.0...v1.39.1) (2026-12-26)
+
+
+### Bug Fixes
+
+* **copilot:** 取消右侧留白，让岸岸头像可上下拖动并在房态拖选时让开 ([#204](https://github.com/qintopia-agent-studio/GreenPMS/issues/204)) ([3fa2cd4](https://github.com/qintopia-agent-studio/GreenPMS/commit/3fa2cd4567f34763c169cb990b7d2a5dc0002a01))
+* **web:** 优化秦岭门店侧栏与账号退出布局 ([#203](https://github.com/qintopia-agent-studio/GreenPMS/issues/203)) ([39f6878](https://github.com/qintopia-agent-studio/GreenPMS/commit/39f6878b2a255d3bf268d42d43a3ea67bf081710))
+
 ## [1.39.0](https://github.com/qintopia-agent-studio/GreenPMS/compare/v1.38.0...v1.39.0) (2026-12-26)
 
 
