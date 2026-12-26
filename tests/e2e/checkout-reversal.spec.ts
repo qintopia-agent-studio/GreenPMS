@@ -1,4 +1,5 @@
 import { paidQuotePolicyId } from "./quote-policy";
+import type { AvailabilityDto } from "../../apps/web/src/types";
 import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
 
 const propertyId = "prop_qintopia_demo";
@@ -31,9 +32,22 @@ async function command(request: APIRequestContext, commandType: string, input: R
   expect(receipt.businessCommitted, JSON.stringify(receipt)).toBe(true);
   return receipt.result as Record<string, unknown>;
 }
-async function setupOrder(request: APIRequestContext, inventoryUnitId: string, conversionPhone?: string) {
+async function setupOrder(request: APIRequestContext, preferredUnitId: string, conversionPhone?: string) {
+  // Earlier in-house journeys share this database. Check the entire original
+  // stay, including the nights the reversal will need to restore.
+  const arrivalDate = shiftDate(-2), departureDate = shiftDate(4);
+  const query = new URLSearchParams({ arrivalDate, departureDate, unitKind: "ROOM" });
+  const availability = await request.get(`/api/v1/properties/${propertyId}/availability?${query}`);
+  expect(availability.status(), await availability.text()).toBe(200);
+  const { units } = await availability.json() as AvailabilityDto;
+  const preferred = units.find(unit => unit.id === preferredUnitId);
+  const room = preferred?.available ? preferred
+    : units.find(unit => unit.available && unit.roomTypeCode === preferred?.roomTypeCode)
+      ?? (!conversionPhone ? units.find(unit => unit.available) : undefined);
+  expect(room, "available room eligible for the complete restored stay").toBeDefined();
+  const inventoryUnitId = room!.id;
   const response = await request.post("/api/v1/quotes", { headers: { "idempotency-key": crypto.randomUUID(), "x-correlation-id": crypto.randomUUID() }, data: { propertyId, inventoryUnitId, stayType: "TRANSIENT",
-    arrivalDate: shiftDate(-2), departureDate: shiftDate(4), pricingPolicyVersionId: await paidQuotePolicyId(request, propertyId, shiftDate(-2)) } });
+    arrivalDate, departureDate, pricingPolicyVersionId: await paidQuotePolicyId(request, propertyId, arrivalDate) } });
   expect(response.status(), await response.text()).toBe(200);
   const { quote } = await response.json();
   const created = await command(request, "CREATE_ORDER", { quoteId: quote.quoteId,

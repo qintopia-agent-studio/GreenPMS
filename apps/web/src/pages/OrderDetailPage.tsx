@@ -1256,7 +1256,7 @@ function StayCollectionConversionDialog({ view, members, membershipProducts, uni
   return <Modal title="升级会员" onClose={onClose} footer={null}>
     <form data-copilot="review" className="modal-form" onSubmit={submit} noValidate>
       <InlineError error={validationError} title="无法继续" />
-      {disabledReason ? <div className="form-field-note" role="status"><strong>当前暂不能升级会员</strong><span>{disabledReason}</span></div> : null}
+      {disabledReason ? <div className="form-field-note" role="status" data-copilot-blocker><strong>当前暂不能升级会员</strong><span>{disabledReason}</span></div> : null}
       <div className="form-grid form-grid-two">
         <label className="span-two">目标会员
           <select data-copilot="draft" value={memberId} onChange={(event) => { setMemberId(event.target.value); setValidationError(undefined); }} disabled={Boolean(disabledReason) || matchedMembers.length === 0} required>
@@ -1269,7 +1269,7 @@ function StayCollectionConversionDialog({ view, members, membershipProducts, uni
           </select>
         </label>
         {needsTemporaryRoom ? <div className="span-two form-field-note">
-          <label className="check-row"><input type="checkbox" checked={temporaryRoomConfirmed} onChange={(event) => { setTemporaryRoomConfirmed(event.target.checked); setValidationError(undefined); }} /><span>{multipleRoomSegments ? "确认前期其他房间属于临时安置" : "本次临时安排其他整房"}</span></label>
+          <label className="check-row"><input type="checkbox" aria-required="true" checked={temporaryRoomConfirmed} onChange={(event) => { setTemporaryRoomConfirmed(event.target.checked); setValidationError(undefined); }} /><span>{multipleRoomSegments ? "确认前期其他房间属于临时安置" : "本次临时安排其他整房"}</span></label>
           <span>{multipleRoomSegments ? "系统将按所选目标会员产品覆盖完整房间时间线，保留实际房间历史；以后仍按会员产品适用房型使用。本单续住或换房需另建订单。" : "保留当前房间，本次全部住宿夜数计入会员权益；以后仍按会员产品适用房型使用。本单续住或换房需另建订单。"}</span>
           <label>临时安排原因<input data-copilot="draft" value={temporaryRoomReason} onChange={(event) => { setTemporaryRoomReason(event.target.value); setValidationError(undefined); }} maxLength={200} required /></label>
         </div> : null}
@@ -1449,7 +1449,7 @@ function CompleteStayDialog({ view, draft, onClose, onSubmit }: {
               <label>收款人<input data-copilot="draft" value={cashCollector} onChange={(event) => { setCashCollector(event.target.value); setValidationError(undefined); }} required maxLength={200} data-testid="complete-stay-cash-collector" /></label>
               <label className="span-two">现金备注<textarea data-copilot="draft" rows={2} value={note} onChange={(event) => { setNote(event.target.value); setValidationError(undefined); }} required maxLength={1000} data-testid="complete-stay-cash-note" /></label>
             </> : <>
-              method === "WECOM" ? <ExternalPaymentPicker propertyId={view.order.property_id} value={transactionReference} amountMinor={Math.round(Number(amountYuan) * 100) || outstandingMinor} testId="complete-stay-transaction-reference" onChange={(reference, item) => { setTransactionReference(reference); if (item?.amountMinor) setAmountYuan(collectionAmountMinorToYuanInput(item.amountMinor)); setValidationError(undefined); }} /> : <label className="span-two">银行转账单号 / 流水号<input data-copilot="draft" value={transactionReference} onChange={(event) => { setTransactionReference(event.target.value); setValidationError(undefined); }} required maxLength={200} data-testid="complete-stay-transaction-reference" /></label>
+              {method === "WECOM" ? <ExternalPaymentPicker propertyId={view.order.property_id} value={transactionReference} amountMinor={Math.round(Number(amountYuan) * 100) || outstandingMinor} testId="complete-stay-transaction-reference" onChange={(reference, item) => { setTransactionReference(reference); if (item?.amountMinor) setAmountYuan(collectionAmountMinorToYuanInput(item.amountMinor)); setValidationError(undefined); }} /> : <label className="span-two">银行转账单号 / 流水号<input data-copilot="draft" value={transactionReference} onChange={(event) => { setTransactionReference(event.target.value); setValidationError(undefined); }} required maxLength={200} data-testid="complete-stay-transaction-reference" /></label>}
               <label className="span-two">备注（选填）<textarea data-copilot="draft" rows={2} value={note} onChange={(event) => { setNote(event.target.value); setValidationError(undefined); }} maxLength={1000} /></label>
             </>}
           </div>

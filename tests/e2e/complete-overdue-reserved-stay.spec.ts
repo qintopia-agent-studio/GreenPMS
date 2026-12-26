@@ -1,3 +1,4 @@
+import { enabledUi, runGuide } from "./assistant-guide";
 import { openQuickPopoverOrderDrawer } from "./quick-popover-helpers";
 import { expect, test, type Page, type TestInfo } from "@playwright/test";
 import type { AuthPrincipal, CommandEnvelope, CommandType, ReceiptDto, RoomStatusBoardDto } from "@qintopia/contracts";
@@ -351,6 +352,49 @@ test("完成住宿：已足额收款的逾期预订一次完成且不重复收�
       net_effect_minor: fixture.contractAmountMinor
     })
   ]);
+});
+
+test("岸岸只提示完成住宿当前所选收款方式的必填项，不代勾入住声明", async ({ page }, info) => {
+  await enabledUi(page);
+  await login(page);
+  await page.goto("/orders/" + incorrectFixture.orderId);
+  await page.getByTestId("complete-stay").click();
+  const form = page.getByRole("dialog", { name: "完成住宿", exact: true });
+  const recording = form.getByTestId("complete-stay-record-collection");
+  await recording.check();
+  let writes = 0;
+  page.on("request", request => {
+    if (request.method() === "POST" && request.url().includes("/command-previews")) writes++;
+  });
+  const reference = form.getByTestId("complete-stay-transaction-reference");
+  const method = form.getByLabel("收款方式");
+  const notice = page.locator(".assistant-messages .copilot-notice.copilot-progress");
+  const refresh = page.getByRole("button", { name: "继续帮我" });
+  await expect(reference).toHaveCount(1);
+  await expect(reference).toBeEnabled();
+  await expect(form).not.toContainText("WECOM");
+  await runGuide(page, "继续核对这笔住宿", () => ({ steps: [], note: "请核对" }));
+  await expect(notice).toContainText("企业微信交易单号", { timeout: 9000 });
+  await expect(notice).not.toContainText("银行转账");
+  await expect(notice).toContainText("请本人勾选");
+  await method.selectOption("BANK_TRANSFER");
+  await refresh.click();
+  await expect(reference).toHaveCount(1);
+  await expect(notice).toContainText("银行转账单号 / 流水号");
+  await expect(notice).not.toContainText("企业微信");
+  await page.screenshot({ path: info.outputPath("anan-bank-transfer.png"), scale: "css" });
+  await method.selectOption("CASH");
+  await refresh.click();
+  await expect(reference).toHaveCount(0);
+  await expect(notice).toContainText("收款人");
+  await expect(notice).toContainText("现金备注");
+  await expect(notice).not.toContainText("银行转账");
+  await recording.uncheck();
+  await refresh.click();
+  await expect(notice).toContainText("还有 2 项");
+  await expect(notice).not.toContainText("收款人");
+  await expect(form.getByTestId("complete-stay-confirmed")).not.toBeChecked();
+  expect(writes).toBe(0);
 });
 
 test("8.5：106 的零收款错误预订从标准 UI 受控补录并保留单条审计记录", async ({ page }, testInfo) => {

@@ -33,6 +33,7 @@ interface Task {
   layer: HTMLElement | undefined;
   lastControl?: HTMLElement;
   waitingFor?: HTMLElement;
+  waitingFields?: HTMLElement[];
 }
 export interface CopilotNotice {
   title: string;
@@ -53,6 +54,7 @@ function failure(error: unknown) {
     if (error.code === "VALIDATION_ERROR") return error.message;
     return "服务未能返回下一步，请检查连接和助手设置后重新描述任务。";
   }
+  if (error instanceof DOMException && error.name === "TimeoutError") return "核对账号或订单超时，请检查网络并刷新当前页面后再试。";
   if (error instanceof TypeError || error instanceof DOMException) return "页面请求中断，请检查网络和当前页面后再试。";
   return error instanceof Error && error.message ? error.message : changed;
 }
@@ -101,11 +103,13 @@ export function useCopilot(principal: PrincipalDto, propertyId: string, path: st
     onNotice(entry, replace);
   }
   function halted(reason: string) {
-    report("操作已停止", reason, "岸岸未代你提交。");
+    report("操作已停止", reason, "岸岸未代你提交。处理后可重新发起，或在页面手动办理。");
   }
   function blocked(task: Task, blocker: Blocker, replace = false) {
+    if (blocker.handoff) return report("请你核对", blocker.reason, "岸岸停在这里，未提交。");
     if (!blocker.fields) return halted(blocker.reason);
     task.waitingFor = blocker.scope;
+    task.waitingFields = blocker.fields.map(field => field.el);
     task.layer = activeLayer();
     task.lastPath = route.current;
     report("等你补充", blocker.reason, "补齐后点「继续帮我」。未提交。", true,
@@ -117,9 +121,9 @@ export function useCopilot(principal: PrincipalDto, propertyId: string, path: st
     const issue = pageBlocker(task.lastControl);
     if (!issue) return report("已补齐", "页面已没有待补充的项目。", "点「继续帮我」核对下一步。", true, undefined, true);
     if (issue.scope !== task.waitingFor) return halted(changed);
-    if (!issue.fields) return halted(issue.reason);
-    const label = notice?.fields?.[index];
-    const item = issue.fields.find(field => field.action + "「" + field.label + "」" === label);
+    if (!issue.fields) return blocked(task, issue, true);
+    // Two guests can have identical labels. Only focus the original field.
+    const item = issue.fields.find(field => field.el === task.waitingFields?.[index]);
     if (!item || issue.fields.length !== notice?.fields?.length) blocked(task, issue, true);
     if (!item) return;
     item.el.scrollIntoView({ block: "center", inline: "nearest" });
@@ -173,11 +177,6 @@ export function useCopilot(principal: PrincipalDto, propertyId: string, path: st
     const task: Task = prior ?? { plan, touched: manualEdits.current, done: [], lastPath: path, layer: activeLayer() };
     if (prior && (task.lastPath !== path || task.layer !== activeLayer() ||
       task.waitingFor && !task.waitingFor.isConnected)) return halted(changed);
-    if (prior && task.waitingFor) {
-      const issue = pageBlocker(task.lastControl);
-      if (issue) return issue.scope === task.waitingFor ? blocked(task, issue, true) : halted(changed);
-      delete task.waitingFor;
-    }
     taskRef.current = task;
     setNotice(undefined);
     setHistory([...task.done]);
@@ -200,8 +199,18 @@ export function useCopilot(principal: PrincipalDto, propertyId: string, path: st
       }
       throw new Error("等待页面响应超时，请在当前页面核对。");
     }
+    async function waitForPage() {
+      // A pricing request or late picker can change which fields are required.
+      await locate(() => {
+        const scope = activeLayer() ?? document.querySelector("#main-content");
+        return scope && ![...scope.querySelectorAll(
+          '.loading-block, .room-status-pricing-progress:not(.is-idle), [aria-busy="true"]'
+        )].some(el => !el.closest(".assistant-portal") && el.getClientRects().length);
+      }, 30000);
+    }
+    const readSignal = () => AbortSignal.any([signal, AbortSignal.timeout(30_000)]);
     async function authorize() {
-      const fresh = await api.me();
+      const fresh = await api.me(readSignal());
       signal.throwIfAborted();
       if (grants(fresh, propertyId) !== grants(principal, propertyId) || !fresh.propertyAccess[propertyId]) {
         throw new Error(accessChanged);
@@ -222,6 +231,7 @@ export function useCopilot(principal: PrincipalDto, propertyId: string, path: st
     async function execute(c: Control, step: Step, check?: () => unknown) {
       signal.throwIfAborted();
       if (task.done.length >= 32) throw new Error("本次操作已达 32 步，请核对已执行的步骤，再描述剩余任务。");
+      if (step.op === "click" && c.el.dataset.copilot === "review") await waitForPage();
       if (!current(c) || task.touched.has(c.el) && step.op === "fill") throw new Error(changed);
       task.lastControl = c.el;
       if (step.op === "click" && c.el.dataset.copilot === "review") {
@@ -293,7 +303,7 @@ export function useCopilot(principal: PrincipalDto, propertyId: string, path: st
     // executor. The mounted editor remains the authority for dates and pricing.
     async function extensionSteps(p: ExtensionPlan) {
       if (p.propertyId !== propertyId) throw new Error(changed);
-      const view = await api.order(p.orderId, signal);
+      const view = await api.order(p.orderId, readSignal());
       signal.throwIfAborted();
       if (!extensionEligible(view, p)) throw new Error(changed);
       if (!task.form) {
@@ -334,12 +344,7 @@ export function useCopilot(principal: PrincipalDto, propertyId: string, path: st
         setTarget(null);
         setProgress(task.done.length ? "正在核对页面变化，准备下一步" : "正在识别可用入口和表单");
         await pause(550);
-        await locate(() => {
-          const scope = activeLayer() ?? document.querySelector("#main-content");
-          return scope && ![...scope.querySelectorAll(
-            '.loading-block, .room-status-pricing-progress:not(.is-idle), [aria-busy="true"]'
-          )].some(el => !el.closest(".assistant-portal") && el.getClientRects().length);
-        }, 30000);
+        await waitForPage();
         const { controls, screen, next } = pageSnapshot(el => task.touched.has(el), task.done, offset);
         if (!controls.length) throw new Error("没有找到可用控件，请核对页面和权限。");
         const initialLayer = activeLayer(), initialUrl = location.href;
@@ -365,7 +370,10 @@ export function useCopilot(principal: PrincipalDto, propertyId: string, path: st
         for (const step of batch.steps) {
           const c = controls[step.id]!;
           await execute(c, step);
-          if (step.op === "point") return { reason: note || "请你核对并操作「" + c.label + "」。", pause: !!batch.pause };
+          if (step.op === "point") {
+            const reason = "已定位到「" + c.label + "」，请在页面核对。";
+            return { reason: note && !note.includes(c.label) ? reason + " " + note : note || reason, pause: !!batch.pause };
+          }
           if (step.op === "fill" && c.el.dataset.copilotView) continue rounds;
         }
         if (note && !["range", "click"].includes(batch.steps.at(-1)!.op)) return { reason: note, pause: !!batch.pause };
@@ -374,7 +382,17 @@ export function useCopilot(principal: PrincipalDto, propertyId: string, path: st
     }
     try {
       await authorize();
+      if (prior && task.waitingFor) {
+        await waitForPage();
+        signal.throwIfAborted();
+        if (task.layer !== activeLayer() || !task.waitingFor.isConnected) return halted(changed);
+        const issue = pageBlocker(task.lastControl);
+        if (issue) return issue.scope === task.waitingFor ? blocked(task, issue, true) : halted(changed);
+        delete task.waitingFor;
+        delete task.waitingFields;
+      }
       const result: OperationResult = plan.extension ? { reason: await extensionSteps(plan.extension) } : await pageSteps();
+      await waitForPage();
       signal.throwIfAborted();
       const issue = pageBlocker(task.lastControl);
       if (issue) return blocked(task, issue);
@@ -385,6 +403,7 @@ export function useCopilot(principal: PrincipalDto, propertyId: string, path: st
       const issue = pageBlocker(task.lastControl);
       const reason = failure(error);
       if (issue && !(error instanceof ApiError) && reason !== changed && reason !== accessChanged) {
+        if (issue.handoff) return blocked(task, issue);
         return blocked(task, { ...issue, reason: reason + " " + issue.reason });
       }
       halted(reason);

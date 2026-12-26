@@ -237,12 +237,12 @@ function HistoricalStayCorrectionsDialog({ propertyId, orders, inventoryUnits, d
         <label>查找已完成住宿<input data-copilot="draft" value={candidateSearch} maxLength={200} placeholder="姓名、房号或订单编号" onChange={(event) => setCandidateSearch(event.target.value)} /></label>
         <button data-copilot="open" type="button" className="button button-secondary" onClick={() => { setCandidateBefore(undefined); setCandidateQuery(candidateSearch.trim()); setSelectedOrderId(""); setCandidateRefresh((value) => value + 1); }}>查询住宿</button>
         <label className="span-two">加入已完成订单
-          <select data-copilot="draft" value={selectedOrderId} onChange={(event) => setSelectedOrderId(event.target.value)} disabled={page.loading}>
+          <select data-copilot="draft" aria-required={!rows.length} value={selectedOrderId} onChange={(event) => setSelectedOrderId(event.target.value)} disabled={page.loading}>
             <option value="">{page.loading ? "正在查询住宿" : "选择订单"}</option>
             {selectableOrders.map((order) => <option key={order.id} value={order.id}>{guestName((order.current_primary_guest ?? order.primary_guest_snapshot))} · {formatDate(order.arrival_date)} 至 {formatDate(order.departure_date)} · {order.current_unit_code ?? "房源未记录"}</option>)}
           </select>
         </label>
-        <button data-copilot="open" type="button" className="button button-secondary" onClick={addOrder} disabled={!selectedOrderId || page.loading}><Plus aria-hidden="true" size={16} />加入修改清单</button>
+        <button data-copilot="open" type="button" className="button button-secondary" onClick={addOrder} data-copilot-missing={!rows.length && selectedOrderId ? "加入修改清单" : undefined} disabled={!selectedOrderId || page.loading}><Plus aria-hidden="true" size={16} />加入修改清单</button>
       </div>
       <InlineError context="read" error={page.error || draftLoadError} title="住宿列表未能完整载入" />
       {page.error || draftLoadError ? <button data-copilot="open" type="button" className="button button-secondary" onClick={() => setCandidateRefresh((value) => value + 1)}>重试读取住宿</button> : null}

@@ -73,13 +73,14 @@ function TemplateEditor({
       <p>模板标题与字段来自微信公众平台，请按审核通过的字段名对应下方内容。</p>
       <label>
         微信模板 ID
-        <input data-copilot="draft" value={value.id} maxLength={160} onChange={(e) => change({ ...value, id: e.target.value })} />
+        <input data-copilot="draft" aria-required={Object.values(value.keys).some(key => !!key?.trim())} value={value.id} maxLength={160} onChange={(e) => change({ ...value, id: e.target.value })} />
       </label>
       <div className="wx-fields">
         {fields[kind].map((f) => (
           <label key={f}>
             {noticeFieldNames[f]}字段
             <input data-copilot="draft"
+              aria-required={!!value.id.trim() && f === (kind === "expiry" ? "expiry" : "status")}
               placeholder={examples[f]}
               value={value.keys[f] ?? ""}
               maxLength={32}
@@ -268,7 +269,7 @@ function Editor({ property }: { property: string }) {
             </div>
             <p>短信正文取自腾讯云审核模板，传入一个验证码。交互记录仅显示脱敏占位符。</p>
           </section>
-          <button className="button button-primary" disabled={busy}>
+          <button data-copilot-human className="button button-primary" disabled={busy}>
             {busy ? "正在发布…" : "发布设置"}
           </button>{" "}
           <Link to="/members/bookings?tab=history">查看交互记录</Link>

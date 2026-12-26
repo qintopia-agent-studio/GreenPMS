@@ -134,7 +134,7 @@ function BillReview({
     }
   }
   return (
-    <section aria-label={`流水 ${reference} 复核`}>
+    <section data-copilot-scope aria-label={`流水 ${reference} 复核`}>
       {error ? <InlineError error={error} title="未能核对复核申请" /> : null}
       {status?.mayRequest && (
         <>
@@ -148,7 +148,7 @@ function BillReview({
             <>
               <label>
                 {status.singleAdmin ? "指定复核人（可选）" : "指定复核人"}{" "}
-                <select data-copilot="draft" value={selected} onChange={(e) => setSelected(e.target.value)}>
+                <select data-copilot="draft" aria-required="true" value={selected} onChange={(e) => setSelected(e.target.value)}>
                   <option value="">请选择账号</option>
                   {status.reviewers.map((r) => (
                     <option key={r.id} value={r.id}>
@@ -160,7 +160,7 @@ function BillReview({
               <button
                 type="button"
                 className="button button-secondary"
-                disabled={blocked || saving || !selected}
+                data-copilot-human disabled={blocked || saving || !selected}
                 onClick={() => void nominate()}
               >
                 发起核销复核

@@ -390,7 +390,7 @@ function TokenSecretDialog({ operation, token, accessGrant, targets, callerAllow
           <SecretValue value={secret} />
           <label className="token-saved-confirmation"><input type="checkbox" checked={saved} onChange={(event) => setSaved(event.target.checked)} required /><span>我已安全保存一次性访问密钥；关闭后服务端无法找回。</span></label>
         </div>
-        <div className="form-actions"><button type="button" className="button button-secondary" onClick={onClose}>取消</button><button type="submit" className="button button-primary" disabled={!saved}>下一步</button></div>
+        <div className="form-actions"><button type="button" className="button button-secondary" onClick={onClose}>取消</button><button type="submit" data-copilot-human className="button button-primary" disabled={!saved}>下一步</button></div>
       </form>
     </Modal>
   );

@@ -53,8 +53,8 @@ function Editor({ entry, copy, rooms, draft, onSubmit, onClose }: { entry?: Memb
       </div>
       <fieldset className="membership-scope">
         <legend><span>适用房型</span><InfoHint label="适用房型说明" text="可选择多个房型，共享总夜数。整房与床位不能混选。" /></legend>
-        <div className="membership-scope-options">{rooms.types.filter(t=>t.active).map(t=><label key={t.code} className={`membership-scope-option${scope.includes(t.code) ? " is-selected" : ""}`}>
-          <input data-copilot="draft" type="checkbox" aria-label={`${t.name}（${t.saleMode==="ROOM"?"间夜":"床夜"}）`} checked={scope.includes(t.code)} onChange={e=>setScope(e.target.checked?[...scope,t.code]:scope.filter(code=>code!==t.code))}/>
+        <div className="membership-scope-options">{rooms.types.filter(t=>t.active).map((t, index)=><label key={t.code} className={`membership-scope-option${scope.includes(t.code) ? " is-selected" : ""}`}>
+          <input data-copilot="draft" type="checkbox" aria-label={`${t.name}（${t.saleMode==="ROOM"?"间夜":"床夜"}）`} data-copilot-missing={!scope.length && index === 0 ? "至少一个适用房型" : undefined} checked={scope.includes(t.code)} onChange={e=>setScope(e.target.checked?[...scope,t.code]:scope.filter(code=>code!==t.code))}/>
           <span>{t.name}</span><small>{t.saleMode==="ROOM"?"间夜":"床夜"}</small>
         </label>)}</div>
       </fieldset>

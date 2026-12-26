@@ -262,7 +262,7 @@ export const api = {
     const headers = commandHeaders(scope);
     return { idempotencyKey: headers["Idempotency-Key"], correlationId: headers["X-Correlation-ID"] };
   },
-  me: () => request<PrincipalDto>("/api/v1/me"),
+  me: (signal?: AbortSignal) => request<PrincipalDto>("/api/v1/me", signal ? { signal } : {}),
   accountManagement: (propertyId: string) => request<AccountManagementContext>(`/api/v1/account-management?${new URLSearchParams({ propertyId })}`),
   manageAccount: (body: AccountManagementRequest) => request<AccountManagementResult>("/api/v1/account-management", { method: "POST", body: JSON.stringify(body) }),
   memberDeletionPreview: (propertyId: string, memberId: string) => request<MemberDeletionPreview>(`/api/v1/members/${encodeURIComponent(memberId)}/deletion-preview?${new URLSearchParams({ propertyId })}`),

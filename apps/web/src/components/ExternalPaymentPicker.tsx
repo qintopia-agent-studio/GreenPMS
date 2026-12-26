@@ -121,10 +121,11 @@ function PaymentPicker({ propertyId, kind = "COLLECTION", value, onChange, amoun
     {allocationMode && "allocations" in item && item.allocations.length ? <details><summary>查看分配明细</summary><ul>{item.allocations.map(part => <li key={part.id}>订单 {part.orderId} · {formatMinor(part.amountMinor, "CNY")} · {part.released ? "已撤销分配" : "有效分配"}</li>)}</ul></details> : null}
     {!full ? <details><summary>查看编号</summary><code>{item.reference}</code></details> : null}
   </li>);
-  return <div className="external-payment-picker span-two" data-testid={testId ? `${testId}-picker` : undefined}>
+  return <div className="external-payment-picker span-two" aria-busy={!data && !failure} data-testid={testId ? `${testId}-picker` : undefined}>
     {data?.enabled ? <>
       <span className="external-payment-label" id={`${listId}-label`}>{title}</span>
-      <button data-copilot="open" type="button" className="external-payment-trigger" aria-labelledby={`${listId}-label`}
+      <button data-copilot="open" type="button" className="external-payment-trigger"
+        data-copilot-missing={!value && !billId ? title.replace(/^选择/, "") : undefined} aria-labelledby={`${listId}-label`}
         aria-expanded={open} aria-controls={listId} disabled={disabled} onClick={() => setOpen(!open)}>
         {selected && (selected.reference === value || selected.id === billId) ? paymentOptionText(selected) : value ? `已暂选 · ${value}` : billId ? "正在载入原选流水…" : "按付款人、金额和时间选择"}<span aria-hidden="true">⌄</span>
       </button>
@@ -139,7 +140,7 @@ function PaymentPicker({ propertyId, kind = "COLLECTION", value, onChange, amoun
         data-testid={testId} disabled={disabled || !data || failure} />
     </label>}
     {resolveFailure ? <p role="alert">暂时无法核实原选流水，填写内容已保留；核实前不能继续。<button data-copilot="open" type="button" className="button button-secondary button-small" onClick={() => setResolveAttempt(attempt => attempt + 1)}>重试原选流水</button></p> : null}
-    <small role="status">{failure ? "暂时无法读取流水，系统会自动重试。" : data?.enabled
+    <small role="status" data-copilot-blocker={failure || undefined}>{failure ? "暂时无法读取流水，系统会自动重试。" : data?.enabled
       ? data.synchronizationError ? "后台同步暂时延迟，已保存流水仍可查询。"
         : data.lastSyncedAt ? `同步至 ${formatDateTime(data.lastSyncedAt)}` : "正在进行首次同步。"
       : data ? "尚未启用流水同步，请填写真实单号。" : "正在读取收退款…"}</small>

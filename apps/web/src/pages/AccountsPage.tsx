@@ -176,7 +176,7 @@ function AccountActionDialog({ action, target, propertyId, onClose, onDone }: {
       <div className="form-actions">
         <button type="button" className="button button-secondary" disabled={busy} onClick={onClose}>取消</button>
         {checking && !pending.current ? <button type="button" className="button button-secondary" disabled={busy} onClick={() => setChecking(false)}>返回修改</button> : null}
-        <button type="submit" data-copilot={review} className={`button ${action === "DELETE_STAFF" || action === "DISABLE_STAFF" ? "button-danger" : "button-primary"}`} disabled={busy}>
+        <button type="submit" data-copilot={review} data-copilot-human={!review || undefined} className={`button ${action === "DELETE_STAFF" || action === "DISABLE_STAFF" ? "button-danger" : "button-primary"}`} disabled={busy}>
           {busy ? "正在处理..." : pending.current ? "核对并重试" : checking ? "确认执行" : "核对信息"}
         </button>
       </div>

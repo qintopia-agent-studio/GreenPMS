@@ -7,6 +7,7 @@ export interface Batch { steps: Step[]; note?: string; next?: true; pause?: true
 export interface ScreenOffset { control: Control; option: number }
 interface OfferedAction {
   op: Operation;
+  label?: string;
   clearable?: boolean;
   optionWindow?: { start: number; end: number };
 }
@@ -31,6 +32,9 @@ export function parseBatch(raw: string, controls: readonly OfferedAction[]): Bat
   for (const step of data.steps) {
     if (!step || !Number.isInteger(step.id) || seen.has(step.id)) throw invalid;
     const offered = controls[step.id];
+    if (offered?.op === "point" && offered.label && (step.op === "click" || step.op === "fill")) {
+      throw new Error("「" + offered.label + "」需要你亲自操作，请在页面核对后处理。");
+    }
     if (!offered || !["point", "hover", offered.op].includes(step.op) ||
       (step.op === "fill" && !validFill(offered, step.value)) ||
       (step.op === "range" && (typeof step.value !== "string" || !/^\d{4}-\d{2}-\d{2}\/\d{4}-\d{2}-\d{2}$/.test(step.value))) ||
@@ -91,6 +95,7 @@ function internal(el: HTMLElement) {
     && el.origin === location.origin && /^\/(?:orders(?:\/[^/]+)?|members(?:\/bookings)?|today|dashboard|settings(?:\/(?:rooms|memberships|accounts|tokens|ai|member-notifications))?)?$/.test(el.pathname);
 }
 function operation(el: HTMLElement, label: string): Operation {
+  if (el.hasAttribute("data-copilot-human")) return "point";
   if (el.dataset.copilot === "range" && el.matches(".room-status-day-track")) return "range";
   if (internal(el) || el.tagName === "SUMMARY") return "click";
   if (el instanceof HTMLButtonElement) {
@@ -135,18 +140,27 @@ export interface Blocker {
   scope: HTMLElement;
   reason: string;
   fields?: FieldIssue[];
+  handoff?: boolean;
+}
+
+function requiredField(el: Field) {
+  return el.required || el.getAttribute("aria-required") === "true";
 }
 
 function fieldIssue(el: HTMLElement): FieldIssue | undefined {
   if (!visible(el) || el.matches("[readonly],[type=hidden]")) return;
+  const choice = el.dataset.copilotMissing;
+  if (choice) return { el, label: clean(choice), action: el instanceof HTMLButtonElement && caption(el) === choice ? "点击" : "选择" };
   const native = field(el);
-  const required = native && el.required || el.getAttribute("aria-required") === "true";
+  const required = native && requiredField(el);
   const missing = native && (el.validity.valueMissing || required && (checkedField(el)
     ? el.type !== "radio" && !el.checked : !el.value.trim()));
   if (!missing && !(native && el.willValidate && !el.validity.valid) && !el.matches('[aria-invalid="true"]')) return;
   const label = caption(el) || "必填项";
   const group = clean(groupOf(el));
-  const action = !missing ? "检查" : el instanceof HTMLSelectElement || checkedField(el) ? "选择" : "填写";
+  const manual = operation(el, label) === "point";
+  const action = !missing ? "检查" : checkedField(el) && manual ? "请本人勾选"
+    : el instanceof HTMLSelectElement || checkedField(el) ? "选择" : manual ? "请你填写" : "填写";
   return { el, label: group && group !== label ? group + " · " + label : label, action };
 }
 
@@ -155,17 +169,34 @@ function fieldIssue(el: HTMLElement): FieldIssue | undefined {
 export function pageBlocker(target?: HTMLElement): Blocker | undefined {
   const layer = activeLayer();
   const quote = document.querySelector<HTMLElement>("#main-content .quote-workbench");
-  const context = layer ?? (quote && visible(quote) ? quote : undefined);
+  // An inline editor can replace its opener. Only use an explicitly active,
+  // unique editor when the previous control no longer identifies the section.
+  const active = [...document.querySelectorAll<HTMLElement>('#main-content [data-copilot-scope="active"]')].filter(visible);
+  const section = target?.isConnected ? target.closest<HTMLElement>("[data-copilot-scope]") : active.length === 1 ? active[0] : undefined;
+  const context = layer ?? (quote && visible(quote) ? quote : section);
   const form = target?.isConnected && (!context || context.contains(target))
     ? (target instanceof HTMLButtonElement ? target.form : target.closest("form")) : null;
   const scope = form ?? context;
   const area = context ?? scope ?? document.querySelector<HTMLElement>("#main-content");
   const recovery = area && [...area.querySelectorAll<HTMLElement>(".recovery-bar")].find(visible);
   if (recovery) return { scope: recovery, reason: "上一笔操作的结果尚未核清。请先在页面查询原结果，避免重复办理。" };
-  if (!scope) return;
+  // Page owners identify business rules which have no native form validity
+  // (e.g. a failed prerequisite read). Never simulate a submit to find them.
+  const reasonIn = (owner: HTMLElement, selector: string) => {
+    const node = [...owner.querySelectorAll<HTMLElement>(selector)].find(visible);
+    return node && clean(node.querySelector("p")?.innerText || node.innerText);
+  };
+  if (!scope) {
+    if (!area) return;
+    const error = reasonIn(area, '[role="alert"]:not(form *, dialog *)');
+    if (error) return { scope: area, reason: error };
+    return;
+  }
+  const prerequisite = reasonIn(scope, "[data-copilot-blocker]");
+  if (prerequisite) return { scope, reason: prerequisite };
   const fields: FieldIssue[] = [];
   const radios = new Set<string>();
-  for (const el of scope.querySelectorAll<HTMLElement>("input,textarea,select,[aria-invalid=true]")) {
+  for (const el of scope.querySelectorAll<HTMLElement>("input,textarea,select,[aria-invalid=true],[data-copilot-missing]")) {
     const issue = fieldIssue(el);
     if (!issue) continue;
     if (el instanceof HTMLInputElement && el.type === "radio" && el.name) {
@@ -174,14 +205,22 @@ export function pageBlocker(target?: HTMLElement): Blocker | undefined {
     }
     fields.push(issue);
   }
+  const message = reasonIn(context ?? scope, '[role="alert"]');
   if (fields.length) {
     const title = clean(context?.querySelector<HTMLElement>(".modal-header h2, .quote-workbench .eyebrow")?.innerText ?? "");
-    return { scope, fields, reason: title + "还有 " + fields.length + " 项待核对，点击下方可定位。" };
+    const reason = title + "还有 " + fields.length + " 项待核对。";
+    // A generic submit hint can mention fields that only apply after a choice.
+    const detail = fields.some(item => item.el.matches('[aria-invalid="true"]')) ? message : "";
+    return { scope, fields, reason: detail ? reason + " " + detail : reason };
   }
-  const alert = [...(context ?? scope).querySelectorAll<HTMLElement>('[role="alert"]')].find(visible);
-  if (alert) {
-    const message = clean(alert.querySelector("p")?.innerText || alert.innerText);
-    if (message) return { scope, reason: message };
+  if (message) return { scope, reason: message };
+  const handoff = [...(context ?? scope).querySelectorAll<HTMLButtonElement>(
+    "button.command-confirm-button, button[data-copilot-human]"
+  )].find(el => el.getClientRects().length && !el.closest("[hidden],[inert],.assistant-portal") && (!form || el.form === form || !el.form));
+  if (handoff) {
+    const action = "「" + caption(handoff) + "」";
+    if (handoff.disabled) return { scope, reason: action + "暂不可用，请核对页面条件和提示。" };
+    return { scope, handoff: true, reason: action + "需要你亲自操作。请先核对当前页面的内容和影响。" };
   }
   const disabled = [...(context ?? scope).querySelectorAll<HTMLButtonElement>('button[data-copilot="review"]:disabled')]
     .find(el => el.getClientRects().length && (!form || el.form === form));
@@ -234,7 +273,7 @@ export function pageSnapshot(locked: (el: HTMLElement) => boolean, done: string[
         ? { selected: el.matches('[aria-selected="true"],[aria-pressed="true"]') } : {}),
       ...(el.hasAttribute("aria-expanded") ? { expanded: el.getAttribute("aria-expanded") === "true" } : {}),
       ...(el.tagName === "SUMMARY" ? { expanded: el.parentElement?.hasAttribute("open") } : {}),
-      ...(field(el) && c.op === "fill" ? { kind: el.type, required: el.required,
+      ...(field(el) && c.op === "fill" ? { kind: el.type, required: requiredField(el),
         value: el instanceof HTMLSelectElement ? (el.value ? clean(el.selectedOptions[0]?.text ?? "") : "")
           : checkedField(el) || el.type === "date" ? c.original : c.original.trim() ? "已有内容" : "",
         options: options.length ? options : undefined } : {}) };

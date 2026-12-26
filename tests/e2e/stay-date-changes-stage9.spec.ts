@@ -406,8 +406,12 @@ test("4.2 desktop departure pricing stays stable across room-status polling", as
   const previewRequestsBeforePolling = datePreviewRequests;
   expect(previewRequestsBeforePolling).toBeGreaterThanOrEqual(1);
 
-  await roomStatusResponse(page, fixture.departureDay.arrivalDate, roomStatusTimelineDepartureDate(fixture.departureDay.arrivalDate));
-  await roomStatusResponse(page, fixture.departureDay.arrivalDate, roomStatusTimelineDepartureDate(fixture.departureDay.arrivalDate));
+  // An unchanged projection now receives revision checks, not full board reads.
+  for (let poll = 0; poll < 2; poll++) {
+    await page.waitForResponse(response => response.request().method() === "GET"
+      && new URL(response.url()).pathname === `/api/v1/properties/${propertyId}/room-status/sync`
+      && response.status() === 200);
+  }
   await expect(form.getByTestId("stay-date-price-preview")).toBeVisible();
   await expect(form.getByTestId("stay-date-price-loading")).toHaveCount(0);
   expect(datePreviewRequests).toBe(previewRequestsBeforePolling);

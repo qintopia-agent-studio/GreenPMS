@@ -352,6 +352,7 @@ export function createOrderSubmitBlockedReason(input: {
   temporaryOtherRoomReasonValid: boolean;
   channelRequired: boolean;
   pricingComplete: boolean;
+  pricingBlockedReason?: string | undefined;
   freeStayMissing: boolean;
 }): string | undefined {
   if (input.commandsBlocked) return input.blockedReason ?? "当前操作暂不可办理，请查看页面提示";
@@ -359,7 +360,7 @@ export function createOrderSubmitBlockedReason(input: {
   if (!input.guestsComplete) return "请补全每位住宿人的姓名和昵称";
   if (input.guestCount > input.occupancyCapacity) return "住宿人数超过当前房源可入住人数";
   if (input.temporaryOtherRoomConfirmed && !input.temporaryOtherRoomReasonValid) return "请填写临时安排其他房型的具体原因";
-  if (input.channelRequired && !input.pricingComplete) return "请补全渠道订单号、成交金额和价格差异说明";
+  if (input.channelRequired && !input.pricingComplete) return input.pricingBlockedReason ?? "请核对订单来源渠道和金额";
   if (input.freeStayMissing) return "请填写免费入住类型和具体原因";
   return undefined;
 }
@@ -450,17 +451,20 @@ export function createOrderPricingDraft(input: {
   const manualReasonRequired = input.bookingChannelCode === "WECOM"
     && differenceFromPolicyMinor !== undefined
     && differenceFromPolicyMinor !== 0;
+  const blockedReason = !input.bookingChannelCode ? "请选择订单来源渠道"
+    : targetCurrentContractAmountMinor === undefined || (externalChannel && !(targetCurrentContractAmountMinor > 0))
+      ? externalChannel ? "请填写有效的本单渠道应结金额" : "请填写有效的本单金额"
+    : externalChannel && !input.channelOrderReference.trim() ? "请填写渠道订单号"
+    : channelReasonRequired && !input.channelPriceDifferenceReason.trim() ? "请填写渠道价格差异说明"
+    : manualReasonRequired && !input.manualPriceAdjustmentReason.trim() ? "请填写人工调价原因"
+    : undefined;
   return {
     targetCurrentContractAmountMinor,
     differenceFromPolicyMinor,
     channelReasonRequired,
     manualReasonRequired,
-    complete: Boolean(input.bookingChannelCode)
-      && targetCurrentContractAmountMinor !== undefined
-      && (!externalChannel || targetCurrentContractAmountMinor > 0)
-      && (!externalChannel || Boolean(input.channelOrderReference.trim()))
-      && (!channelReasonRequired || Boolean(input.channelPriceDifferenceReason.trim()))
-      && (!manualReasonRequired || Boolean(input.manualPriceAdjustmentReason.trim()))
+    complete: blockedReason === undefined,
+    blockedReason
   };
 }
 
@@ -2080,6 +2084,7 @@ function QuoteWorkbench({
         temporaryOtherRoomReasonValid: Boolean(temporaryOtherRoomCreateOrderCommand({}, temporaryOtherRoomDraft.reason)),
         channelRequired: bookingChannelRequiredForStay(useMemberEntitlement, quote.stayType),
         pricingComplete: Boolean(paidPricingDraft?.complete),
+        pricingBlockedReason: paidPricingDraft?.blockedReason,
         freeStayMissing: quote.stayType === "FREE" && (!freeStayReason.trim() || !freeStayCategoryCode)
       })
     : undefined;
@@ -2293,7 +2298,7 @@ function QuoteWorkbench({
               </label>
               <label>会员档案
                 <select data-copilot="draft"
-                  value={quoteMemberId}
+                  aria-required="true" value={quoteMemberId}
                   onChange={(event) => {
                     const selectedMemberId = event.target.value;
                     setMemberId(selectedMemberId);
@@ -2317,7 +2322,7 @@ function QuoteWorkbench({
               <InlineError context="read" error={memberChoices.error} title="无法查找会员" />
               {memberChoices.error ? <button data-copilot="open" type="button" className="button button-secondary" onClick={memberChoices.retry}>重试查找</button> : null}
               {memberChoices.nextCursor ? <button data-copilot="open" type="button" className="button button-secondary" disabled={memberChoices.loading} onClick={memberChoices.loadMore}>加载更多会员</button> : null}
-              {!memberChoices.loading && !memberChoices.error && !memberProfiles.length ? <p role="status">未找到有本店住宿合同的会员，请更换关键词或先办理会员订单。</p> : null}
+              {!memberChoices.loading && !memberChoices.error && !memberProfiles.length ? <p role="status" data-copilot-blocker>未找到有本店住宿合同的会员，请更换关键词或先办理会员订单。</p> : null}
             </div> : null}
             {temporaryOtherRoomDraft.offer ? <TemporaryOtherRoomFields
               offer={temporaryOtherRoomDraft.offer}
@@ -2422,6 +2427,7 @@ function QuoteWorkbench({
                     <label>{bookingChannelCode === "WECOM" ? "本单金额" : "本单渠道应结金额（必填）"}
                       <input data-copilot="draft"
                         value={targetContractAmountYuan}
+                        aria-invalid={!!targetContractAmountYuan && !paidPricingDraft?.targetCurrentContractAmountMinor || undefined}
                         onChange={(event) => setTargetContractAmountYuan(event.target.value)}
                         inputMode="decimal"
                         placeholder="例如 277.20"
@@ -5994,7 +6000,10 @@ export function InventoryPage() {
     </>
   ) : null;
 
+  // The create dialog already owns a RoomStatusContext. Opening the same
+  // selection in a second native dialog would make the original controls inert.
   const desktopContextDrawerOpen = Boolean(renderedBoard
+    && !createSelectionOpen
     && !command
     && !isMobile
     && !desktopContextCollapsed
@@ -6359,7 +6368,7 @@ export function InventoryPage() {
           ) : null}
 
           {createSelectionOpen ? (
-            <Modal title="新建住宿或锁房" size={isMobile ? "mobile-fullscreen" : "wide"} onClose={() => setCreateSelectionOpen(false)} footer={null}>
+            <Modal title="新建住宿或锁房" size={isMobile ? "mobile-fullscreen" : "wide"} onClose={() => { setCreateSelectionOpen(false); setDesktopContextCollapsed(true); }} footer={null}>
               <RoomStatusContext
                 board={renderedBoard}
                 selectedUnit={selectedUnit}

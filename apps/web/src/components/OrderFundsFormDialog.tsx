@@ -119,10 +119,10 @@ function NormalOrderFundsFormDialog({ action, view, initialFactId, draft, editin
       <form data-copilot="review" className="modal-form" onSubmit={submit} noValidate>
         <InlineError error={validationError} title="无法继续" />
         {allocationEnabled || action === "RECORD_REFUND" ? <InlineError error={retainedError}/> : null}
-        {writeBlocked ? <p className="form-field-note" role="status">{writeBlockedReason}</p> : null}
+        {writeBlocked ? <p className="form-field-note" role="status" data-copilot-blocker>{writeBlockedReason}</p> : null}
         <div className="form-grid form-grid-two">
           {action === "RECORD_REFUND" && refundableCollections.length === 0 ? (
-            <div className="span-two form-field-note" role="status">
+            <div className="span-two form-field-note" role="status" data-copilot-blocker>
               <strong>该订单当前没有可退款的收款记录</strong>
               <span>{onReconcile ? "如果原收款和退款均已实际发生，可在这里一起补齐。" : "需要先有未被冲销、且仍有可退余额的原收款，才能登记退款。"}</span>
             </div>

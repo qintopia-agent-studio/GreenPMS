@@ -71,7 +71,7 @@ function Decision({
     }
   }
   return (
-    <div className="wx-decision">
+    <div className="wx-decision" data-copilot-scope="active" aria-busy={units === undefined && !error}>
       {units === undefined && !error && <p>正在核对全程可用房源…</p>}
       {error && (
         <p role="alert">
@@ -86,7 +86,7 @@ function Decision({
           {units.length ? (
             <label>
               分配房间或床位
-              <select data-copilot="draft" value={unit} onChange={(e) => setUnit(e.target.value)}>
+              <select data-copilot="draft" aria-required={!decline} value={unit} onChange={(e) => setUnit(e.target.value)}>
                 <option value="">请选择</option>
                 {units.map((u) => (
                   <option key={u.id} value={u.id}>
@@ -96,9 +96,9 @@ function Decision({
               </select>
             </label>
           ) : (
-            <p>所选日期暂无全程可用的房间或床位。</p>
+            <p data-copilot-blocker={!decline || undefined}>所选日期暂无全程可用的房间或床位。</p>
           )}
-          <button className="button button-primary" disabled={busy || !unit} onClick={() => void decide("CONFIRM")}>
+          <button className="button button-primary" data-copilot-human={!decline || undefined} disabled={busy || !unit} onClick={() => void decide("CONFIRM")}>
             确认排房并建单
           </button>
         </>
@@ -106,7 +106,7 @@ function Decision({
       {decline ? (
         <>
           <p>确认将这次预订标记为「未能安排」并按通知设置告知会员？</p>
-          <button className="button" disabled={busy} onClick={() => void decide("DECLINE")}>
+          <button className="button" data-copilot-human disabled={busy} onClick={() => void decide("DECLINE")}>
             确认未能安排
           </button>
           <button data-copilot="open" className="button" disabled={busy} onClick={() => setDecline(false)}>

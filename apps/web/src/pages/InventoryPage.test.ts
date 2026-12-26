@@ -788,7 +788,12 @@ describe("CREATE_QUOTE request lifecycle", () => {
       channelPriceDifferenceReason: "",
       manualPriceAdjustmentReason: ""
     };
-    expect(createOrderPricingDraft({ ...base, targetAmountYuan: "" })).toMatchObject({ complete: false });
+    expect(createOrderPricingDraft({ ...base, bookingChannelCode: "", targetAmountYuan: "" }))
+      .toMatchObject({ complete: false, blockedReason: "请选择订单来源渠道" });
+    expect(createOrderPricingDraft({ ...base, targetAmountYuan: "" }))
+      .toMatchObject({ complete: false, blockedReason: "请填写有效的本单渠道应结金额" });
+    expect(createOrderPricingDraft({ ...base, channelOrderReference: " ", targetAmountYuan: "1000" }))
+      .toMatchObject({ complete: false, blockedReason: "请填写渠道订单号" });
     expect(createOrderPricingDraft({ ...base, targetAmountYuan: "0" })).toMatchObject({ complete: false });
     expect(createOrderPricingDraft({ ...base, targetAmountYuan: "850.00" })).toMatchObject({
       targetCurrentContractAmountMinor: 85_000,
@@ -798,6 +803,7 @@ describe("CREATE_QUOTE request lifecycle", () => {
     });
     expect(createOrderPricingDraft({ ...base, targetAmountYuan: "840.00" })).toMatchObject({
       channelReasonRequired: true,
+      blockedReason: "请填写渠道价格差异说明",
       complete: false
     });
     expect(createOrderPricingDraft({ ...base, targetAmountYuan: "840.00", channelPriceDifferenceReason: "平台活动" })).toMatchObject({
@@ -815,7 +821,7 @@ describe("CREATE_QUOTE request lifecycle", () => {
       manualPriceAdjustmentReason: ""
     };
     expect(createOrderPricingDraft({ ...base, targetAmountYuan: "1000.00" })).toMatchObject({ manualReasonRequired: false, complete: true });
-    expect(createOrderPricingDraft({ ...base, targetAmountYuan: "950.00" })).toMatchObject({ manualReasonRequired: true, complete: false });
+    expect(createOrderPricingDraft({ ...base, targetAmountYuan: "950.00" })).toMatchObject({ manualReasonRequired: true, complete: false, blockedReason: "请填写人工调价原因" });
     expect(createOrderPricingDraft({ ...base, targetAmountYuan: "950.00", manualPriceAdjustmentReason: "协议优惠" })).toMatchObject({ manualReasonRequired: true, complete: true });
     for (const targetAmountYuan of ["0", "0.00"]) {
       expect(createOrderPricingDraft({ ...base, targetAmountYuan, manualPriceAdjustmentReason: "合付款在另一单" }))
