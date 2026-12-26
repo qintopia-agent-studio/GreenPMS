@@ -247,3 +247,7 @@
 - source_spec: 用户确认桌面侧栏 B2「秦岭日出」方案。
   summary: 已实现，待反馈。保持展开 176px、折叠 60px，长账号换行，移除侧栏可写／只读提示，退出登录独立成行并与账号右对齐。权限和退出流程未变。
   evidence: 本地模拟门店切换、折叠、退出回调和手机布局检查，截图在主目录 .local-workspace/sidebar-design/B2.png 和 B2-long.png。
+
+- source_spec: 用户确认侧栏 A 方案，展开 176 px、收拢 60 px。
+  summary: B 级 UI 已实现，待反馈。桌面展开显示彩色横标、PMS 和版本链接，收拢保留山形 Q，移动端显示完整横标。保留原折叠状态和导航权限。
+  evidence: 使用本地示例门店渲染 AppShell，核对两种宽度、折叠切换、刷新记忆和 320 px 手机顶栏。截图保存在 .local-workspace/actual.png。

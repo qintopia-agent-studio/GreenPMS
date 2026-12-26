@@ -445,27 +445,53 @@ textarea:focus-visible {
   min-width: 0;
 }
 
-.sidebar-brand-compact {
-  display: none;
+/* 9-0 原图 1376 × 768。横标和山形 Q 共用同一比例，只改变可见宽度。 */
+.sidebar-wordmark {
+  width: 116px;
+  height: 34px;
+  margin-left: 5px;
+  background: url("./qintopia-wordmark.png") -19.6px -25.2px / 154px auto no-repeat;
+  mix-blend-mode: multiply;
 }
 
 .sidebar-toggle {
   flex: 0 0 auto;
+  width: 32px;
+  min-width: 32px;
+  border-radius: 50%;
 }
 
-.sidebar-is-collapsed .sidebar-brand-row {
-  flex-direction: column;
-  gap: 6px;
-  margin-bottom: 12px;
+@media (min-width: 861px) {
+  .sidebar-brand-row {
+    position: relative;
+    min-height: 56px;
+  }
+
+  .sidebar-is-collapsed .sidebar-brand-identity {
+    margin: 0 auto;
+    padding-bottom: 16px;
+  }
+
+  .sidebar-is-collapsed .sidebar-wordmark {
+    width: 34px;
+    margin: 0;
+  }
+
+  .sidebar-is-collapsed .sidebar-toggle {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    align-items: flex-end;
+    border-radius: 8px;
+  }
+
+  .sidebar-is-collapsed .sidebar-toggle:hover:not(:disabled) {
+    background: transparent;
+    color: var(--brand);
+  }
 }
 
-.sidebar-is-collapsed .sidebar-brand {
-  justify-content: center;
-  padding: 0;
-}
-
-.sidebar-is-collapsed .sidebar-brand-full,
-.sidebar-is-collapsed .sidebar-brand-product,
 .sidebar-is-collapsed .nav-link span,
 .sidebar-is-collapsed .sidebar-property select,
 .sidebar-is-collapsed .sidebar-property-chevron,
@@ -473,10 +499,6 @@ textarea:focus-visible {
 .sidebar-is-collapsed .sidebar-user strong,
 .sidebar-is-collapsed .sidebar-user span {
   display: none;
-}
-
-.sidebar-is-collapsed .sidebar-brand-compact {
-  display: inline;
 }
 
 .sidebar-is-collapsed .primary-navigation .nav-link {
@@ -500,9 +522,16 @@ textarea:focus-visible {
   gap: 4px;
 }
 
+.application-version span {
+  color: #067ba5;
+  font-weight: 700;
+  letter-spacing: 1px;
+  margin-right: 3px;
+}
+
 .application-version {
   align-self: flex-start;
-  margin-left: 6px;
+  margin: 3px 0 0 40px;
   color: var(--muted);
   font-size: 10px;
   font-weight: 500;
@@ -4424,7 +4453,7 @@ pre {
   .sidebar-is-collapsed .application-version {
     display: block;
     align-self: flex-start;
-    margin-left: 0;
+    margin: 0 0 0 27px;
     line-height: 12px;
   }
 
@@ -4435,12 +4464,14 @@ pre {
     margin: 0;
   }
 
-  .sidebar-is-collapsed .sidebar-brand-full,
-  .sidebar-is-collapsed .sidebar-brand-product {
-    display: inline;
+  .sidebar-wordmark {
+    width: 93px;
+    height: 27px;
+    margin: 0;
+    background-size: 123px auto;
+    background-position: -15.7px -20.1px;
   }
 
-  .sidebar-is-collapsed .sidebar-brand-compact,
   .sidebar-toggle {
     display: none;
   }
