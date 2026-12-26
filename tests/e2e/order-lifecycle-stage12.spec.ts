@@ -272,7 +272,7 @@ test("4.5 overdue reserved order stays visible and can be checked in late withou
   const row = page.locator(".queue-row").filter({ hasText: stay.nickname });
   await expect(row).toBeVisible();
   await expect(row).not.toContainText(stay.orderId);
-  await row.getByRole("link", { name: "查看" + fixture.noShow.nickname + "的异常订单", exact: true }).click();
+  await row.getByRole("link", { name: "查看" + stay.nickname + "的异常订单", exact: true }).click();
   await expect(page.getByRole("heading", { name: stay.nickname, exact: true })).toBeVisible({ timeout: 30_000 });
   await expect(page.getByRole("button", { name: "入住", exact: true })).toBeVisible();
   await expect(page.getByRole("button", { name: "调整住宿日期", exact: true })).toBeVisible();

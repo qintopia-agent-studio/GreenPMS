@@ -2597,6 +2597,15 @@ thead .sticky-column {
   box-shadow: 0 -1px 0 var(--border);
 }
 
+/* Keep unfinished fields accessible. Pin the review action only once usable. */
+.room-status-write-drawer .guest-section > .full-width:disabled {
+  position: static;
+}
+
+.room-status-write-drawer .guest-section :is(input, select, textarea) {
+  scroll-margin-block-end: 64px;
+}
+
 body:has(.modal-mobile-fullscreen[open]) {
   overflow: hidden;
 }

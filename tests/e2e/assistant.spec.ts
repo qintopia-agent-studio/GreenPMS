@@ -663,7 +663,7 @@ for (const incomplete of [false, true]) test(incomplete
   await page.locator(".copilot-plan button").click();
   if (incomplete) {
     const notice = page.locator(".assistant-messages .copilot-notice.copilot-progress");
-    await expect(notice).toContainText("还有 2 项", { timeout: 32000 });
+    await expect(notice).toContainText(/(创建订单|办理住宿)还有 2 项/, { timeout: 32000 });
     await expect(notice).toContainText("补齐后点「继续帮我」");
     await expect(notice.locator("li button")).toHaveCount(2);
     const nickname = page.getByTestId("primary-guest-nickname");
@@ -685,6 +685,8 @@ for (const incomplete of [false, true]) test(incomplete
     expect(round).toBe(4);
     await notice.getByRole("button", { name: /选择.*订单来源渠道/ }).click();
     await expect(channel).toBeFocused();
+    await expect(channel).toBeInViewport({ ratio: 1 });
+    await channel.click({ trial: true });
     await channel.selectOption("WECOM");
     await button("继续帮我").click();
     await expect(notice).toContainText("请核对报价");

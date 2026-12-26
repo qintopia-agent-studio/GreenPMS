@@ -175,8 +175,8 @@ export function pageBlocker(target?: HTMLElement): Blocker | undefined {
     fields.push(issue);
   }
   if (fields.length) {
-    const title = clean(context?.querySelector<HTMLElement>(".modal-header h2, #quote-heading")?.innerText ?? "");
-    return { scope, fields, reason: title + "还有 " + fields.length + " 项需要你补充，请核对。" };
+    const title = clean(context?.querySelector<HTMLElement>(".modal-header h2, .quote-workbench .eyebrow")?.innerText ?? "");
+    return { scope, fields, reason: title + "还有 " + fields.length + " 项待核对，点击下方可定位。" };
   }
   const alert = [...(context ?? scope).querySelectorAll<HTMLElement>('[role="alert"]')].find(visible);
   if (alert) {

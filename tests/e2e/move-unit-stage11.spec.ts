@@ -461,18 +461,19 @@ test("4.4 room status selects every visible segment of the same Stay", async ({ 
   await moved.click();
   await expect(first).toHaveClass(/is-stay-selected/);
   await expect(moved).toHaveClass(/is-stay-selected/);
-  const closeQuickPopover = page.getByRole("button", { name: "关闭快捷操作", exact: true });
-  if (await closeQuickPopover.isVisible()) await closeQuickPopover.click();
+  const orderDrawer = page.getByRole("dialog", { name: "订单详情", exact: true });
+  const closeDrawer = orderDrawer.getByRole("button", { name: "关闭", exact: true }).first();
+  await expect(orderDrawer).toContainText(stay.nickname, { timeout: 30_000 });
+  await closeDrawer.click();
+  await expect(orderDrawer).toBeHidden();
   await expect(first).toHaveClass(/is-stay-selected/);
   await expect(moved).toHaveClass(/is-stay-selected/);
-  const openSelection = page.getByRole("button", { name: "打开选中对象上下文", exact: true });
-  if (await openSelection.isVisible()) {
-    await openSelection.click();
-    await expect(first).toHaveClass(/is-stay-selected/);
-    await expect(moved).toHaveClass(/is-stay-selected/);
-    await page.getByRole("dialog", { name: "选中对象上下文", exact: true })
-      .getByRole("button", { name: "关闭", exact: true }).first().click();
-  }
+  await page.getByRole("button", { name: "打开订单详情", exact: true }).click();
+  await expect(orderDrawer).toContainText(stay.nickname, { timeout: 30_000 });
+  await expect(first).toHaveClass(/is-stay-selected/);
+  await expect(moved).toHaveClass(/is-stay-selected/);
+  await closeDrawer.click();
+  await expect(orderDrawer).toBeHidden();
   let visibleSegments = 0;
   for (let date = stay.arrivalDate; date < stay.departureDate; date = addDays(date, 1)) {
     const unitId = date < stay.effectiveDate ? stay.source.id : stay.target.id;

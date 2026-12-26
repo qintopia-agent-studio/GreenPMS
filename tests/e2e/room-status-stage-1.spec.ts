@@ -574,7 +574,16 @@ test.describe("第 1 步 / 阶段 1 自动报价", () => {
         quoteResponseSettled();
       }, { times: 1 });
 
+      // With other journeys in the same database the first free unit can be
+      // a bed in a partly occupied room. Reveal that row before selecting it.
+      const parent = board.rooms.find(room => room.children.some(bed => bed.id === unit.id));
+      if (parent) {
+        const toggle = roomRow(page, parent.id).getByRole("button", { name: /展开.*床位|收起.*床位/ });
+        if (await toggle.getAttribute("aria-expanded") === "false") await toggle.click();
+        await expect(toggle).toHaveAttribute("aria-expanded", "true");
+      }
       const cell = roomCell(page, unit.id, scenario.arrivalDate);
+      await expect(cell).toBeVisible();
       await cell.scrollIntoViewIfNeeded();
       if (scenario.departureDate === addDays(scenario.arrivalDate, 1)) {
         await cell.focus();

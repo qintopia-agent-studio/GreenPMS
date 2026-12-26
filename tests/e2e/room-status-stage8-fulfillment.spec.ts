@@ -201,9 +201,14 @@ async function showFixtureRange(page: Page) {
 }
 
 async function filterRoomStatus(page: Page, search: string, arrivalDate: string, departureDate: string) {
-  const loaded = roomStatusResponse(page, arrivalDate, departureDate, search);
-  await page.getByLabel("搜索房间或床位", { exact: true }).fill(search);
-  await loaded;
+  const field = page.getByLabel("搜索房间或床位", { exact: true });
+  // Restoring the room status page can already restore this exact filter.
+  if (await field.inputValue() !== search) {
+    const loaded = roomStatusResponse(page, arrivalDate, departureDate, search);
+    await field.fill(search);
+    await loaded;
+  }
+  await expect(field).toHaveValue(search);
   await expect(page.getByTestId("room-status-range-loading")).toBeHidden({ timeout: 30_000 });
   await expect(page.locator(".room-status-stale-notice")).toHaveCount(0, { timeout: 30_000 });
 }
