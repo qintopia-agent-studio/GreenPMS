@@ -1,26 +1,46 @@
 .assistant-sidebar-slot { display: flex; align-items: center; }
 .assistant-trigger { position: relative; display: flex; align-items: center; gap: 8px; width: 100%; min-height: 44px; padding: 6px 0; border: 0; border-radius: 10px; background: transparent; color: var(--brand); text-align: left; }
-.anan { display: block; width: 52px; height: 52px; flex: none; overflow: visible; }
+.anan { display: block; width: 48px; height: 48px; flex: none; border: 2px solid var(--surface); border-radius: 50%; background: var(--brand-soft); box-shadow: 0 2px 8px rgba(17,69,54,.12); }
 .anan-greeting { position: relative; display: grid; justify-items: start; gap: 1px; line-height: 1.4; }
 .anan-greeting strong { font-size: 14px; font-weight: 650; }
 .anan-greeting small { font-size: 12px; color: var(--muted); }
-.assistant-sidebar-slot .anan-greeting { padding: 5px 8px 5px 10px; border-radius: 12px 12px 12px 3px; background: var(--surface); box-shadow: 0 1px 3px #163f3212; transition: transform .2s ease; }
+.assistant-sidebar-slot .anan-greeting { padding: 5px 8px 5px 10px; border-radius: 12px 12px 12px 3px; background: var(--surface); box-shadow: 0 1px 3px #163f3212; }
 .assistant-sidebar-slot .anan-greeting::before { content: ""; position: absolute; left: -5px; bottom: 7px; border: solid transparent; border-width: 5px 6px 0 0; border-right-color: var(--surface); }
-.assistant-trigger:is(:hover, :focus-visible) .anan-greeting { transform: translateY(-2px); }
+.assistant-trigger[data-waiting="true"] .anan { outline: 2px solid #b85b12; }
 .assistant-trigger[data-waiting="true"]::after { content: ""; position: absolute; top: 3px; left: 28px; width: 10px; height: 10px; border-radius: 50%; background: #c25b11; border: 2px solid var(--surface); }
-.anan-head { transform-origin: 48px 61px; transition: transform .24s ease; }
-.assistant-trigger:is(:hover, :focus-visible) .anan-head { transform: translateY(-3px) rotate(-8deg); }
-.anan-eyes { transform-origin: 48px 44px; }
-@keyframes anan-blink { 0%, 42%, 46%, 100% { transform: scaleY(1); } 44% { transform: scaleY(.08); } }
 @media (prefers-reduced-motion: no-preference) {
-  .assistant-trigger .anan-eyes { animation: anan-blink 5.4s ease-in-out infinite; }
-}
-@media (prefers-reduced-motion: reduce) {
-  .assistant-trigger:is(:hover, :focus-visible) :is(.anan-head, .anan-greeting) { transition: none; transform: none; }
+  .assistant-trigger .anan { transition: transform .18s ease, box-shadow .18s ease; }
+  .assistant-trigger:is(:hover, :focus-visible) .anan { transform: translateY(-2px) scale(1.06); box-shadow: 0 4px 14px rgba(17,69,54,.2); }
 }
 .sidebar-is-collapsed .assistant-sidebar-slot .assistant-trigger { justify-content: center; padding: 0; }
 .sidebar-is-collapsed .assistant-sidebar-slot .anan-greeting { display: none; }
 .sidebar-is-collapsed .assistant-sidebar-slot .anan, .assistant-trigger-compact .anan, .assistant-trigger-mobile .anan { width: 38px; height: 38px; }
+/* Keep the portrait outside the calendar hit area. Narrow workspaces use the
+   existing navigation rail or mobile header, and dialogs have a local trigger. */
+@media (min-width: 1200px) {
+  .app-shell:has(.assistant-sidebar-slot [aria-expanded="false"]) .main-content { padding-right: 68px; }
+  .sidebar-utilities > .assistant-sidebar-slot:has([aria-expanded="false"]) {
+    position: fixed;
+    right: 10px;
+    bottom: 24dvh;
+    min-height: 0;
+    border: 0;
+  }
+  .assistant-sidebar-slot .assistant-trigger[aria-expanded="false"] { width: 48px; padding: 0; border-radius: 50%; }
+  .assistant-sidebar-slot .assistant-trigger[aria-expanded="false"] .anan { width: 48px; height: 48px; }
+  .assistant-sidebar-slot .assistant-trigger[aria-expanded="false"] .anan-greeting {
+    position: absolute;
+    right: 58px;
+    padding: 8px 12px;
+    white-space: nowrap;
+    pointer-events: none;
+    border-radius: 12px 12px 3px;
+    box-shadow: 0 3px 14px #17342b20;
+    display: none;
+  }
+  .assistant-sidebar-slot .assistant-trigger[aria-expanded="false"]:is(:hover, :focus-visible) .anan-greeting { display: grid; }
+  .assistant-sidebar-slot .assistant-trigger[aria-expanded="false"] .anan-greeting::before { left: auto; right: -5px; transform: scaleX(-1); }
+}
 .assistant-trigger-mobile { display: none; }
 .assistant-trigger-compact { width: 44px; margin-left: auto; padding: 0; justify-content: center; flex-shrink: 0; }
 .anan-title .anan { width: 32px; height: 32px; }
@@ -34,8 +54,15 @@
 .assistant-header > div:first-child { color: var(--brand); }
 .assistant-messages { overflow-y: auto; overscroll-behavior: contain; flex: 1; min-height: 0; padding: 24px 18px; }
 .assistant-welcome { padding-top: 12px; }
-.assistant-welcome > svg { color: var(--brand); margin-bottom: 16px; }
-.assistant-welcome h2 { margin-bottom: 10px; }
+.anan-intro { display: flex; gap: 12px; align-items: center; margin-bottom: 14px; }
+.anan-intro .anan { width: 64px; height: 64px; }
+.anan-intro h2 { margin: 0; font-size: 21px; letter-spacing: 0; }
+.anan-title small:only-child { display: block; font-size: 14px; font-weight: 600; color: var(--brand); }
+@media (max-width: 860px) {
+  .anan-intro { margin-bottom: 6px; }
+  .anan-intro .anan { width: 44px; height: 44px; }
+  .anan-intro h2 { font-size: 18px; }
+}
 .assistant-welcome p { color: var(--muted); line-height: 1.7; }
 .assistant-suggestions { display: grid; gap: 8px; margin-top: 20px; }
 .assistant-suggestions button { display: grid; grid-template-columns: minmax(0, 1fr) 16px; align-items: center; gap: 12px; padding: 12px; text-align: left; background: var(--surface); border: 1px solid var(--border); border-radius: 5px; color: var(--text); transition: background-color 160ms ease, border-color 160ms ease; }

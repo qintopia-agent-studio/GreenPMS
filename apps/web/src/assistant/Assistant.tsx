@@ -280,7 +280,10 @@ export function AssistantProvider({ children }: { children: ReactNode }) {
         if (event.shiftKey && document.activeElement === controls[0]) { event.preventDefault(); controls.at(-1)?.focus(); }
       }
     }}>
-      <header className="assistant-header"><div className="anan-title"><Anan /><strong>岸岸</strong><small>PMS Copilot</small></div><div><button type="button" className="icon-button" disabled={copilot.running} aria-label="新建对话" title="新建对话" onClick={newConversation}><Plus size={18} /></button>{settings?.canManage ? <button type="button" className="icon-button" disabled={copilot.running} aria-label="模型设置" title="模型设置" onClick={() => { if (dialogOpen) { setError("请先完成或取消当前表单，再打开模型设置。"); return; } navigate("/settings/ai"); }}><Settings size={18} /></button> : null}<button type="button" className="icon-button" aria-label="关闭 AI 助手" onClick={close}><X size={19} /></button></div></header>
+      <header className="assistant-header"><div className="anan-title">
+        {messages.length ? <><Anan /><strong>岸岸</strong></> : null}
+        <small>PMS Copilot</small>
+      </div><div><button type="button" className="icon-button" disabled={copilot.running} aria-label="新建对话" title="新建对话" onClick={newConversation}><Plus size={18} /></button>{settings?.canManage ? <button type="button" className="icon-button" disabled={copilot.running} aria-label="模型设置" title="模型设置" onClick={() => { if (dialogOpen) { setError("请先完成或取消当前表单，再打开模型设置。"); return; } navigate("/settings/ai"); }}><Settings size={18} /></button> : null}<button type="button" className="icon-button" aria-label="关闭 AI 助手" onClick={close}><X size={19} /></button></div></header>
       {copilot.running ? <div className="copilot-progress">
         <div role="status">
           <strong>岸岸正在帮你操作</strong>
@@ -297,10 +300,10 @@ export function AssistantProvider({ children }: { children: ReactNode }) {
         readingPosition.current = el.scrollTop;
         followResponse.current = el.scrollHeight - el.scrollTop - el.clientHeight < 60;
       }}>
-        {!messages.length ? <div className="assistant-welcome"><h2>你好，我是岸岸</h2>
+        {!messages.length ? <div className="assistant-welcome"><div className="anan-intro"><Anan /><h2>你好，我是岸岸</h2></div>
           <button type="button" className="button button-primary copilot-invite" disabled={!settings?.enabled || busy}
             onClick={() => { setDraft(value => value || "帮我操作，"); inputRef.current?.focus(); }}>
-            <Sparkles size={16} />帮我操作</button><p>告诉我你要办什么，也可以粘贴截图。我会边操作边说明，需要你补充时会停下来提醒你。你可以随时接管，提交由你确认。</p>{settings && !settings.enabled ? <p className="assistant-notice">助手尚未启用，请管理员在设置中配置模型连接。</p> : null}<div className="assistant-suggestions">{suggestions.map(({ title, prompt }) => <button type="button" key={title} onClick={() => {
+            <Sparkles size={16} />帮我操作</button><p>告诉我你想办什么，也可以粘贴截图。缺少信息时我会停下来问你。你可以随时接管，提交由你确认。</p>{settings && !settings.enabled ? <p className="assistant-notice">助手尚未启用，请管理员在设置中配置模型连接。</p> : null}<div className="assistant-suggestions">{suggestions.map(({ title, prompt }) => <button type="button" key={title} onClick={() => {
           if (!attachment.image) return void send(undefined, prompt);
           setDraft(prompt);
           inputRef.current?.focus();

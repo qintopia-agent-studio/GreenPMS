@@ -1,3 +1,4 @@
+import { paidQuotePolicyId } from "./quote-policy";
 import { expect, test, type Page, type APIRequestContext } from "@playwright/test";
 import { openQuickPopoverOrderDrawer } from "./quick-popover-helpers";
 import { assistantGuides } from "../../packages/contracts/src/assistant.ts";
@@ -23,7 +24,7 @@ async function order(request: APIRequestContext) {
   const available = await request.get(`/api/v1/properties/${propertyId}/availability?arrivalDate=${arrivalDate}&departureDate=${departureDate}&unitKind=ROOM`);
   expect(available.status(), await available.text()).toBe(200);
   const unit = (await available.json()).units.find((u: { available: boolean }) => u.available); expect(unit).toBeTruthy();
-  const quoted = await request.post("/api/v1/quotes", { headers: { "idempotency-key": crypto.randomUUID(), "x-correlation-id": crypto.randomUUID() }, data: { propertyId, inventoryUnitId: unit.id, arrivalDate, departureDate, stayType: "TRANSIENT", pricingPolicyVersionId: "policy_qintopia_public_2026_rev561_v1" } });
+  const quoted = await request.post("/api/v1/quotes", { headers: { "idempotency-key": crypto.randomUUID(), "x-correlation-id": crypto.randomUUID() }, data: { propertyId, inventoryUnitId: unit.id, arrivalDate, departureDate, stayType: "TRANSIENT", pricingPolicyVersionId: await paidQuotePolicyId(request, propertyId, arrivalDate) } });
   expect(quoted.status(), await quoted.text()).toBe(200);
   const created = await command(request, "CREATE_ORDER", { quoteId: (await quoted.json()).quote.quoteId, primaryGuest: { fullName: "助手回归客人", nickname: "助手回归" }, bookingChannelCode: "WECOM" });
   await command(request, "CHECK_IN", { orderId: created.orderId }); return created.orderId as string;
@@ -306,7 +307,7 @@ for (const openOrder of ["order-first", "assistant-first"] as const) test(`order
     // The calendar is inert while the drawer is open; use its local switch.
     const layoutTrigger = drawer.locator(":scope > .modal-shell").getByRole("button", { name: "岸岸 AI 助手", exact: true });
     // Cover both the panel close button and the drawer toggle, including its icon.
-    for (const closeButton of [panel.getByRole("button", { name: "关闭 AI 助手" }), layoutTrigger.locator("svg")]) {
+    for (const closeButton of [panel.getByRole("button", { name: "关闭 AI 助手" }), layoutTrigger.locator(".anan")]) {
       await closeButton.click();
       await expect(panel).toBeHidden();
       await expect(drawer).toBeVisible();
@@ -1064,7 +1065,16 @@ test("岸岸 keeps the reason in chat across closing, continuing, connection fai
   });
   await expect(trigger).toContainText("岸岸");
   await expect(trigger).toHaveAttribute("aria-expanded", "false");
-  if (!mobile) await trigger.hover();
+  const portrait = trigger.locator(".anan");
+  await expect.poll(() => portrait.evaluate(el => (el as HTMLImageElement).naturalWidth)).toBeGreaterThan(0);
+  if (!mobile) {
+    const main = page.locator("#main-content");
+    const portraitBox = await portrait.boundingBox();
+    const rightEdge = await main.evaluate(el => el.getBoundingClientRect().right - parseFloat(getComputedStyle(el).paddingRight));
+    expect(portraitBox!.x).toBeGreaterThanOrEqual(rightEdge);
+    await trigger.hover();
+    await expect(trigger.getByText("需要帮忙吗？")).toBeVisible();
+  }
   await page.screenshot({ path: info.outputPath("anan-entry.png"), scale: "css" });
   await trigger.click();
   await expect(panel.getByRole("heading", { name: "你好，我是岸岸" })).toBeInViewport({ ratio: 1 });

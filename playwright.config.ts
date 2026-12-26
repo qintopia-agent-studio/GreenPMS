@@ -13,9 +13,6 @@ const e2eWebUrl = `http://127.0.0.1:${e2eWebPort}`;
 
 export default defineConfig({
   testDir: "./tests/e2e",
-  // Node 22 loads these ESM workspace sources natively. Transforming them as
-  // CommonJS breaks dynamic imports used by the database fixtures.
-  build: { external: ["**/packages/**/*.ts"] },
   fullyParallel: false,
   // Every browser journey uses the same migrated PostgreSQL database and seed.
   workers: 1,

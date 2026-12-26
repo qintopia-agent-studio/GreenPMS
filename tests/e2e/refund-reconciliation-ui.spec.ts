@@ -1,7 +1,7 @@
 /** Default-discovery UI regression; every API response is synthetic and intercepted.
  * No authentication session, command confirmation, database reset or business write. */
 import { expect, test } from "@playwright/test";
-import order from "./fixtures/refund-reconciliation-order.json";
+import order from "./fixtures/refund-reconciliation-order.json" with { type: "json" };
 
 for (const failFirstResolve of [false, true]) {
   test(`收退款返回修改恢复原选流水${failFirstResolve ? "，读取失败后显式重试" : ""}`, async ({ page }) => {

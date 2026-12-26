@@ -1,3 +1,4 @@
+import { paidQuotePolicyId } from "./quote-policy";
 import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
 
 const propertyId = "prop_qintopia_demo";
@@ -32,7 +33,7 @@ async function command(request: APIRequestContext, commandType: string, input: R
 }
 async function setupOrder(request: APIRequestContext, inventoryUnitId: string, conversionPhone?: string) {
   const response = await request.post("/api/v1/quotes", { headers: { "idempotency-key": crypto.randomUUID(), "x-correlation-id": crypto.randomUUID() }, data: { propertyId, inventoryUnitId, stayType: "TRANSIENT",
-    arrivalDate: shiftDate(-2), departureDate: shiftDate(4), pricingPolicyVersionId: "policy_qintopia_public_2026_rev561_v1" } });
+    arrivalDate: shiftDate(-2), departureDate: shiftDate(4), pricingPolicyVersionId: await paidQuotePolicyId(request, propertyId, shiftDate(-2)) } });
   expect(response.status(), await response.text()).toBe(200);
   const { quote } = await response.json();
   const created = await command(request, "CREATE_ORDER", { quoteId: quote.quoteId,
