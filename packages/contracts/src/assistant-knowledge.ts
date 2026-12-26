@@ -13,7 +13,7 @@ export interface AssistantKnowledgeTopic {
   sources: readonly string[];
   content: string;
 }
-export const assistantKnowledgeRevision = "2026-12-26.7";
+export const assistantKnowledgeRevision = "2026-12-26.8";
 export const assistantKnowledgeBaseline = "1.9.1";
 
 export const assistantKnowledgeTopics: readonly AssistantKnowledgeTopic[] = [
@@ -227,7 +227,7 @@ C以后取消，不会自动恢复B已用的400元；应在C按符合条件的�
   {
     id: "assistant-help", title: "AI助手设置", commands: [],
     sources: ["docs/implementation/pms-copilot.md", "docs/implementation/pms-copilot-coverage.md", "apps/web/src/assistant/AssistantTrigger.tsx", "apps/web/src/assistant/Assistant.tsx", "apps/web/src/assistant/copilot.tsx", "apps/web/src/assistant/page-controls.ts", "apps/web/src/assistant/calendar.ts", "docs/operations/ai-assistant.md", "docs/operations/ai-question-records.md", "apps/api/src/assistant.ts", "apps/web/src/assistant/AssistantSettingsPage.tsx"],
-    content: `电脑右侧/侧栏、手机顶栏或表单点岸岸头像打开PMS Copilot。粘贴/拖入/选图/拍照发单张原图给模型，JPEG/PNG/WebP≤8MB，含缩略图。管理员测试识图。“帮我操作”按当前登录账号权限选房态日期、预填新建住宿/续住/换房，协助会员、工作台、经营概览和设置。重名请手选。按需进入核对，预览未生效。即时保存/声明/密码密钥/正式提交由本人完成。顶部“停止帮我操作”或手改接管。中断看对话原因，点缺项定位，补齐点“继续帮我”，员工核对提交。权限不足联系管理员。留存明细/退款流水/会员权益查页面。
+    content: `电脑侧边/手机顶栏/表单点岸岸头像打开PMS Copilot。粘贴/拖入/选图/拍照发单张原图给模型，JPEG/PNG/WebP≤8MB，含缩略图。管理员测试识图。“帮我操作”按当前登录账号权限选房态日期、预填新建住宿/续住/换房，支持会员、工作台、经营概览和设置。重名请手选。按需进入核对，预览未生效。即时保存/声明/密码密钥/正式提交由本人完成。顶部“停止帮我操作”或手改接管。中断看对话原因及入口限制，点缺项定位，补齐点“继续帮我”，员工核对提交。权限不足联系管理员。留存明细/退款流水/会员权益查页面。
 归属门店管理员在设置→AI助手设主用/备用两张卡，测试后保存启用，改连接须重测，可能计费。全局启停立即生效，供应商勾选须保存；刷新先确认放弃草稿/测试结果，运行详情可展开。仅已启用的完整连接可用。“设为主用”互换，保留双方启用状态，无需重填Key，保留对话与上下文，当前回答继续，后续问题按新顺序。保存连接配置仍使旧对话失效。
 首响等待60秒，连续60秒无有效进展才超时；文字、思考、工具增量均可续期，保活心跳不算，持续响应无总时限。停止即取消；停止、断线、退出或权限失效不触发备用。
 短暂故障每问最多重试当前供应商一次，复用已完成查询；主仍失败时最多自动切备用一次，从原问题与历史上下文重答，清除失败草稿与暂存入口，不拼接主的中间回答。切备用后失败不循环；累计4次模型/6次工具预算不重置。普通界面仅思考/查询/回答，最终失败才报错，可用时提供“用备用重新回答”。鉴权/额度故障可直接备用；参数/内容过滤、安全、权限、保存配置、取消不重试。

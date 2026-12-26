@@ -5,7 +5,7 @@ import { extensionEligible, type ExtensionPlan } from "../../../../packages/cont
 import { api, ApiError } from "../api";
 import { calendarRange } from "./calendar";
 import type { OrderViewDto, PrincipalDto } from "../types";
-import { activeLayer, applyStep, changed, controlFor, current, pageBlocker, pageNextStep, pageSnapshot, parseBatch, type Blocker, type Control, type ScreenOffset, type Step } from "./page-controls";
+import { activeLayer, applyStep, changed, controlFor, current, pageBlocker, pageNextStep, pageSnapshot, parseBatch, unavailableActionHint, type Blocker, type Control, type ScreenOffset, type Step } from "./page-controls";
 
 export interface ExtensionEditor {
   form: HTMLFormElement;
@@ -17,6 +17,7 @@ export interface ExtensionEditor {
 }
 interface Plan {
   conversationId: string;
+  request?: string;
   extension?: ExtensionPlan;
   destination?: string;
 }
@@ -399,10 +400,13 @@ export function useCopilot(principal: PrincipalDto, propertyId: string, path: st
       // fields. Keep it alongside them, never in place of the page's checks.
       if (issue) return blocked(task, issue.fields && result.pause
         ? { ...issue, reason: issue.reason + " " + result.reason } : issue);
-      if (result.pause) return report("等你处理", result.reason, "在页面处理后点「继续帮我」，也可以在对话里补充要求。", true);
+      const hint = unavailableActionHint(task.lastControl, plan.request || result.reason);
+      const reason = hint ? result.reason.replace(/([^。！？.!?])$/, "$1。") + hint : result.reason;
+      if (result.pause) return report("等你处理", reason, "在页面处理后点「继续帮我」，也可以在对话里补充要求。", true);
+      if (hint) return report("入口暂不可用", reason, "岸岸未提交。核对操作对象和办理条件后可重新发起。");
       const next = pageNextStep(task.lastControl) ?? (principal.propertyAccess[propertyId] === "READ"
         ? "当前账号只有本店业务查看权限。修改请联系有权限的同事。" : "请由你核对。");
-      report("操作进度", result.reason, "岸岸未提交。" + next);
+      report("操作进度", reason, "岸岸未提交。" + next);
     } catch (error) {
       if (signal.aborted) return;
       const issue = pageBlocker(task.lastControl);

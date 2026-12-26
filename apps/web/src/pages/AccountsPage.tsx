@@ -35,17 +35,25 @@ function AccountRowActions({ account, onAction }: { account: StaffAccountDto; on
   useLayoutEffect(() => {
     if (!position) return;
     const panel = menu.current;
+    const assistant = document.getElementById("ai-assistant-panel");
     const alignWithTrigger = () => {
       const rect = trigger.current?.getBoundingClientRect();
       if (!panel || !rect) return;
       if (rect.bottom < 0 || rect.top > window.innerHeight) { close(); return; }
-      const height = panel.getBoundingClientRect().height;
+      // The assistant can change height when a notice arrives without a window resize.
+      const dock = assistant?.getBoundingClientRect();
+      const { width, height } = panel.getBoundingClientRect();
+      const lastTop = (dock?.top || window.innerHeight) - height - 12;
+      const lastLeft = (dock?.left || window.innerWidth) - width - 12;
       const below = rect.bottom + 6;
       const above = rect.top - height - 6;
-      panel.style.top = `${below + height <= window.innerHeight - 12 ? below : above >= 12 ? above : Math.max(12, window.innerHeight - height - 12)}px`;
-      panel.style.left = `${Math.max(12, Math.min(rect.right - 240, window.innerWidth - 252))}px`;
+      const top = below <= lastTop ? below : above >= 12 ? above : lastTop;
+      panel.style.top = `${Math.max(12, Math.min(top, lastTop))}px`;
+      panel.style.left = `${Math.max(12, Math.min(rect.right - width, lastLeft))}px`;
     };
     alignWithTrigger();
+    const observer = new ResizeObserver(alignWithTrigger);
+    if (assistant) observer.observe(assistant);
     panel?.querySelector<HTMLButtonElement>("button:not(:disabled)")?.focus({ preventScroll: true });
     const dismiss = (event: PointerEvent) => {
       if (event.target instanceof Element && event.target.closest(".assistant-portal")) return;
@@ -59,6 +67,7 @@ function AccountRowActions({ account, onAction }: { account: StaffAccountDto; on
     window.addEventListener("resize", dismissOnMove);
     window.addEventListener("scroll", dismissOnMove, true);
     return () => {
+      observer.disconnect();
       document.removeEventListener("pointerdown", dismiss);
       window.removeEventListener("resize", dismissOnMove);
       window.removeEventListener("scroll", dismissOnMove, true);

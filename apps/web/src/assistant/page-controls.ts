@@ -62,10 +62,13 @@ function valueOf(el: HTMLElement) {
   return JSON.stringify([el.dataset.memberId, el.dataset.orderAction, el.getAttribute("aria-selected"),
     el.getAttribute("aria-pressed"), el.getAttribute("aria-expanded")]);
 }
-function visible(el: HTMLElement) {
+function displayed(el: HTMLElement) {
   return el.isConnected && el.getClientRects().length > 0 && el.getBoundingClientRect().width > 0
-    && !el.matches(":disabled") && !el.closest("[inert],[hidden],[aria-hidden=true],[aria-disabled=true],.assistant-portal,.assistant-trigger")
+    && !el.closest("[inert],[hidden],[aria-hidden=true],[aria-disabled=true],.assistant-portal,.assistant-trigger")
     && getComputedStyle(el).visibility === "visible";
+}
+function visible(el: HTMLElement) {
+  return !el.matches(":disabled") && displayed(el);
 }
 export function activeLayer() {
   return [...document.querySelectorAll<HTMLDialogElement>("dialog:modal")].at(-1)
@@ -186,6 +189,25 @@ function operationScope(target?: HTMLElement) {
   const form = target?.isConnected && (!context || context.contains(target))
     ? (target instanceof HTMLButtonElement ? target.form : target.closest("form")) : null;
   return { context, form, scope: form ?? context };
+}
+
+// A named, disabled entry can explain why we never reached a form. This is
+// local advice only. Never offer it to the planner or infer a target row.
+export function unavailableActionHint(target: HTMLElement | undefined, request: string) {
+  const area = operationScope(target).scope ?? document.querySelector<HTMLElement>("#main-content");
+  if (!area || !request) return;
+  const matches = [...area.querySelectorAll<HTMLButtonElement>('button[data-copilot="open"]')].filter(button => {
+    const name = button.innerText.trim();
+    return name && request.includes(name) && displayed(button);
+  });
+  const [button] = matches;
+  if (matches.length !== 1 || !button?.matches(":disabled")) return;
+  const name = clean(button.innerText);
+  const id = button.getAttribute("aria-describedby");
+  const description = id && document.getElementById(id);
+  const detail = description && area.contains(description) && visible(description) ? description.innerText : button.title;
+  const reason = clean(detail);
+  if (reason && reason !== name) return "当前「" + name + "」不可用。" + reason;
 }
 
 // A ready review action is a possible next step, never a blocker or authority

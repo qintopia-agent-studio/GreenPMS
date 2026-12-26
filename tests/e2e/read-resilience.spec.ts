@@ -28,7 +28,9 @@ for (const delay of [2_000, 4_500, 8_000]) {
     await expect.poll(() => completed, { timeout: 20_000 }).toBeGreaterThanOrEqual(2);
     expect(maximum).toBe(1);
     await page.getByRole("link", { name: "返回订单", exact: true }).click();
-    await expect(page).toHaveURL(/\/orders$/);
+    // OrdersPage normalizes the initially bare route to the active property.
+    await expect(page).toHaveURL("/orders?propertyId=prop_qintopia_demo");
+    await expect(page.getByRole("heading", { name: "订单", level: 1, exact: true })).toBeVisible();
     await expect(page.getByRole("heading", { name: fixture.conversion.nickname, exact: true })).toHaveCount(0);
   });
 }

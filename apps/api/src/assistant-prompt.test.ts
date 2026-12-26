@@ -107,6 +107,7 @@ describe("versioned employee operating knowledge", () => {
   scenarios.push({ question: "有多单同名，我能让助手猜一个吗？", ids: ["assistant-help"], facts: ["重名请手选"] });
   scenarios.push({ question: "可以选多晚房态、生成维修核对并自动提交吗？", ids: ["assistant-help"], facts: ["选房态日期", "按需进入核对", "预览未生效", "正式提交由本人完成"] });
   scenarios.push({ question: "岸岸帮我预订时停下了，怎么找缺项并继续？", ids: ["assistant-help"], facts: ["点岸岸头像", "按当前登录账号权限", "中断看对话原因", "点缺项定位", "补齐点“继续帮我”", "员工核对提交"] });
+  scenarios.push({ question: "点名的入口灰了，岸岸会怎么解释？", ids: ["assistant-help"], facts: ["中断看对话原因", "入口限制", "权限不足联系管理员"] });
   scenarios.push({ question: "员工改会员产品或去服务号设置时权限不够，岸岸可以代办吗？", ids: ["assistant-help"], facts: ["按当前登录账号权限", "权限不足联系管理员"] });
   scenarios.push({ question: "截图能帮我续住吗，怎么中途停？", ids: ["assistant-help"], facts: ["单张原图", "测试识图", "缩略图", "帮我操作", "停止帮我操作", "继续帮我", "员工核对提交"] });
   scenarios.push({ question: "模型还在慢慢回答，超过一分钟会被停止吗？", ids: ["assistant-help"], facts: ["首响等待60秒", "连续60秒无有效进展才超时", "文字、思考、工具增量均可续期", "保活心跳不算", "持续响应无总时限", "停止即取消", "权限失效不触发备用"] });

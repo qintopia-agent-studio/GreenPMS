@@ -846,6 +846,97 @@ test("Copilot rechecks the account after pointing and before activation", async 
 });
 
 
+test("岸岸 explains a named disabled entry before a form opens and ignores unrelated restrictions", async ({ page }, info) => {
+  await enabledUi(page);
+  await login(page);
+  let writes = 0;
+  await page.route("**/api/v1/**", route => {
+    const request = route.request();
+    if (request.method() === "GET" || request.url().endsWith("/assistant/chat")) return route.fallback();
+    writes++;
+    return route.abort();
+  });
+  const notice = page.locator(".assistant-messages .copilot-notice.copilot-progress");
+  await page.goto("/settings/accounts");
+  await runGuide(page, "只看 operator 能不能删除误建账号，不提交", (controls, round) => {
+    if (round === 1) {
+      const menu = controls.find(c => c.group?.endsWith(" · operator") && c.label.includes("更多操作"));
+      expect(menu?.op).toBe("click");
+      return { steps: [{ id: menu!.id, op: "click" }] };
+    }
+    expect(JSON.stringify(controls)).not.toMatch(/删除误建账号|从未使用/);
+    return { steps: [], note: "请核对" };
+  });
+  await expect(notice).toContainText("「删除误建账号」不可用", { timeout: 9000 });
+  await expect(notice).toContainText("仅可删除本页新建且从未使用的误建账号");
+  await expect(page.getByRole("menuitem", { name: "删除误建账号" })).toBeDisabled();
+  const checkMenu = async () => {
+    const panel = page.getByTestId("ai-assistant-panel");
+    await expect.poll(async () => {
+      const menu = await page.getByRole("menu").boundingBox();
+      const dock = await panel.boundingBox();
+      return !!menu && !!dock && (menu.y + menu.height <= dock.y || menu.x + menu.width <= dock.x);
+    }).toBe(true);
+    await panel.getByRole("button", { name: "关闭 AI 助手" }).click({ trial: true });
+  };
+  await checkMenu();
+  await page.screenshot({ path: info.outputPath("anan-disabled.png"), scale: "css" });
+  if (info.project.name === "mobile") {
+    await page.setViewportSize({ width: 320, height: 568 });
+    await checkMenu();
+  }
+  await notice.getByRole("button", { name: "关闭进度" }).click();
+  await expect(page.locator(".assistant-messages")).toContainText("从未使用");
+  for (const request of ["查看房型", "能否删除误建房型"]) {
+    await page.goto("/settings/rooms");
+    await expect(page.getByRole("button", { name: "删除误建房型", exact: true })).toBeDisabled();
+    await runGuide(page, request, () => ({ steps: [], note: "请核对" }));
+    await expect(notice).toBeVisible();
+    if (request === "查看房型") await expect(notice).not.toContainText("删除误建房型");
+    else await expect(notice).toContainText("仅未关联房间、价格或会员的误建房型可删除");
+  }
+  expect(writes).toBe(0);
+});
+
+test("岸岸 names the catalog reason and hands the filled preview back without submitting", async ({ page }, info) => {
+  await enabledUi(page);
+  await login(page);
+  let previews = 0, writes = 0;
+  await page.route("**/api/v1/**", route => {
+    const req = route.request();
+    if (req.method() === "GET" || req.url().endsWith("/assistant/chat")) return route.fallback();
+    if (req.url().endsWith("/command-previews") &&
+      ["MANAGE_MEMBERSHIP_CATALOG", "MANAGE_ROOM_CATALOG"].includes(req.postDataJSON().commandType)) {
+      previews++;
+      return route.continue();
+    }
+    writes++;
+    return route.abort();
+  });
+  const notice = page.locator(".assistant-messages .copilot-notice.copilot-progress");
+  for (const [path, action] of [["/settings/memberships", "停售"], ["/settings/rooms", "停用房型"]] as const) {
+    await page.goto(path);
+    await page.getByRole("button", { name: action, exact: true }).first().click();
+    const field = page.getByTestId("reason-note");
+    await expect(field).toBeVisible();
+    await runGuide(page, "核对" + action + "，别提交", () => ({ steps: [], note: "请核对" }));
+    const locate = notice.getByRole("button", { name: "填写「修改原因」" });
+    await expect(locate).toBeVisible();
+    if (action === "停售") await page.screenshot({ path: info.outputPath("anan-catalog.png"), scale: "css" });
+    await locate.click();
+    await expect(field).toBeFocused();
+    await field.fill("本次为手动核对");
+    const confirm = page.locator(".command-confirm-button");
+    await expect(confirm).toBeEnabled();
+    await notice.getByRole("button", { name: "继续帮我" }).click();
+    await expect(notice).toContainText("「" + (await confirm.innerText()).trim() + "」需要你亲自操作");
+    await expect(field).toHaveValue("本次为手动核对");
+    await expect(notice.getByRole("button", { name: "继续帮我" })).toHaveCount(0);
+  }
+  expect(previews).toBe(2);
+  expect(writes).toBe(0);
+});
+
 test("Copilot prepares an account review and never reuses the submit right for confirmation", async ({ page }) => {
   await enabledUi(page);
   await login(page);

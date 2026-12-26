@@ -332,7 +332,8 @@ export function AssistantProvider({ children }: { children: ReactNode }) {
                 }
                 const entry = m.entries?.[0];
                 const destination = !dialogOpen && entry && (entry.orderId || entry.memberId) ? entryPath(entry) : undefined;
-                void copilot.start({ conversationId, ...(destination ? { destination } : {}) });
+                const request = messages.findLast(message => message.role === "user")?.text ?? "";
+                void copilot.start({ conversationId, request, ...(destination ? { destination } : {}) });
               }}><Sparkles size={16}/>帮我操作</button>
           </section> : null}
         {m.questionId ? <AssistantFeedback questionId={m.questionId} propertyId={propertyId} selected={m.feedback} onSaved={feedback => setMessages(current => current.map(message => message.questionId === m.questionId ? { ...message, feedback } : message))} /> : null}</article>)}
