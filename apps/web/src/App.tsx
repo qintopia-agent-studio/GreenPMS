@@ -1,4 +1,3 @@
-const MembershipCatalogPage = lazy(() => import("./pages/MembershipCatalogPage").then(module => ({ default: module.MembershipCatalogPage })));
 import { AssistantSettingsPage } from "./assistant/AssistantSettingsPage";
 import { lazy, useEffect, useRef, useState } from "react";
 import { BrowserRouter, Navigate, Route, Routes, useLocation } from "react-router-dom";
@@ -10,6 +9,7 @@ import { SettingsPage } from "./pages/SettingsPage";
 
 const DashboardPage = lazy(() => import("./pages/DashboardPage").then((module) => ({ default: module.DashboardPage })));
 const InventoryPage = lazy(() => import("./pages/InventoryPage").then((module) => ({ default: module.InventoryPage })));
+const MembershipCatalogPage = lazy(() => import("./pages/MembershipCatalogPage").then(module => ({ default: module.MembershipCatalogPage })));
 const MembersPage = lazy(() => import("./pages/MembersPage").then((module) => ({ default: module.MembersPage })));
 const OrderDetailPage = lazy(() => import("./pages/OrderDetailPage").then((module) => ({ default: module.OrderDetailPage })));
 const OrdersPage = lazy(() => import("./pages/OrdersPage").then((module) => ({ default: module.OrdersPage })));
