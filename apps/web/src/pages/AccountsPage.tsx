@@ -47,6 +47,7 @@ function AccountRowActions({ account, onAction }: { account: StaffAccountDto; on
     alignWithTrigger();
     panel?.querySelector<HTMLButtonElement>("button:not(:disabled)")?.focus({ preventScroll: true });
     const dismiss = (event: PointerEvent) => {
+      if (event.target instanceof Element && event.target.closest(".assistant-portal")) return;
       if (!menu.current?.contains(event.target as Node) && !trigger.current?.contains(event.target as Node)) close();
     };
     const dismissOnMove = (event: Event) => {
@@ -81,8 +82,11 @@ function AccountRowActions({ account, onAction }: { account: StaffAccountDto; on
     <button data-copilot="open" type="button" className="button button-secondary button-compact" aria-label={`重设 ${account.username} 的密码`} onClick={() => onAction("RESET_PASSWORD", account)}>重设密码</button>
     <button data-copilot="open" ref={trigger} type="button" className="button button-secondary button-compact account-more-trigger" aria-label={`${account.displayName}的更多操作`} aria-haspopup="menu" aria-expanded={Boolean(position)} aria-controls={position ? menuId : undefined}
       onClick={() => position ? close() : show()} onKeyDown={event => { if (event.key === "ArrowDown") { event.preventDefault(); show(); } }}>更多<ChevronDown size={14} aria-hidden="true" /></button>
-    {position ? createPortal(<div ref={menu} id={menuId} role="menu" aria-label={`${account.displayName}的更多操作`} className="account-more-menu" style={position} onKeyDown={handleMenuKey}
-      onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget) && event.relatedTarget !== trigger.current) close(); }}>
+    {position ? createPortal(<div ref={menu} id={menuId} role="menu" aria-label={`${account.displayName}的更多操作`} className="account-more-menu" data-copilot-group={`${account.displayName} · ${account.username}`} style={position} onKeyDown={handleMenuKey}
+      onBlur={event => {
+        if (event.relatedTarget instanceof Element && event.relatedTarget.closest(".assistant-portal")) return;
+        if (!event.currentTarget.contains(event.relatedTarget) && event.relatedTarget !== trigger.current) close();
+      }}>
       <button data-copilot="open" role="menuitem" type="button" onClick={() => choose("REVOKE_SESSIONS")}><LogOut size={16} aria-hidden="true" />撤销全部会话</button>
       <button data-copilot="open" role="menuitem" type="button" className={account.status === "ACTIVE" ? "account-menu-danger" : ""} onClick={() => choose(account.status === "ACTIVE" ? "DISABLE_STAFF" : "ENABLE_STAFF")}>
         {account.status === "ACTIVE" ? <UserX size={16} aria-hidden="true" /> : <UserCheck size={16} aria-hidden="true" />}{account.status === "ACTIVE" ? "停用账号" : "启用账号"}</button>
@@ -152,8 +156,10 @@ function AccountActionDialog({ action, target, propertyId, onClose, onDone }: {
     : action === "REVOKE_SESSIONS" ? "该员工的全部网页登录将失效，需要重新登录。"
     : resettingDisabledAccount ? "密码重设后，账号仍为停用状态；启用账号后才能使用新密码登录。"
     : passwordAction && action !== "CREATE_STAFF" ? "保存后全部网页登录失效，需要使用新密码重新登录。" : "账号角色：普通员工";
+  // The second submit can write, including retries after an uncertain response.
+  const review = !checking && !passwordAction && !pending.current ? "review" : undefined;
   return <Modal title={checking ? `确认${accountActionLabels[action]}` : accountActionLabels[action]} onClose={onClose} closeDisabled={busy} footer={null}>
-    <form className="account-form" onSubmit={(event) => void submit(event)}>
+    <form data-copilot={review} className="account-form" onSubmit={(event) => void submit(event)}>
       {error ? <div role="alert" className="inline-error">{errorMessage(error)}</div> : null}
       {checking ? <>
         <dl className="account-confirmation"><div><dt>账号</dt><dd>{target?.username ?? username}</dd></div><div><dt>姓名</dt><dd>{target?.displayName ?? displayName}</dd></div>{resettingDisabledAccount ? <div><dt>账号状态</dt><dd>已停用</dd></div> : null}</dl>
@@ -170,7 +176,7 @@ function AccountActionDialog({ action, target, propertyId, onClose, onDone }: {
       <div className="form-actions">
         <button type="button" className="button button-secondary" disabled={busy} onClick={onClose}>取消</button>
         {checking && !pending.current ? <button type="button" className="button button-secondary" disabled={busy} onClick={() => setChecking(false)}>返回修改</button> : null}
-        <button type="submit" className={`button ${action === "DELETE_STAFF" || action === "DISABLE_STAFF" ? "button-danger" : "button-primary"}`} disabled={busy}>
+        <button type="submit" data-copilot={review} className={`button ${action === "DELETE_STAFF" || action === "DISABLE_STAFF" ? "button-danger" : "button-primary"}`} disabled={busy}>
           {busy ? "正在处理..." : pending.current ? "核对并重试" : checking ? "确认执行" : "核对信息"}
         </button>
       </div>
@@ -205,7 +211,7 @@ export function AccountsPage() {
         {context.canManageStaff ? (["ACTIVE", "DISABLED"] as const).map((status) => {
           const accounts = context.accounts.filter((account) => account.status === status);
           const title = status === "ACTIVE" ? "在用员工" : "已停用员工";
-          const sectionBody = accounts.length === 0 ? <p className="muted">{status === "ACTIVE" ? "暂无在用员工" : "暂无已停用员工"}</p> : <div className="account-table-scroll"><table className="account-table"><thead><tr><th>员工 / 账号</th><th>状态</th><th>最近登录</th><th>有效会话</th><th>操作</th></tr></thead><tbody>{accounts.map((account) => <tr key={account.id}>
+          const sectionBody = accounts.length === 0 ? <p className="muted">{status === "ACTIVE" ? "暂无在用员工" : "暂无已停用员工"}</p> : <div className="account-table-scroll"><table className="account-table"><thead><tr><th>员工 / 账号</th><th>状态</th><th>最近登录</th><th>有效会话</th><th>操作</th></tr></thead><tbody>{accounts.map((account) => <tr key={account.id} data-copilot-group={`${account.displayName} · ${account.username}`}>
             <td><strong>{account.displayName}</strong><span className="account-username">{account.username}</span></td><td><span className={account.status === "ACTIVE" ? "account-active" : "muted"}>{account.status === "ACTIVE" ? "已启用" : "已停用"}</span></td><td>{account.lastLoginAt ? new Date(account.lastLoginAt).toLocaleString("zh-CN") : "从未登录"}</td><td>{account.activeSessions}</td>
             <td><AccountRowActions account={account} onAction={open} /></td>
           </tr>)}</tbody></table></div>;

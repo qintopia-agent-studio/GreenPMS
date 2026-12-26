@@ -65,7 +65,7 @@ export function ResidentPeopleList({ resident }: { resident: CommunityResidentDa
           const review = "reason" in item ? item : null;
           const basisLabel = "使用会员权益";
           const basisExplanation = "按订单当天已核销且未返还的会员权益统计，每笔住宿最多计1人，不要求住客是会员本人；与该住客登记的长住条件去重。";
-          return <tr key={`${item.orderId}:${item.occupantId ?? index}`}>
+          return <tr key={`${item.orderId}:${item.occupantId ?? index}`} data-copilot-group={[item.roomCode, item.arrivalDate, item.departureDate, item.occupantName].filter(Boolean).join(" · ")}>
             <td data-label="在住住客"><strong>{item.occupantName || "住客姓名待补充"}</strong><Link className="dashboard-resident-link" to={`/orders/${encodeURIComponent(item.orderId)}`}>{group.review ? "核对住客" : "住宿订单"}<ArrowRight size={12} aria-hidden="true" /></Link></td>
             <td data-label="本房间住期"><strong>{item.roomCode || "房间待核对"}</strong><small>{item.arrivalDate && item.departureDate ? `${item.arrivalDate} 至 ${item.departureDate}` : "住宿日期待核对"}</small></td>
             <td data-label="会员权益来源">{item.memberId ? <Link className="dashboard-resident-member" to={`/members?memberId=${encodeURIComponent(item.memberId)}`}>{item.memberName || "会员姓名待补充"}<ArrowRight size={12} aria-hidden="true" /></Link> : <span className="dashboard-muted">{item.memberName || (group.review ? "权益来源待核对" : "历史会员权益")}</span>}</td>

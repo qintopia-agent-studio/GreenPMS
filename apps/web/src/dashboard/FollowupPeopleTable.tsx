@@ -22,7 +22,13 @@ export function FollowupPeopleTable({ items, metric, timezone }: { items: Dashbo
   const columns = retained ? ["资金归属客户", "当前可用留存", "来源订单住客 / 房间", "来源订单状态 / 入口"] : ["住客", "订单房间 / 住期", metric === "DEBT" ? "该订单欠款" : "订单创建时间", "当前状态 / 订单"];
   return <table className="dashboard-resident-table dashboard-followup-table">
     <thead><tr>{columns.map(label => <th key={label}>{label}</th>)}</tr></thead>
-    <tbody>{items.map(item => <tr key={item.id}>
+    <tbody>{items.map(item => <tr key={item.id} data-copilot-group={[
+      retained ? item.retainedOwnerName : undefined,
+      item.orderSummary?.rooms.map(room => [room.buildingCode, room.roomCode].filter(Boolean).join(" ")).join("、"),
+      retained ? undefined : item.orderSummary?.arrivalDate,
+      retained ? undefined : item.orderSummary?.departureDate,
+      item.orderSummary?.occupants.find(guest => guest.isPrimary)?.name
+    ].filter(Boolean).join(" · ")}>
       {retained ? <>
         <td data-label={columns[0]}><strong>{item.retainedOwnerName || "资金归属待核对"}</strong></td>
         <td data-label={columns[1]}><strong className="dashboard-followup-amount">{money(item.amountMinor, item.currency ?? "CNY")}</strong></td>

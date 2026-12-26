@@ -109,7 +109,7 @@ function Decision({
           <button className="button" disabled={busy} onClick={() => void decide("DECLINE")}>
             确认未能安排
           </button>
-          <button className="button" disabled={busy} onClick={() => setDecline(false)}>
+          <button data-copilot="open" className="button" disabled={busy} onClick={() => setDecline(false)}>
             返回
           </button>
         </>
@@ -254,7 +254,7 @@ function Records({
       {!events && !bookings && !error && <p>正在读取…</p>}
       {bookings?.length === 0 && <p>{tab === "pending" ? "当前没有待排房申请。" : "暂无预订记录。"}</p>}
       {bookings?.map((b) => (
-        <article className="wx-card" key={b.id}>
+        <article className="wx-card" key={b.id} data-copilot-group={`${b.member} · ${b.room} · ${b.arrival} 至 ${b.departure}`}>
           <div className="wx-row">
             <h2>
               {b.member} · {b.room}

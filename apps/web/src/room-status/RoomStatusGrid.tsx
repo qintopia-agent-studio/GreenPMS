@@ -19,6 +19,7 @@ import {
   Layers3,
   SearchX
 } from "lucide-react";
+import { registerCalendarRow } from "../assistant/calendar";
 import { RoomStatusHorizontalScrollbar } from "./RoomStatusHorizontalScrollbar";
 import type {
   RoomStatusAvailabilitySummaryDto,
@@ -1486,7 +1487,13 @@ export function RoomStatusGrid({
                     <small>{rowDescription(unit)}</small>
                   </button>
                 </div>
-                <div className="room-status-day-track" role="presentation">
+                <div className="room-status-day-track" role="presentation"
+                  data-copilot="range" data-copilot-label={roomStatusUnitLocationLabel(unit)}
+                  ref={row => registerCalendarRow(row, (first, last) => {
+                    const start = first.dataset.serviceDate!, end = last.dataset.serviceDate!;
+                    if (first === last) onInspectDay(unit, dayByCell.get(`${unit.id}:${start}`) ?? null, first);
+                    else onInspectSelection(unit, selectionFromCells(unit.id, start, end), last);
+                  })}>
                   {dates.map((date, columnIndex) => {
                     const day = dayByCell.get(`${unit.id}:${date}`) ?? null;
                     const status = day?.status ?? "UNKNOWN";
@@ -1615,7 +1622,7 @@ export function RoomStatusGrid({
                             const code = sourceUnit?.code ?? task.references.find((ref) => ref.type === "INVENTORY_UNIT")?.label ?? "房源";
                             const vacant = sourceUnit?.days.find((item) => item.serviceDate === date)?.available ?? day?.available;
                             const description = `${code} · ${task.primaryOccupantLabel ?? task.label} · ${task.orderArrivalDate} 至 ${task.orderDepartureDate} · ${vacant ? "可预订，待前客退房" : "前客待退房"}`;
-                            return <button key={task.id} type="button" className="room-status-handoff"
+                            return <button data-copilot="open" key={task.id} type="button" className="room-status-handoff"
                               title={description} aria-label={`打开前单：${description}`}
                               onPointerDown={(event) => event.stopPropagation()}
                               onKeyDown={(event) => event.stopPropagation()}
@@ -1739,7 +1746,7 @@ export function RoomStatusGrid({
                             ? `${gridLabel}，${formatRoomStatusDate(interval.startDate)}至${formatRoomStatusDate(interval.endDate)}`
                             : `${gridLabel}，${roomStatusSourceLabels[interval.sourceKind]}，${formatRoomStatusDate(interval.startDate)}至${formatRoomStatusDate(interval.endDate)}，${intervalStatusLabel}${interval.attention === "ARREARS" ? "，欠款" : ""}`;
                           return (
-                            <button
+                            <button data-copilot="open"
                               key={interval.id}
                               type="button"
                               data-unit-id={unit.id}

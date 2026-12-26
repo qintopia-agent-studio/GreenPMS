@@ -106,7 +106,7 @@ export function OrderLifecycleActionDrawer({
   }
 
   return <Modal title={copy.title} size="drawer" onClose={onClose} footer={null} className="order-lifecycle-action-drawer">
-    <form className="modal-form" onSubmit={submit}>
+    <form data-copilot="review" className="modal-form" onSubmit={submit}>
       <section className="lifecycle-action-context" aria-label="本次操作对象">
         <strong>{guestName(view.order.primary_guest_snapshot)}</strong>
         <span>{unitLabels.join("、")}</span>
@@ -138,7 +138,7 @@ export function OrderLifecycleActionDrawer({
       </label>
       <div className="form-actions">
         <button type="button" className="button button-secondary" onClick={onClose}>取消</button>
-        <button type="submit" className="button button-primary" disabled={writeBlocked}>继续核对</button>
+        <button data-copilot="review" type="submit" className="button button-primary" disabled={writeBlocked}>继续核对</button>
       </div>
     </form>
   </Modal>;

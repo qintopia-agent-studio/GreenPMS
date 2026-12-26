@@ -1,4 +1,4 @@
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { accountManagementActions } from "../../../packages/contracts/src/account-management.ts";
@@ -24,6 +24,12 @@ describe("versioned employee operating knowledge", () => {
         expect(existsSync(fileURLToPath(new URL(`../../../${source}`, import.meta.url))), `${topic.id}: ${source}`).toBe(true);
       }
     }
+  });
+
+  it("keeps the Copilot acceptance checklist in sync with every staff and account operation", () => {
+    const matrix = readFileSync(new URL("../../../docs/implementation/pms-copilot-coverage.md", import.meta.url), "utf8");
+    const rows = [...matrix.matchAll(/^\| `([A-Z_]+)` \|/gm)].map(match => match[1]);
+    expect(rows.sort()).toEqual([...new Set([...humanGrantableCommandTypes, ...accountManagementActions])].sort());
   });
 
   // These are required evidence supplied to the model, not proof of a live model's answer quality.
@@ -94,6 +100,8 @@ describe("versioned employee operating knowledge", () => {
   scenarios.push({ question: "外部智能体拿到退房预览成功回执，就能说退房完成了吗？", ids: ["accounts-tokens"], facts: ["PREVIEW:*成功回执不代表业务完成", "正式执行并回读一致才报完成", "未知用原提交身份恢复"] });
   scenarios.push({ question: "续住已经成功，却提示结果需要恢复查询，还不能新建住宿，能清空缓存重做吗？", ids: ["workspace"], facts: ["新操作可能暂时暂停", "点击查询原操作结果", "订单已经生效时不要重新办理", "请管理员排查", "不要清空浏览器记录来绕过"] });
   scenarios.push({ question: "可以帮我建预订或打开房型设置吗？", ids: ["assistant-help"], facts: ["当前登录账号权限", "新建住宿", "经营概览和设置", "正式提交由本人完成"] });
+  scenarios.push({ question: "有多单同名，我能让助手猜一个吗？", ids: ["assistant-help"], facts: ["重名请手选"] });
+  scenarios.push({ question: "可以选多晚房态、生成维修核对并自动提交吗？", ids: ["assistant-help"], facts: ["选房态日期", "按需进入核对", "预览未生效", "正式提交由本人完成"] });
   scenarios.push({ question: "截图能帮我续住吗，怎么中途停？", ids: ["assistant-help"], facts: ["单张原图", "测试识图", "缩略图", "帮我操作", "停止帮我操作", "继续帮我", "员工核对提交"] });
   scenarios.push({ question: "模型还在慢慢回答，超过一分钟会被停止吗？", ids: ["assistant-help"], facts: ["首响等待60秒", "连续60秒无有效进展才超时", "文字、思考、工具增量均可续期", "保活心跳不算", "持续响应无总时限", "停止即取消", "权限失效不触发备用"] });
   scenarios.push({ question: "把备用设为主用会停用旧主、让我重新对话吗？", ids: ["assistant-help"], facts: ["仅已启用的完整连接", "保留双方启用状态", "保留对话与上下文", "当前回答继续", "后续问题按新顺序", "保存连接配置仍使旧对话失效"] });

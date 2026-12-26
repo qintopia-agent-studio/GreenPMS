@@ -202,7 +202,8 @@ export function TodayPage() {
           <WorkbenchExceptionsQueue {...exceptions} group={exceptionGroup} />
           {exceptionGroup === "FINANCIAL" ? <PaymentReconciliationQueue {...paymentReconciliation} /> : null}
         </> : loading ? <LoadingBlock label="正在载入待办事项" /> : error ? null : visible.length === 0 ? <EmptyState title="当前队列为空" detail="该营业日期没有匹配的订单。" /> : visible.map((order) => (
-          <article className="queue-row" key={order.id}>
+          <article className="queue-row" key={order.id}
+            data-copilot-group={`${guestName(order.current_primary_guest ?? order.primary_guest_snapshot)} · ${order.current_unit_code ?? ""} · ${order.arrival_date} 至 ${order.departure_date}`}>
             <div className="queue-icon" aria-hidden="true">{tab === "DEPARTURES" ? <LogOut size={19} /> : tab === "ARRIVALS" ? <LogIn size={19} /> : <DoorOpen size={19} />}</div>
             <div className="queue-primary">
               <strong>{guestName((order.current_primary_guest ?? order.primary_guest_snapshot))}</strong>

@@ -52,7 +52,7 @@ export function SettingsHint({ text, label = "说明" }: { text: string; label?:
     };
   }, [open]);
   return <>
-    <button ref={trigger} className="settings-hint-trigger" type="button" aria-label={label}
+    <button data-copilot="open" ref={trigger} className="settings-hint-trigger" type="button" aria-label={label}
       aria-expanded={open} aria-describedby={open ? id : undefined}
       onPointerEnter={event => { if (event.pointerType === "mouse") show(); }} onPointerLeave={leave}
       onFocus={show} onBlur={() => setOpen(false)} onClick={event => { event.preventDefault(); event.stopPropagation(); show(); }}>

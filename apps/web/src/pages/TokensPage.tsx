@@ -629,7 +629,7 @@ export function TokensPage() {
               const status = tokenLifecycleStatus(token);
               const revoked = status === "REVOKED" || status === "ROTATED";
               const historicalReadCeilingHint = tokenHistoricalReadCeilingHint(token);
-              return <tr key={token.id}>
+              return <tr key={token.id} data-copilot-group={`${token.label} · ${token.displayName}`}>
                 <th scope="row" className="token-name-cell"><strong>{token.label}</strong></th>
                 <td className="token-subject-cell" data-label="使用账号"><strong>{token.displayName}</strong></td>
                 <td className="token-access-cell" data-label="访问范围"><StatusBadge value={tokenAccessCeilingLabel(token.access_ceiling)} /></td>

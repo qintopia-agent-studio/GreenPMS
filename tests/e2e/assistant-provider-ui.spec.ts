@@ -82,7 +82,7 @@ test("automatic recovery replaces each failed draft, preserves the original cont
     const panel = page.getByTestId("ai-assistant-panel"), input = page.getByLabel("向 AI 助手提问");
     await input.fill("先建立成功对话"); await page.getByRole("button", { name: "发送", exact: true }).click();
     await expect(panel.getByText("此前成功的对话", { exact: true })).toBeVisible();
-    await input.fill("查询订单后继续解释取消入口"); await page.getByRole("button", { name: "发送", exact: true }).click();
+    await input.fill("查询订单后打开 AI 助手设置"); await page.getByRole("button", { name: "发送", exact: true }).click();
     await expect.poll(() => stream.received.length).toBe(2);
     const response = stream.responses[1]!;
     response.write(frame({ type: "delta", text: "第一段失败草稿", round: 1 }));
@@ -116,7 +116,7 @@ test("automatic recovery replaces each failed draft, preserves the original cont
     await expect(input).toHaveValue("下一条尚未发送的草稿");
     expect(navigations.filter(path => path === "/settings/ai")).toHaveLength(1);
     expect(stream.received).toHaveLength(2);
-    expect(stream.received[1]).toMatchObject({ propertyId: "ui-a", conversationId: "automatic-recovery-context", message: "查询订单后继续解释取消入口" });
+    expect(stream.received[1]).toMatchObject({ propertyId: "ui-a", conversationId: "automatic-recovery-context", message: "查询订单后打开 AI 助手设置" });
     expect(stream.received[1]).not.toHaveProperty("useBackup");
     await page.screenshot({ path: test.info().outputPath("assistant-automatic-recovery.png") });
     await page.getByRole("button", { name: "发送", exact: true }).click();

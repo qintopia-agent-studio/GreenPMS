@@ -829,7 +829,7 @@ export function QuoteRecoveryPageEntry({ recovery, onOpen }: {
           ? "新的报价和订单操作已暂停，请先处理原报价。"
           : "报价恢复记录需要核对，处理完成前不会开始新的写入。"}</p>
       </div>
-      <button className="button button-secondary" type="button" onClick={onOpen}>打开处理入口</button>
+      <button data-copilot="open" className="button button-secondary" type="button" onClick={onOpen}>打开处理入口</button>
     </section>
   );
 }
@@ -1362,9 +1362,9 @@ function MaintenanceDialog({ unit, arrivalDate, departureDate, writeBlocked, dra
       onClose={onClose}
       size="drawer"
       className="room-status-write-drawer"
-      footer={<><button type="button" className="button button-secondary" onClick={onClose}>取消</button><button type="submit" form={formId} className="button button-primary" disabled={writeBlocked}>继续核对</button></>}
+      footer={<><button type="button" className="button button-secondary" onClick={onClose}>取消</button><button data-copilot="review" type="submit" form={formId} className="button button-primary" disabled={writeBlocked}>继续核对</button></>}
     >
-      <form id={formId} className="modal-form" onSubmit={submit}>
+      <form data-copilot="review" id={formId} className="modal-form" onSubmit={submit}>
         <InlineError
           error={writeBlocked ? new Error("当前房态已陈旧、正在刷新、权限已收窄或命令恢复尚未收口。日期和原因草稿仍保留，重新取得可写房态后再继续。") : undefined}
           title="草稿已保留，写入已暂停"
@@ -2364,12 +2364,12 @@ function QuoteWorkbench({
               </div>
                 );
               })()}
-              <form className="guest-section" aria-labelledby="guest-heading" onSubmit={createOrder} onChange={backfill ? () => setError(undefined) : undefined} noValidate={backfill}>
+              <form data-copilot="review" className="guest-section" aria-labelledby="guest-heading" onSubmit={createOrder} onChange={backfill ? () => setError(undefined) : undefined} noValidate={backfill}>
                 <div className="guest-section-heading">
                   <h3 id="guest-heading">住宿人</h3>
                   <span>{guestCount} / {unit.occupancyCapacity} 人</span>
                 </div>
-                <fieldset className="guest-entry" data-testid="primary-guest-entry">
+                <fieldset className="guest-entry" data-copilot-group="主要入住人" data-testid="primary-guest-entry">
                   <legend>主要入住人 <span>主要联系人</span></legend>
                   <div className="form-grid">
                     <label>昵称<input data-copilot="draft" value={guestNickname} onChange={(event) => setGuestNickname(event.target.value)} required maxLength={200} data-testid="primary-guest-nickname" /></label>
@@ -2379,10 +2379,10 @@ function QuoteWorkbench({
                   </div>
                 </fieldset>
                 {additionalGuests.map((guest, index) => (
-                  <fieldset className="guest-entry" key={guest.key} data-testid="additional-guest-entry">
+                  <fieldset className="guest-entry" key={guest.key} data-copilot-group={`同行人 ${index + 1}`} data-testid="additional-guest-entry">
                     <legend>
                       同行人 {index + 1}
-                      <button className="icon-button" type="button" onClick={() => removeAdditionalGuest(guest.key)} aria-label={`删除同行人 ${index + 1}`} title="删除同行人">
+                      <button data-copilot="open" className="icon-button" type="button" onClick={() => removeAdditionalGuest(guest.key)} aria-label={`删除同行人 ${index + 1}`} title="删除同行人">
                         <Trash2 aria-hidden="true" size={16} />
                       </button>
                     </legend>
@@ -2470,7 +2470,7 @@ function QuoteWorkbench({
                 {backfill ? <InlineError error={error} title="无法进入补录核对" /> : null}
                 {backfillSubmitBlockReason ? <InlineError error={new Error(backfillSubmitBlockReason)} title="暂时不能核对补录" /> : null}
                 {createOrderSubmitBlockReason ? <InlineError error={new Error(createOrderSubmitBlockReason)} title="暂时不能核对订单" /> : null}
-                <button className="button button-primary full-width" type="submit" disabled={backfill ? Boolean(backfillSubmitBlockReason) : Boolean(createOrderSubmitBlockReason)} data-testid={backfill ? "backfill-submit" : "create-order"}>
+                <button data-copilot="review" className="button button-primary full-width" type="submit" disabled={backfill ? Boolean(backfillSubmitBlockReason) : Boolean(createOrderSubmitBlockReason)} data-testid={backfill ? "backfill-submit" : "create-order"}>
                   <FilePlus2 aria-hidden="true" size={17} />{backfill ? "核对并补录住宿" : "核对并创建订单"}
                 </button>
               </form>
@@ -6119,7 +6119,7 @@ export function InventoryPage() {
               {rangeLoadFailed ? <>
                 <span>{queryError instanceof RoomStatusProjectionError ? queryError.message : "请检查网络后重试。"}</span>
                 <button data-copilot="open" type="button" className="button button-secondary" onClick={requestRoomStatusRefresh} disabled={queryBusy}>重试所选日期</button>
-                <button type="button" className="button button-secondary" onClick={() => applyRange(renderedBoard.range)}>返回已显示日期</button>
+                <button data-copilot="open" type="button" className="button button-secondary" onClick={() => applyRange(renderedBoard.range)}>返回已显示日期</button>
               </> : null}
             </div>
           ) : null}

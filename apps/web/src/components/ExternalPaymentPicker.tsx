@@ -105,7 +105,7 @@ function PaymentPicker({ propertyId, kind = "COLLECTION", value, onChange, amoun
     if (!paymentSelectable(item, allocationMode, allowRefundedSource)) return;
     setSelected(item); onChange(item.reference, item); setOpen(false); setFull(false);
   }
-  const options = (data?.items ?? []).map(item => <li key={item.id}>
+  const options = (data?.items ?? []).map(item => <li key={item.id} data-copilot-group={`${formatDateTime(item.occurredAt)} · ${labels[item.status]}`}>
     <button data-copilot="open" type="button" className="external-payment-option" disabled={!paymentSelectable(item, allocationMode, allowRefundedSource) || disabled}
       onClick={() => choose(item)}>
       <span className="external-payment-primary"><strong>{item.nickname || "昵称未取得"}</strong>
@@ -128,7 +128,7 @@ function PaymentPicker({ propertyId, kind = "COLLECTION", value, onChange, amoun
         aria-expanded={open} aria-controls={listId} disabled={disabled} onClick={() => setOpen(!open)}>
         {selected && (selected.reference === value || selected.id === billId) ? paymentOptionText(selected) : value ? `已暂选 · ${value}` : billId ? "正在载入原选流水…" : "按付款人、金额和时间选择"}<span aria-hidden="true">⌄</span>
       </button>
-      {value || billId ? <small>暂选尚未入账，最终确认后才匹配。<button type="button" className="external-payment-clear" onClick={() => { onChange(""); setSelected(undefined); }} disabled={disabled}>取消选择</button></small> : null}
+      {value || billId ? <small>暂选尚未入账，最终确认后才匹配。<button data-copilot="open" type="button" className="external-payment-clear" onClick={() => { onChange(""); setSelected(undefined); }} disabled={disabled}>取消选择</button></small> : null}
       {open ? <div className="external-payment-dropdown" id={listId} onKeyDown={event => { if (event.key === "Escape") { event.stopPropagation(); setOpen(false); } }}>
         <ul aria-label="推荐收退款">{options}</ul>
         {!options.length ? <p>暂未找到推荐流水。</p> : null}
@@ -138,7 +138,7 @@ function PaymentPicker({ propertyId, kind = "COLLECTION", value, onChange, amoun
       <input data-copilot="draft" value={value} onChange={event => onChange(event.target.value)} required maxLength={200}
         data-testid={testId} disabled={disabled || !data || failure} />
     </label>}
-    {resolveFailure ? <p role="alert">暂时无法核实原选流水，填写内容已保留；核实前不能继续。<button type="button" className="button button-secondary button-small" onClick={() => setResolveAttempt(attempt => attempt + 1)}>重试原选流水</button></p> : null}
+    {resolveFailure ? <p role="alert">暂时无法核实原选流水，填写内容已保留；核实前不能继续。<button data-copilot="open" type="button" className="button button-secondary button-small" onClick={() => setResolveAttempt(attempt => attempt + 1)}>重试原选流水</button></p> : null}
     <small role="status">{failure ? "暂时无法读取流水，系统会自动重试。" : data?.enabled
       ? data.synchronizationError ? "后台同步暂时延迟，已保存流水仍可查询。"
         : data.lastSyncedAt ? `同步至 ${formatDateTime(data.lastSyncedAt)}` : "正在进行首次同步。"

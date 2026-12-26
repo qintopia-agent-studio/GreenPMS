@@ -37,8 +37,8 @@ function Editor({ entry, copy, rooms, draft, onSubmit, onClose }: { entry?: Memb
     if (new Set(scope.map(code => rooms.types.find(t => t.code===code)?.saleMode)).size !== 1) { setError(new Error("不能混选整房与床位房型")); return; }
     onSubmit({ name:name.trim(),listPriceMinor:Number(price)*100,entitlementUnits:Number(units),validityPeriod:`P${period}${periodUnit}` as MembershipProductSpecification["validityPeriod"],allowedRoomTypeCodes:scope });
   }
-  return <Modal title={copy ? "复制会员产品" : entry ? "编辑会员产品" : "新增会员产品"} onClose={onClose} footer={<><button className="button button-secondary" onClick={onClose}>取消</button><button type="submit" form="membership-editor" className="button button-primary">核对产品</button></>}>
-    <form id="membership-editor" onSubmit={submit} className="catalog-form membership-editor">
+  return <Modal title={copy ? "复制会员产品" : entry ? "编辑会员产品" : "新增会员产品"} onClose={onClose} footer={<><button className="button button-secondary" onClick={onClose}>取消</button><button data-copilot="review" type="submit" form="membership-editor" className="button button-primary">核对产品</button></>}>
+    <form data-copilot="review" id="membership-editor" onSubmit={submit} className="catalog-form membership-editor">
       <InlineError error={error} />
       <div className="field">
         <div className="membership-field-heading"><label htmlFor="membership-name">产品名称</label><InfoHint label="会员产品修改说明" text="只影响此后新建订单；已建订单与已售权益保持原规格。" /></div>

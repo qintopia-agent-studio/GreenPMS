@@ -204,7 +204,9 @@ export function AssistantProvider({ children }: { children: ReactNode }) {
       setConversationId(result.conversationId);
       setMessages(current => [...current, { role: "assistant", path, text: result.text, entries: result.entries, ...(result.questionId ? { questionId: result.questionId } : {}) }]);
       const entry = result.entries[0];
-      if (entry && (image || entry.extension || !/打开|跳转|带我去/.test(message))) return;
+      const requestsNavigation = /打开|跳转|带我去/.test(message)
+        && !/(?:怎么|如何|怎样|哪里|不要|别|不用|无需|先不|禁止)[^，。！？\n]*(?:打开|跳转|带我去)/.test(message);
+      if (entry && (image || entry.extension || !requestsNavigation)) return;
       if (entry && currentPath.current === path) openEntry(entry);
       else if (entry) setError("你已切换页面，助手没有自动跳转。可点击回答中的入口继续。");
     } catch (e) { if (ticket === generation.current) {
@@ -274,7 +276,7 @@ export function AssistantProvider({ children }: { children: ReactNode }) {
                   return;
                 }
                 const entry = m.entries?.[0];
-                const destination = entry && (entry.orderId || entry.memberId) ? entryPath(entry) : undefined;
+                const destination = !dialogOpen && entry && (entry.orderId || entry.memberId) ? entryPath(entry) : undefined;
                 void copilot.start({ conversationId, ...(destination ? { destination } : {}) });
               }}><Sparkles size={16}/>帮我操作</button>
           </section> : null}

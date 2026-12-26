@@ -84,8 +84,8 @@ function CatalogEditor({ editor, data, draft, onClose, onSubmit }: { editor: Edi
     } catch (nextError) { setError(nextError); }
   }
   return <Modal title={title} onClose={onClose} className="catalog-editor" footer={<><button type="button" className="button button-secondary" onClick={onClose}>取消</button>
-    <button className="button button-primary" type="submit" form="catalog-editor-form">核对{editor.kind === "RATES" ? "并发布" : "修改"}</button></>}>
-    <form id="catalog-editor-form" onSubmit={submit} className="catalog-form">
+    <button data-copilot="review" className="button button-primary" type="submit" form="catalog-editor-form">核对{editor.kind === "RATES" ? "并发布" : "修改"}</button></>}>
+    <form data-copilot="review" id="catalog-editor-form" onSubmit={submit} className="catalog-form">
       {editor.kind === "TYPE" ? <>
         <label className="field"><span>房型名称</span><input data-copilot="draft" value={name} onChange={(e) => setName(e.target.value)} maxLength={60} required placeholder="例如：花园双床房" /></label>
         <div className="catalog-form-pair"><label className="field"><span>卫浴</span><select data-copilot="draft" value={bathroom} onChange={(e) => setBathroom(e.target.value as typeof bathroom)}><option value="PRIVATE">独立卫浴</option><option value="SHARED">公共卫浴</option></select></label>
@@ -219,7 +219,7 @@ export function RoomCatalogPage() {
     <InlineError context="read" error={error} title="无法载入房型与价格" />
     <div className="catalog-toolbar"><nav className="catalog-tabs" aria-label="房源设置内容">{([
       ["TYPES", "房型与价格", Tag], ["ROOMS", "房间与床位", Building2], ["HISTORY", "修改记录", History]
-    ] as const).map(([value, label, Icon]) => <button data-copilot="open" key={value} className={tab === value ? "is-selected" : ""} aria-pressed={tab === value} onClick={() => setTab(value)}><Icon size={16} aria-hidden="true" />{label}</button>)}</nav>
+    ] as const).map(([value, label, Icon]) => <button data-copilot="open" data-copilot-group="房型与价格页签" key={value} className={tab === value ? "is-selected" : ""} aria-pressed={tab === value} onClick={() => setTab(value)}><Icon size={16} aria-hidden="true" />{label}</button>)}</nav>
       {tab !== "HISTORY" ? <label className="catalog-check"><input data-copilot="draft" type="checkbox" checked={showInactive} onChange={(e) => setShowInactive(e.target.checked)} />显示停用项</label> : null}</div>
     {loading && !data ? <LoadingBlock label="正在载入房型与价格" /> : data && !error ? <>
       {tab === "TYPES" ? <div className="catalog-workspace"><label className="catalog-type-picker"><span>房型</span><select data-copilot="draft" aria-label="选择房型" value={activeType?.code ?? ""} onChange={event => setSelected(event.target.value)}>{visibleTypes.map(type => <option key={type.code} value={type.code}>{type.name}{type.active ? "" : " · 已停用"}</option>)}</select></label><aside className="catalog-type-list" aria-label="房型列表">

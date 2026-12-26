@@ -47,7 +47,7 @@ export function ResidenceDuration({ data, perspective, onPerspectiveChange }: {
     </div>
     {!!coverage?.issues.length && <details className="duration-review">
       <summary>查看异常依据与关联订单（{coverage.issues.length}）</summary>
-      <ul>{coverage.issues.map(issue => <li key={issue.orderId}>
+      <ul>{coverage.issues.map((issue, index) => <li key={issue.orderId} data-copilot-group={`异常依据第 ${index + 1} 条`}>
         <span>{issue.reason}</span>{" "}<Link to={`/orders/${encodeURIComponent(issue.orderId)}`}>查看订单</Link>
       </li>)}</ul>
     </details>}

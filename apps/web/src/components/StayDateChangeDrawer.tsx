@@ -467,7 +467,7 @@ export function StayDateChangeDrawer({
     onClose={onClose}
     footer={<>
       <button type="button" className="button button-secondary" onClick={onClose}>取消</button>
-      <button type="submit" form="stay-date-change-form" className="button button-primary" disabled={writeBlocked || !actionState?.enabled || !draft.reason.trim() || !currentPricePreviewReady}>继续核对</button>
+      <button data-copilot="review" type="submit" form="stay-date-change-form" className="button button-primary" disabled={writeBlocked || !actionState?.enabled || !draft.reason.trim() || !currentPricePreviewReady}>继续核对</button>
     </>}
   >
     <div className="stay-date-change-heading">
@@ -483,7 +483,7 @@ export function StayDateChangeDrawer({
     <InlineError error={dateConstraintError} title="日期不符合办理条件" hideTechnicalDetails />
     <InlineError error={!actionState?.enabled ? new Error(actionState?.reason || "当前订单状态暂不能办理日期调整") : undefined} title="暂不能办理" hideTechnicalDetails />
     <InlineError error={writeBlocked ? new Error(writeBlockedReason ?? "当前页面正在恢复未完成操作或订单事实已经变化，请收口后重新打开") : undefined} title="写入已暂停" hideTechnicalDetails />
-    <form ref={formRef} id="stay-date-change-form" className="modal-form" onSubmit={submit}>
+    <form data-copilot="review" ref={formRef} id="stay-date-change-form" className="modal-form" onSubmit={submit}>
       <div className="form-grid form-grid-two">
         <label>入住日期<input data-copilot="draft" type="date" value={draft.newArrivalDate} min={view.effectiveArrangement.businessDate} disabled={action !== "RESCHEDULE_STAY"} onChange={(event) => update({ newArrivalDate: event.target.value })} required data-testid="stay-date-arrival" /></label>
         <label>退房日期<input data-copilot="draft" type="date" value={draft.newDepartureDate} min={(action === "SHORTEN_STAY" || mode === "ADJUST_DEPARTURE") && !canBackdate ? view.effectiveArrangement.businessDate : shiftDate(draft.newArrivalDate, 1)} {...(action === "SHORTEN_STAY" && mode !== "ADJUST_DEPARTURE" ? { max: shiftDate(view.effectiveArrangement.departureDate, -1) } : {})} onChange={(event) => { update({ newDepartureDate: event.target.value }); }} required data-testid="stay-date-departure" /></label>

@@ -31,7 +31,7 @@ export function InlineDashboardDetails({ propertyId, query, metric, businessDate
   parameters.set("metric", metric); parameters.set("page", String(page)); parameters.set("asOf", asOf);
   const { data, error, isLoading, mutate } = useDashboardRead(`dashboard-details:${propertyId}:${parameters}`, signal => read(propertyId, parameters.toString(), signal));
   return <section className={`dashboard-resident-people dashboard-inline-details ${reception ? "dashboard-reception-details" : "dashboard-followup-details"}`} aria-label={title} aria-busy={isLoading}>
-    <div className="dashboard-resident-group-heading"><div><h3>{title}</h3><p className="dashboard-muted">{businessDate}{data ? ` · ${data.total} ${retained ? "笔" : "单"}` : ""} · {retained ? "按留存记录展示" : "按订单展示"}</p></div><button type="button" className="dashboard-text-button" onClick={onClose}><ChevronUp size={14} aria-hidden="true" />收起明细</button></div>
+    <div className="dashboard-resident-group-heading"><div><h3>{title}</h3><p className="dashboard-muted">{businessDate}{data ? ` · ${data.total} ${retained ? "笔" : "单"}` : ""} · {retained ? "按留存记录展示" : "按订单展示"}</p></div><button data-copilot="open" type="button" className="dashboard-text-button" onClick={onClose}><ChevronUp size={14} aria-hidden="true" />收起明细</button></div>
     {error ? <div role="alert" className="dashboard-notice">{errorMessage(error)} <button data-copilot="open" type="button" className="button button-secondary" onClick={() => void mutate()}>重试</button></div> : null}
     {isLoading ? <LoadingBlock label={`正在读取${title}`} /> : null}
     {data ? <>
@@ -47,7 +47,7 @@ export function ReceptionPeopleTable({ items }: { items: DashboardDetail[] }) {
     <thead><tr><th>住客</th><th>房间 / 床位</th><th>订单住期</th><th>当前状态 / 订单</th></tr></thead>
     <tbody>{items.map(item => {
       const stay = item.reception;
-      return <tr key={item.id}>
+      return <tr key={item.id} data-copilot-group={[stay?.buildingCode, stay?.roomCode, stay?.arrivalDate, stay?.departureDate, stay?.occupants.find(guest => guest.isPrimary)?.name].filter(Boolean).join(" · ")}>
         <td data-label="住客">{stay?.occupants.length ? stay.occupants.map((guest, index) => <div className="dashboard-reception-guest" key={index}><strong>{guest.name || "住客姓名待补充"}</strong><small>{guest.isPrimary ? "主住客" : "同行人"}</small></div>) : <span className="dashboard-muted">住客登记待补充</span>}</td>
         <td data-label="房间 / 床位"><strong>{stay?.roomCode || "房间待核对"}</strong>{stay?.buildingCode ? <small>{stay.buildingCode}</small> : null}</td>
         <td data-label="订单住期">{stay ? <><span>入住 {stay.arrivalDate}</span><small>离店 {stay.departureDate}</small></> : <span className="dashboard-muted">住宿日期待核对</span>}</td>

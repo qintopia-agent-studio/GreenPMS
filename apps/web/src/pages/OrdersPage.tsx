@@ -232,7 +232,7 @@ function HistoricalStayCorrectionsDialog({ propertyId, orders, inventoryUnits, d
   }
 
   return <Modal title="修改历史住宿安排" size="wide" onClose={onClose} footer={null}>
-    <form className="modal-form" onSubmit={submit}>
+    <form data-copilot="review" className="modal-form" onSubmit={submit}>
       <div className="form-grid form-grid-two">
         <label>查找已完成住宿<input data-copilot="draft" value={candidateSearch} maxLength={200} placeholder="姓名、房号或订单编号" onChange={(event) => setCandidateSearch(event.target.value)} /></label>
         <button data-copilot="open" type="button" className="button button-secondary" onClick={() => { setCandidateBefore(undefined); setCandidateQuery(candidateSearch.trim()); setSelectedOrderId(""); setCandidateRefresh((value) => value + 1); }}>查询住宿</button>
@@ -254,11 +254,11 @@ function HistoricalStayCorrectionsDialog({ propertyId, orders, inventoryUnits, d
       {!rows.length ? <EmptyState title="尚未加入订单" detail="互换日期或房源的订单必须放在同一集合中一次核对。" /> : <div className="historical-correction-list">
         {rows.map((row, index) => {
           const order = orderById.get(row.orderId);
-          if (!order) return <section key={row.orderId} className="historical-correction-item" role="status"><p>原选住宿 {row.orderId} 尚未载入，草稿仍保留。</p><button type="button" className="button button-secondary" onClick={() => setRows((prior) => prior.filter((item) => item.orderId !== row.orderId))}>移出此订单</button></section>;
+          if (!order) return <section key={row.orderId} className="historical-correction-item" role="status"><p>原选住宿 {row.orderId} 尚未载入，草稿仍保留。</p><button data-copilot="open" type="button" className="button button-secondary" onClick={() => setRows((prior) => prior.filter((item) => item.orderId !== row.orderId))}>移出此订单</button></section>;
           const units = matchingCorrectionUnits(order, inventoryUnits);
           const orderLabel = `${guestName((order.current_primary_guest ?? order.primary_guest_snapshot))}，${formatDate(order.arrival_date)} 至 ${formatDate(order.departure_date)}`;
           return <section key={row.orderId} className="historical-correction-item" aria-label={`修改 ${orderLabel}`}>
-            <div className="section-title-row"><div><span className="section-kicker">{guestName((order.current_primary_guest ?? order.primary_guest_snapshot))}</span><h3>{order.current_unit_code ?? "房源未记录"} · {formatDate(order.arrival_date)} 至 {formatDate(order.departure_date)}</h3></div><button type="button" className="icon-button" title="移出修改清单" aria-label={`移出 ${orderLabel}`} onClick={() => setRows((current) => current.filter((candidate) => candidate.orderId !== row.orderId))}><Trash2 aria-hidden="true" size={17} /></button></div>
+            <div className="section-title-row"><div><span className="section-kicker">{guestName((order.current_primary_guest ?? order.primary_guest_snapshot))}</span><h3>{order.current_unit_code ?? "房源未记录"} · {formatDate(order.arrival_date)} 至 {formatDate(order.departure_date)}</h3></div><button data-copilot="open" type="button" className="icon-button" title="移出修改清单" aria-label={`移出 ${orderLabel}`} onClick={() => setRows((current) => current.filter((candidate) => candidate.orderId !== row.orderId))}><Trash2 aria-hidden="true" size={17} /></button></div>
             <div className="form-grid form-grid-three">
               <label>真实入住日期<input data-copilot="draft" type="date" value={row.arrivalDate} onChange={(event) => updateRow(index, { arrivalDate: event.target.value })} required /></label>
               <label>真实退房日期<input data-copilot="draft" type="date" value={row.departureDate} onChange={(event) => updateRow(index, { departureDate: event.target.value })} required /></label>
@@ -269,7 +269,7 @@ function HistoricalStayCorrectionsDialog({ propertyId, orders, inventoryUnits, d
       </div>}
       <label>证据说明<textarea data-copilot="draft" value={evidenceNote} onChange={(event) => setEvidenceNote(event.target.value)} required maxLength={1000} rows={3} placeholder="例如：纸质入住记录、企业微信沟通和收款日期已复核" /></label>
       {validationError ? <InlineError error={new Error(validationError)} /> : null}
-      <div className="form-actions"><button type="button" className="button button-secondary" onClick={onClose}>取消</button><button type="submit" className="button button-primary" disabled={!rows.length || Boolean(missingDraftIds)}>生成整组核对</button></div>
+      <div className="form-actions"><button type="button" className="button button-secondary" onClick={onClose}>取消</button><button data-copilot="review" type="submit" className="button button-primary" disabled={!rows.length || Boolean(missingDraftIds)}>生成整组核对</button></div>
     </form>
   </Modal>;
 }
@@ -417,7 +417,7 @@ export function OrdersPage() {
           <table className="data-table" data-testid="orders-table">
             <thead><tr><th scope="col">订单 / 住客</th><th scope="col">状态</th><th scope="col">住宿类型</th><th scope="col">房间 / 床位</th><th scope="col">房型</th><th scope="col">订单来源</th><th scope="col">渠道订单号</th><th scope="col">住宿周期</th><th scope="col">订单金额</th><th scope="col"><span className="sr-only">查看</span></th></tr></thead>
             <tbody>{visibleOrders.map((order) => (
-              <tr key={order.id}>
+              <tr key={order.id} data-copilot-group={`${order.current_unit_code ?? "房源未记录"} · ${order.arrival_date} 至 ${order.departure_date}`}>
                 <th scope="row"><Link className="primary-cell-link" to={`/orders/${encodeURIComponent(order.id)}`} state={detailReturnState}><strong>{guestName((order.current_primary_guest ?? order.primary_guest_snapshot))}</strong></Link></th>
                 <td><StatusBadge value={order.status} label={businessStatusLabel(order.status)} /></td>
                 <td>{orderStayTypeLabel(order)}</td>
