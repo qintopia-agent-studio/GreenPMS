@@ -1,3 +1,4 @@
+import { assistantKnowledgeRevision, assistantKnowledgeTopics } from "../../../packages/contracts/src/assistant-knowledge.ts";
 import { isCredentialManagement } from "@qintopia/contracts";
 import { officialAccount, wechatMemberConfig, type WechatMemberConfig, type WechatService } from "./wechat-official-account.ts";
 import { registerWechatMemberCenter } from "./wechat-member-center.ts";
@@ -676,6 +677,48 @@ export async function buildServer(db: Kysely<Database>, options: { reconciliatio
     await logout(db, request, reply);
     return reply.code(204).send();
   });
+  app.get("/api/v1/business-knowledge", {
+    schema: {
+      tags: ["queries"],
+      security: [{ bearerAuth: [] }],
+      description: "Token only. List readable topics or fetch one rule set. Knowledge never authorizes a write.",
+      querystring: Type.Object({
+        propertyId: Id,
+        topic: Type.Optional(Type.String({ pattern: "^[a-z][a-z0-9-]{0,79}$" }))
+      }, { additionalProperties: false }),
+      response: {
+        200: Type.Object({
+          version: Type.String(), revision: Type.String(), paymentAllocationEnabled: Type.Boolean(),
+          allowedActions: Type.Array(Type.String()),
+          topics: Type.Array(Type.Object({
+            id: Type.String(), title: Type.String(), rules: Type.Optional(Type.String())
+          }, { additionalProperties: false }))
+        }, { additionalProperties: false }),
+        400: ErrorResponse, 401: ErrorResponse, 403: ErrorResponse, 404: ErrorResponse,
+        429: ErrorResponse, ...InternalErrorResponses
+      }
+    }
+  }, async (request, reply) => {
+    reply.header("Cache-Control", "private, no-store");
+    const { propertyId, topic } = request.query as { propertyId: string; topic?: string };
+    const principal = await requirePrincipal(db, request);
+    if (principal.credentialType !== "TOKEN") {
+      throw new DomainError("RESOURCE_SCOPE_DENIED", "API token required", 403);
+    }
+    requirePropertyAccess(principal, propertyId, "READ");
+    const allowedActions = effectiveAllowedCommands(principal, propertyId);
+    const topics = assistantKnowledgeTopics.flatMap(({ id, title, business }) => {
+      if (!business || (topic && topic !== id)) return [];
+      if (business.access !== "READ" && !allowedActions.includes(business.access)) return [];
+      return [{ id, title, ...(topic ? { rules: business.rules } : {}) }];
+    });
+    if (topic && !topics.length) throw new DomainError("NOT_FOUND", "Knowledge topic unavailable", 404);
+    return {
+      version: applicationVersion, revision: assistantKnowledgeRevision,
+      paymentAllocationEnabled: paymentAllocationEnabled(), allowedActions, topics
+    };
+  });
+
   app.get("/api/v1/me", { schema: { tags: ["auth"], response: { 200: MeResponseSchema, 401: ErrorResponse, 403: ErrorResponse, 429: ErrorResponse, ...InternalErrorResponses } } }, async (request) => {
     const principal = await requirePrincipal(db, request);
     return projectMeResponse(principal);

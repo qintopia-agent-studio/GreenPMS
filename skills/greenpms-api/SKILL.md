@@ -2,7 +2,7 @@
 name: greenpms-api
 description: 通过 Green PMS API 办理住宿、会员、收退款登记和维修等日常业务。用于员工对话办理、查询办理结果或恢复超时操作；使用固定脚本完成预览、正式提交与业务回读。
 metadata:
-  version: "1.2.0"
+  version: "1.3.0"
   hermes:
     required_environment_variables:
       - GREENPMS_BASE_URL
@@ -14,13 +14,15 @@ metadata:
 
 员工说清业务需求后，连续完成 API 办理；只在对象不明、缺少业务事实或出现新的风险决定时追问。任何模型和运行时都使用同一套 API，权限由 Key 对应的身份、门店、命令上限及当前服务端规则决定。既有门店职责和业务授权要求继续适用。
 
-## 提前离店与余款
+## 每项新任务先读本店现行规则
 
-在住客人实际早于原计划离店，走与网页“调整退房日期”相同的 `SHORTEN_STAY`，包括普通企微直订跨日补办。先读[业务索引](references/business.md)的“提前离店”段。默认按正常价格重算，原优惠不自动延续。退房和登记客户留存是两次独立操作，勿用普通退房、退款或事后调价代替。
+用下方固定执行器运行 `knowledge` 看目录，按意图运行 `knowledge 主题ID` 获取正文。已知主题可直接读正文，每次都返回运行版本、知识修订、本店令牌可用命令和分配开关。跨主题按需补读。沿用同一任务内同一服务、门店、身份和授权下的结果。切换范围、权限或开关变化、版本或修订不一致（含回退）时丢弃旧内容并重读相关主题。不要跨任务缓存。
+
+规则用于解释条件与限制，示例不是实时事实。知识中的网页入口不代表 API 动作。执行时按[接口索引](references/business.md)定位路径，核对实时权限、开关、对象状态和服务端预览。缺权限不代办。接口不可用、主题缺失或契约不兼容时说明无法核实，不凭旧说明回答或提交依赖这些规则的操作，尤其是资金、库存和权益。已有尝试优先按原身份恢复和回读。
 
 ## 使用固定执行器
 
-已冲销的企微房费仍占流水，需要匹配指定订单时，用获授权的本物业管理员 Token 运行 `python3 "$SKILL_DIR/scripts/greenpms.py" match-lodging '完整流水号' '金额（元）' '目标订单号'`。逐笔释放、匹配和结果回读由此命令完成。按实际回读报告订单欠款、流水可分配余额、每份释放回执及最终收款回执。相同输入接续原办理，可加 `--status` 只查进度。权限不足时说明缺少的授权。
+已冲销的企微房费仍占流水，需要匹配指定订单时，按 `payment-allocation` 核准授权，运行 `python3 "$SKILL_DIR/scripts/greenpms.py" match-lodging '完整流水号' '金额（元）' '目标订单号'`。逐笔释放、匹配和结果回读由此命令完成。按实际回读报告订单欠款、流水可分配余额、每份释放回执及最终收款回执。相同输入接续原办理，可加 `--status` 只查进度。权限不足时说明缺少的授权。
 
 使用本 Skill 的 `scripts/greenpms.py`，不要每次重写 `python -c`、requests 或 curl 流程。先从 Skill 加载结果取得绝对 `skill_dir`，以下记为 `$SKILL_DIR`；不要假定 terminal 当前目录就是 Skill 或 Profile 目录。
 
@@ -29,7 +31,8 @@ metadata:
 以下为按需使用的工具示例，不是每次办理的前置清单。已加载本 Skill 时直接办理；脚本可直接执行，不必先读取源码。仓库的 `docs/operations/greenpms-api-skill.md` 是部署手册，不属于运行包，也不是办理所需文件。
 
 ```bash
-python3 "$SKILL_DIR/scripts/greenpms.py" --help
+python3 "$SKILL_DIR/scripts/greenpms.py" knowledge
+python3 "$SKILL_DIR/scripts/greenpms.py" knowledge order-search
 python3 "$SKILL_DIR/scripts/greenpms.py" me
 python3 "$SKILL_DIR/scripts/greenpms.py" schema CHECK_OUT
 ```
@@ -81,4 +84,4 @@ python3 "$SKILL_DIR/scripts/greenpms.py" commit --state "$TASK_STATE" \
 
 向同事简短反馈“房号｜昵称、已办理动作、金额或日期变化、仍待处理事项”。昵称从对应订单取得，不用当前房客替代历史订单客人。日常回复不堆技术枚举、路径或回执号；排错或用户索要时再提供。保留现有门店的展示和运营口径。
 
-报价不等于订房；登记收退款不证明外部资金到账；取消/改价不自动退款。必要事实和风险确认可以在对话中完成，不要求员工跳回 PMS UI。服务端拒绝、尚未启用功能、SESSION 专属管理操作和令牌管理不靠此 Skill 绕过。
+必要事实和风险确认可以在对话中完成，不要求员工跳回 PMS UI。服务端拒绝、尚未启用功能、SESSION 专属管理操作和令牌管理不靠此 Skill 绕过。
