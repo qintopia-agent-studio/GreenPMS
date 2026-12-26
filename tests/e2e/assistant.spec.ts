@@ -5,9 +5,9 @@ import { openQuickPopoverOrderDrawer } from "./quick-popover-helpers";
 import { assistantGuides } from "../../packages/contracts/src/assistant.ts";
 import type { OrderViewDto } from "../../apps/web/src/types.ts";
 const propertyId = "prop_qintopia_demo";
-async function login(page: Page) {
+async function login(page: Page, account = "admin") {
   await page.goto("/");
-  await page.getByTestId("login-username").fill("admin");
+  await page.getByTestId("login-username").fill(account);
   await page.getByTestId("login-password").fill("demo-pass-2026");
   await page.getByTestId("login-submit").click();
   await expect(page.locator(".room-status-grid").or(page.getByRole("heading", { name: "房态任务", exact: true }))).toBeVisible();
@@ -533,7 +533,7 @@ test("Copilot follows the active page into a member draft, stops on edits and ne
         const steps = [{ id: id("昵称"), op: "fill", value: "小明" }];
         if (!continued) steps.unshift({ id: id("姓名"), op: "fill", value: "李明" });
         else expect(controls[id("姓名")].op).toBe("point");
-        text = JSON.stringify({ steps, note: "请核对" });
+        text = JSON.stringify(continued ? { steps, pause: true, note: "请先确认手机号属于这位会员。" } : { steps, note: "请核对" });
       }
     }
     await route.fulfill({ json: { conversationId: "guide", text, entries: [] } });
@@ -552,6 +552,7 @@ test("Copilot follows the active page into a member draft, stops on edits and ne
   await expect(name).toHaveValue("手改姓名");
   const notice = page.locator(".assistant-messages .copilot-progress");
   await expect(notice).toContainText("新建会员还有 2 项待核对");
+  await expect(notice).toContainText("请先确认手机号属于这位会员。");
   await expect(notice.locator("li button")).toHaveText(["填写「手机号」", "填写「微信号」"]);
   await expect(button("继续帮我")).toBeVisible();
   await page.getByRole("dialog").getByRole("button", { name: "关闭", exact: true }).click();
@@ -560,13 +561,38 @@ test("Copilot follows the active page into a member draft, stops on edits and ne
   expect(writes).toBe(0);
 });
 
+test("岸岸 explains restricted settings and blocked reads without preventing permitted browsing", async ({ page }, info) => {
+  test.setTimeout(50000);
+  await enabledUi(page);
+  await login(page, "operator");
+  const notice = page.locator(".assistant-messages .copilot-notice.copilot-progress");
+  await page.route("**/member-bookings?*", route => route.fulfill({
+    status: 403, json: { code: "INSUFFICIENT_ACCESS", message: "WRITE access is required" }
+  }));
+  for (const [path, question, reason] of [
+    ["/settings/memberships", "帮我新增会员产品", "仅管理员可管理会员产品"],
+    ["/settings/ai", "帮我调整连接", "仅管理员可配置"],
+    ["/settings/tokens", "帮我签发访问密钥", "没有管理本物业访问密钥的权限"],
+    ["/members/bookings", "帮我排房", "没有查看权限"],
+    ["/settings/rooms", "查看房型", "当前账号可查看配置"]
+  ] as const) {
+    await page.goto(path);
+    await expect(page.locator("#main-content")).toContainText(reason);
+    await runGuide(page, question, () => ({ steps: [], note: "请核对" }));
+    await expect(notice).toContainText(reason, { timeout: 9000 });
+    await expect(notice).toContainText("管理员");
+    await expect(notice).not.toContainText("WRITE access");
+    await expect(notice).toContainText(path === "/settings/rooms" ? "操作进度" : "操作已停止");
+    await expect(notice.getByRole("button", { name: "继续帮我" })).toHaveCount(0);
+    if (path === "/settings/memberships") {
+      await page.screenshot({ path: info.outputPath("anan-permissions.png"), scale: "css" });
+    }
+  }
+});
+
 test("Copilot does not act on a late response or expose admin settings to an operator", async ({ page }) => {
   await enabledUi(page);
-  await page.goto("/");
-  await page.getByTestId("login-username").fill("operator");
-  await page.getByTestId("login-password").fill("demo-pass-2026");
-  await page.getByTestId("login-submit").click();
-  await expect(page.locator(".room-status-grid").or(page.getByRole("heading", { name: "房态任务", exact: true }))).toBeVisible();
+  await login(page, "operator");
   const button = (name: string) => page.getByRole("button", { name, exact: true }).filter({visible:true}).last();
   let release!: () => void;
   const pending = new Promise<void>(resolve => { release = resolve; });
@@ -706,6 +732,7 @@ for (const incomplete of [false, true]) test(incomplete
     expect(round).toBe(5);
   }
   await expect(page.locator(".copilot-progress")).toContainText("请核对报价", {timeout: 32000});
+  await expect(page.locator(".copilot-progress")).toContainText("「核对并创建订单」");
   await expect(page.getByTestId("primary-guest-name")).toHaveValue("林小雨");
   await expect(page.getByTestId("booking-channel-code")).toHaveValue("WECOM");
   await expect(page.getByTestId("quote-result")).toBeVisible();
@@ -1198,8 +1225,94 @@ test("岸岸 stops before review for a personal declaration and a missing reason
   await resume.click();
   await expect(notice).not.toContainText("暂无可选项");
   await expect(notice).toContainText("选择「选择目标房源」");
-  await expect(page.getByTestId("move-unit-id")).toHaveValue("");
+  const target = page.getByTestId("move-unit-id");
+  await expect(target).toHaveValue("");
   expect(previews).toBe(0);
+
+  // A price/inventory preview can fail at the same time as a required
+  // explanation is missing. Neither should obscure the other in chat.
+  await page.route("**/api/v1/command-previews", route => route.fulfill({ status: 409,
+    json: { code: "INVENTORY_CONFLICT", message: "目标房源已被占用，请改选。" } }));
+  const available = target.locator("option").filter({ hasText: /· 可用$/ }).first();
+  await expect(available).toBeAttached();
+  await target.selectOption({ label: (await available.textContent())! });
+  await expect(page.getByRole("alert").filter({ hasText: "目标房源已被占用" })).toBeVisible();
+  await resume.click();
+  await expect(notice).toContainText("目标房源已被占用");
+  await expect(notice).toContainText("检查「选择目标房源」");
+  await expect(notice).toContainText("填写「换房原因」");
+  await page.screenshot({ path: info.outputPath("anan-conflict.png"), scale: "css" });
+});
+
+test("岸岸 separates the current bill's personal approvals from optional and unrelated reviewers", async ({ page }, info) => {
+  test.setTimeout(45000);
+  await enabledUi(page);
+  await page.route("**/api/v1/meta", async route => {
+    const response = await route.fetch();
+    await route.fulfill({ response, json: { ...await response.json(), reversedAllocationReviewProperties: [propertyId] } });
+  });
+  await login(page);
+  const id = await order(page.request);
+  // Display an already reversed payment, without creating a real payment or reversal.
+  await page.route("**/api/v1/orders/" + id, async route => {
+    const response = await route.fetch();
+    const view: OrderViewDto = await response.json();
+    const common = { order_id: id, amount_minor: 100, currency: "CNY", method: "WECOM", references_fact_id: null, cash_collector: null,
+      note: "合成冲销", transaction_reference: null, pricing_revision_id: null, created_at: new Date().toISOString() };
+    view.collectionFacts.push(
+      { ...common, fact_id: "original", fact_type: "COLLECTION", net_effect_minor: 100, reverses_fact_id: null, command_id: "source" },
+      { ...common, fact_id: "reversed", fact_type: "REVERSAL", net_effect_minor: -100, reverses_fact_id: "original", command_id: "reversal" }
+    );
+    await route.fulfill({ response, json: view });
+  });
+  const writes: string[] = [];
+  let checked = 0;
+  await page.route("**/unreleased-reversals**", async route => {
+    const req = route.request(), path = new URL(req.url()).pathname;
+    if (req.method() === "GET") {
+      if (path.endsWith("/review")) return route.fulfill({ json: {
+        mayRequest: true, nominated: null, reviewers: [{ id: "other", username: "合成复核人" }],
+        singleAdmin: path.endsWith("/first/review"), mayReview: false
+      } });
+      if (path.endsWith("/impact")) return route.fulfill({ json: { currentRemainingMinor: 500, projectedRemainingMinor: 600 } });
+      return route.fulfill({ json: { receipts: [], items: ["first", "second"].map(key => ({
+        billId: key, reference: key, amountMinor: 100, allocationId: key, originalFactId: key, reversalFactId: key
+      })) } });
+    }
+    if (path.endsWith("/first/action") && req.postDataJSON().mode === "preview") {
+      checked++;
+      return route.fulfill({ json: { status: "ready", ticket: { baseline: "test" }, shares: 1, dueMinor: 100, amountMinor: 100, reason: "仅预览" } });
+    }
+    writes.push(path);
+    return route.abort();
+  });
+  const notice = page.locator(".assistant-messages .copilot-notice.copilot-progress");
+  for (const preview of [false, true]) {
+    await page.goto("/orders/" + id);
+    const summary = page.locator("summary").filter({ hasText: "核对已冲销的企微收款占用" });
+    await expect(summary).toBeVisible();
+    await summary.click();
+    await expect(page.getByRole("button", { name: "查看释放影响" })).toHaveCount(2);
+    const label = preview ? "预览流水 first 核销" : "查看释放影响";
+    let opened = false;
+    await runGuide(page, "查看第一笔的" + label + "，不要提交", (controls, _round, more) => {
+      if (opened) return { steps: [], note: "请核对" };
+      const target = controls.find(c => c.label.includes(label));
+      if (!target && more) return { steps: [], next: true };
+      expect(target?.op).toBe("click");
+      if (!preview) expect(target?.group).toBe("第 1 笔占用");
+      opened = true;
+      return { steps: [{ id: target!.id, op: "click" }] };
+    });
+    await expect(notice).toContainText(preview ? "确认核销回原单" : "确认只释放本笔", { timeout: 12000 });
+    if (!preview) await expect(notice).toContainText("确认提交本笔释放申请");
+    await expect(notice).toContainText(/本人|亲自/);
+    await expect(notice).not.toContainText("指定复核人");
+    await expect(notice).not.toContainText("继续帮我");
+    await page.screenshot({ path: info.outputPath(preview ? "anan-final.png" : "anan-release.png"), scale: "css" });
+    expect(writes).toEqual([]);
+  }
+  expect(checked).toBe(1);
 });
 
 test("岸岸 explains private inputs locally and locates a required group without choosing a default", async ({ page }, info) => {

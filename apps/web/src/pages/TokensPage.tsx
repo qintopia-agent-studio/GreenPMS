@@ -611,7 +611,7 @@ export function TokensPage() {
       </section> : null}
       {retainedTokenSecret && !command ? <RetainedSecretPanel secret={retainedTokenSecret} onClear={() => setRetainedTokenSecret(undefined)} {...(retainedRecoverable ? { onRecover: recoverRetainedSecret } : {})} /> : null}
       {pendingTokenCommand && !command ? <PendingTokenCommandPanel pending={pendingTokenCommand} {...(pendingRecoverable ? { onRecover: recoverPendingTokenCommand } : {})} onClear={() => setPendingTokenCommand(undefined)} /> : null}
-      {!canManage ? <div className="token-readonly-notice"><ShieldOff aria-hidden="true" size={18} /><p>当前账号没有管理本物业访问密钥的权限，请联系管理员。</p></div> : null}
+      {!canManage ? <div className="token-readonly-notice" data-copilot-restriction><ShieldOff aria-hidden="true" size={18} /><p>当前账号没有管理本物业访问密钥的权限，请联系管理员。</p></div> : null}
 
       <section className="token-principal-band" aria-label="访问密钥与权限汇总">
         <div><span>当前工作人员</span><strong>{principal.displayName}</strong></div>

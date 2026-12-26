@@ -4,6 +4,7 @@ import { ChevronDown, History, KeyRound, LogOut, Plus, RefreshCw, Trash2, UserCh
 import type { AccountManagementAction, AccountManagementContext, AccountManagementRequest, StaffAccountDto } from "@qintopia/contracts";
 import { api, ApiError } from "../api";
 import { useWorkspace } from "../session";
+import { readErrorMessage } from "../uiBasic";
 import { errorMessage, LoadingBlock, Modal } from "../ui";
 import "./settings-access.css";
 
@@ -206,7 +207,7 @@ export function AccountsPage() {
     <header className="page-header"><div><h1>账号管理</h1></div><button data-copilot="open" className="button button-secondary" title="刷新账号" onClick={() => setRevision((value) => value + 1)} disabled={passwordChanged}><RefreshCw size={17} aria-hidden="true" />刷新</button></header>
     {passwordChanged ? <section role="status"><p>密码已修改，请使用新密码重新登录。</p><button className="button button-primary" onClick={() => window.location.assign("/accounts")}>重新登录</button></section> : <>
       {notice ? <p role="status" className="account-notice">{notice}</p> : null}
-      {error ? <div role="alert" className="inline-error">{errorMessage(error)}</div> : !context ? <LoadingBlock label="正在读取账号" /> : <>
+      {error ? <div role="alert" className="inline-error">{readErrorMessage(error)}</div> : !context ? <LoadingBlock label="正在读取账号" /> : <>
         <section className="account-self"><div><h2><UserRound aria-hidden="true" size={18} />我的账号</h2><p>{context.self.displayName} · {context.self.username}</p></div><button data-copilot="open" className="button button-secondary" onClick={() => open("CHANGE_PASSWORD", context.self)}><KeyRound size={17} aria-hidden="true" />修改密码</button></section>
         {context.canManageStaff ? (["ACTIVE", "DISABLED"] as const).map((status) => {
           const accounts = context.accounts.filter((account) => account.status === status);

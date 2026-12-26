@@ -3,6 +3,7 @@ import { Link, useSearchParams } from "react-router-dom";
 import type { MemberInteraction, StaffBooking } from "@qintopia/contracts";
 import { memberOps } from "../api";
 import { useWorkspace } from "../session";
+import { readErrorMessage } from "../uiBasic";
 import "./wechat-operations.css";
 
 const bookingState = { PENDING: "待排房", CONFIRMED: "已确认", DECLINED: "未能安排" };
@@ -47,7 +48,7 @@ function Decision({
         }
       })
       .catch((e) => {
-        if (active) setError(e.message);
+        if (active) setError(readErrorMessage(e));
       });
     return () => {
       active = false;
@@ -74,8 +75,8 @@ function Decision({
     <div className="wx-decision" data-copilot-scope="active" aria-busy={units === undefined && !error}>
       {units === undefined && !error && <p>正在核对全程可用房源…</p>}
       {error && (
-        <p role="alert">
-          {error}{" "}
+        <p>
+          <span role="alert">{error}</span>{" "}
           <button data-copilot="open" className="button" onClick={() => setLoad((n) => n + 1)}>
             重新核对
           </button>
@@ -242,7 +243,7 @@ function Records({
             }
           });
     job.catch((e) => {
-      if (active) setError(e.message);
+      if (active) setError(readErrorMessage(e));
     });
     return () => {
       active = false;
@@ -251,7 +252,7 @@ function Records({
   return (
     <>
       {error && <p role="alert">{error}</p>}
-      {!events && !bookings && !error && <p>正在读取…</p>}
+      {!events && !bookings && !error && <p aria-busy="true">正在读取…</p>}
       {bookings?.length === 0 && <p>{tab === "pending" ? "当前没有待排房申请。" : "暂无预订记录。"}</p>}
       {bookings?.map((b) => (
         <article className="wx-card" key={b.id} data-copilot-group={`${b.member} · ${b.room} · ${b.arrival} 至 ${b.departure}`}>

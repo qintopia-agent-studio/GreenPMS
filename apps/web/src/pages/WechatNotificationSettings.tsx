@@ -11,6 +11,7 @@ import {
 } from "@qintopia/contracts";
 import { memberOps } from "../api";
 import { useWorkspace } from "../session";
+import { readErrorMessage } from "../uiBasic";
 import "./wechat-operations.css";
 
 type Kind = "expiry" | "booking";
@@ -152,7 +153,7 @@ function Editor({ property }: { property: string }) {
         if (active) populate(v);
       })
       .catch((e) => {
-        if (active) setError(e.message);
+        if (active) setError(readErrorMessage(e));
       });
     return () => {
       active = false;
@@ -191,15 +192,15 @@ function Editor({ property }: { property: string }) {
         <p>管理会员通过秦托邦服务号收到的通知，以及首次绑定使用的验证码。</p>
       </header>
       {error && (
-        <p role="alert">
-          {error}{" "}
+        <p>
+          <span role="alert">{error}</span>{" "}
           <button data-copilot="open" className="button" onClick={() => setReload((n) => n + 1)}>
             重新读取设置
           </button>
         </p>
       )}
       {message && <p role="status">{message}</p>}
-      {!view && !error && <p>正在读取门店设置…</p>}
+      {!view && !error && <p aria-busy="true">正在读取门店设置…</p>}
       {view && rules && (
         <form data-copilot-scope="active" onSubmit={publish}>
           <section className="wx-card">

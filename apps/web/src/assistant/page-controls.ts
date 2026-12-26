@@ -172,17 +172,37 @@ function fieldIssue(el: HTMLElement): FieldIssue | undefined {
 
 // Local feedback only. Never read unrelated forms, submit to discover an error,
 // or send field values, validation text or recovery details to the planner.
-export function pageBlocker(target?: HTMLElement): Blocker | undefined {
+function operationScope(target?: HTMLElement) {
   const layer = activeLayer();
   const quote = document.querySelector<HTMLElement>("#main-content .quote-workbench");
   // An inline editor can replace its opener. Only use an explicitly active,
   // unique editor when the previous control no longer identifies the section.
   const active = [...document.querySelectorAll<HTMLElement>('#main-content [data-copilot-scope="active"]')].filter(visible);
-  const section = target?.isConnected ? target.closest<HTMLElement>("[data-copilot-scope]") : active.length === 1 ? active[0] : undefined;
+  const controls = target?.isConnected && target.getAttribute("aria-controls");
+  const linked = controls && document.getElementById(controls);
+  const section = linked && linked.matches("#main-content [data-copilot-scope]") && visible(linked)
+    ? linked : target?.isConnected ? target.closest<HTMLElement>("[data-copilot-scope]") : active.length === 1 ? active[0] : undefined;
   const context = layer ?? (quote && visible(quote) ? quote : section);
   const form = target?.isConnected && (!context || context.contains(target))
     ? (target instanceof HTMLButtonElement ? target.form : target.closest("form")) : null;
-  const scope = form ?? context;
+  return { context, form, scope: form ?? context };
+}
+
+// A ready review action is a possible next step, never a blocker or authority
+// to click it. Only name an unambiguous action in the current editor.
+export function pageNextStep(target?: HTMLElement) {
+  const { context, form, scope } = operationScope(target);
+  if (!scope) {
+    const hint = [...document.querySelectorAll<HTMLElement>("#main-content [data-copilot-advice]")].find(visible);
+    return hint && clean(hint.innerText);
+  }
+  const ready = [...(context ?? scope).querySelectorAll<HTMLButtonElement>('button[data-copilot="review"]')]
+    .filter(el => visible(el) && (!form || el.form === form) && operation(el, caption(el)) === "click");
+  if (ready.length === 1) return "请检查草稿，需要继续时点「" + caption(ready[0]!) + "」。";
+}
+
+export function pageBlocker(target?: HTMLElement): Blocker | undefined {
+  const { context, form, scope } = operationScope(target);
   const area = context ?? scope ?? document.querySelector<HTMLElement>("#main-content");
   const recovery = area && [...area.querySelectorAll<HTMLElement>(".recovery-bar")].find(visible);
   if (recovery) return { scope: recovery, reason: "上一笔操作的结果尚未核清。请先在页面查询原结果，避免重复办理。" };
@@ -194,6 +214,10 @@ export function pageBlocker(target?: HTMLElement): Blocker | undefined {
   };
   if (!scope) {
     if (!area) return;
+    // Only a whole-page restriction can block here. An unavailable action in
+    // another row, optional panel or background form does not block this task.
+    const restriction = [...area.querySelectorAll<HTMLElement>("[data-copilot-restriction]")].find(visible);
+    if (restriction) return { scope: area, reason: clean(restriction.innerText) };
     const error = reasonIn(area, '[role="alert"]:not(form *, dialog *)');
     if (error) return { scope: area, reason: error };
     return;
@@ -218,16 +242,22 @@ export function pageBlocker(target?: HTMLElement): Blocker | undefined {
     // A generic submit hint can mention fields that only apply after a choice.
     const details = new Set(fields.map(item => item.detail).filter(Boolean));
     if (message && fields.some(item => item.el.matches('[aria-invalid="true"]'))) details.add(message);
+    // A failed inventory/price check can coexist with unfinished fields.
+    const remote = reasonIn(context ?? scope, "[data-copilot-error]");
+    if (remote) details.add(remote);
     return { scope, fields, reason: [reason, ...details].join(" ") };
   }
   if (message) return { scope, reason: message };
-  const handoff = [...(context ?? scope).querySelectorAll<HTMLButtonElement>(
+  const handoffs = [...(context ?? scope).querySelectorAll<HTMLButtonElement>(
     "button.command-confirm-button, button[data-copilot-human]"
-  )].find(el => el.getClientRects().length && !el.closest("[hidden],[inert],.assistant-portal") && (!form || el.form === form || !el.form));
-  if (handoff) {
-    const action = "「" + caption(handoff) + "」";
-    if (handoff.disabled) return { scope, reason: action + "暂不可用，请核对页面条件和提示。" };
-    return { scope, handoff: true, reason: action + "需要你亲自操作。请先核对当前页面的内容和影响。" };
+  )].filter(el => el.getClientRects().length && !el.closest("[hidden],[inert],.assistant-portal") && (!form || el.form === form || !el.form));
+  if (handoffs.length) {
+    const ready = handoffs.filter(visible);
+    if (!ready.length) return { scope, reason: "「" + caption(handoffs[0]!) + "」暂不可用，请核对页面条件和提示。" };
+    const action = ready.map(button => "「" + caption(button) + "」").join("、");
+    return { scope, handoff: true, reason: action + (ready.length > 1
+      ? "均需本人操作。请先核对影响，按需要选择，岸岸不会代选。"
+      : "需要你亲自操作。请先核对当前页面的内容和影响。") };
   }
   const disabled = [...(context ?? scope).querySelectorAll<HTMLButtonElement>('button[data-copilot="review"]:disabled')]
     .find(el => el.getClientRects().length && (!form || el.form === form));

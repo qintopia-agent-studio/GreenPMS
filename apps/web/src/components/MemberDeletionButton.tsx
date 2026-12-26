@@ -46,7 +46,7 @@ export function MemberDeletionButton({ propertyId, memberId, disabled, onDeleted
             {preview.reversalAmountMinor > 0 ? <label className="account-payment-confirmation"><input type="checkbox" aria-required="true" checked={erroneousPayments} onChange={(event) => setErroneousPayments(event.target.checked)} disabled={busy || Boolean(pending.current)} required /><span>我确认以上收款均为误录，追加冲销，不办理真实退款</span></label> : null}
             <label>删除原因<textarea data-copilot="draft" value={reason} onChange={(event) => setReason(event.target.value)} required maxLength={500} disabled={busy || Boolean(pending.current)} /></label>
           </> : <p role="alert">{preview.blockedReason}</p>}
-        </> : busy ? <p role="status">正在核对会员记录...</p> : null}
+        </> : busy ? <p role="status" aria-busy="true">正在核对会员记录...</p> : null}
         <div className="form-actions"><button className="button button-secondary" type="button" disabled={busy} onClick={() => setOpen(false)}>取消</button>{preview?.canDelete ? <button className="button button-danger" data-copilot-human type="submit" disabled={busy || !reason.trim() || (preview.reversalAmountMinor > 0 && !erroneousPayments)}><Trash2 size={16} aria-hidden="true" />{busy ? "正在删除..." : pending.current ? "核对并重试" : "确认删除"}</button> : null}</div>
       </form>
     </Modal> : null}

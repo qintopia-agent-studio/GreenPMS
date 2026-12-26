@@ -5,7 +5,7 @@ import { extensionEligible, type ExtensionPlan } from "../../../../packages/cont
 import { api, ApiError } from "../api";
 import { calendarRange } from "./calendar";
 import type { OrderViewDto, PrincipalDto } from "../types";
-import { activeLayer, applyStep, changed, controlFor, current, pageBlocker, pageSnapshot, parseBatch, type Blocker, type Control, type ScreenOffset, type Step } from "./page-controls";
+import { activeLayer, applyStep, changed, controlFor, current, pageBlocker, pageNextStep, pageSnapshot, parseBatch, type Blocker, type Control, type ScreenOffset, type Step } from "./page-controls";
 
 export interface ExtensionEditor {
   form: HTMLFormElement;
@@ -395,9 +395,14 @@ export function useCopilot(principal: PrincipalDto, propertyId: string, path: st
       await waitForPage();
       signal.throwIfAborted();
       const issue = pageBlocker(task.lastControl);
-      if (issue) return blocked(task, issue);
+      // A clarification (e.g. two matching people) can coexist with empty
+      // fields. Keep it alongside them, never in place of the page's checks.
+      if (issue) return blocked(task, issue.fields && result.pause
+        ? { ...issue, reason: issue.reason + " " + result.reason } : issue);
       if (result.pause) return report("等你处理", result.reason, "在页面处理后点「继续帮我」，也可以在对话里补充要求。", true);
-      report("操作进度", result.reason, "岸岸未提交，请由你核对。");
+      const next = pageNextStep(task.lastControl) ?? (principal.propertyAccess[propertyId] === "READ"
+        ? "当前账号只有本店业务查看权限。修改请联系有权限的同事。" : "请由你核对。");
+      report("操作进度", result.reason, "岸岸未提交。" + next);
     } catch (error) {
       if (signal.aborted) return;
       const issue = pageBlocker(task.lastControl);

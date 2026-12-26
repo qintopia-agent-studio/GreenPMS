@@ -22,7 +22,7 @@ export function ChannelRefundForm({view,draft,onSubmit,onClose,writeBlocked=fals
  function submit(e:FormEvent){e.preventDefault();if(writeBlocked)return;try{onSubmit(buildChannelRefundRequest(view,{amount,date,reference,note}));}catch(e){setError(e)}}
  return <Modal title="登记渠道退款" onClose={onClose} footer={null}><form data-copilot="review" className="modal-form" onSubmit={submit}>
   <p>仅登记已在平台发生的退款。可退渠道金额：<strong>{formatMinor(Number(summary.netMinor),summary.currency)}</strong>。取消订单不等于已退款。</p>
-  <InlineError error={error}/>{writeBlocked?<p role="status">{writeBlockedReason}</p>:null}
+  <InlineError error={error}/>{writeBlocked?<p role="status" data-copilot-blocker>{writeBlockedReason}</p>:null}
   <div className="form-grid form-grid-two">
    <label>本次应结减少金额（元）<input data-copilot="draft" inputMode="decimal" value={amount} onChange={e=>setAmount(e.target.value)} required placeholder="例如 165.00"/></label>
    <label>退款业务日期<input data-copilot="draft" type="date" value={date} max={summary.businessDate} onChange={e=>setDate(e.target.value)} required/></label>

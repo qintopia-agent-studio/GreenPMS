@@ -56,7 +56,7 @@ export function WecomRefundReconciliationForm({ view, draft, editingDraft, initi
     <form data-copilot="review" className="modal-form" onSubmit={submit} noValidate>
       <p className="form-field-note">原收款尚未登记时，在这里一起补齐真实收款与退款。请核对本订单的份额；确认后保留各笔流水，订单状态和住宿安排保持原状。</p>
       <InlineError error={error} title="无法继续" />
-      {blocked ? <p role="status">{writeBlockedReason ?? "当前暂不能补齐收退款，请核对订单权限与流水同步状态。"}</p> : null}
+      {blocked ? <p role="status" data-copilot-blocker>{writeBlockedReason ?? "当前暂不能补齐收退款，请核对订单权限与流水同步状态。"}</p> : null}
       <div className="form-grid form-grid-two">
         <ExternalPaymentPicker allocationMode allowRefundedSource propertyId={view.order.property_id} value={sourceReference} billId={sourceBillId}
           label="选择需要补记的企业微信原收款" testId="reconciliation-source" disabled={Boolean(blocked)}

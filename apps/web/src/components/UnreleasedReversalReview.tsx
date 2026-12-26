@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { api, ApiError } from "../api";
 import { formatMinor, InlineError } from "../uiBasic";
 
@@ -70,19 +70,19 @@ function ReleaseImpact({propertyId, orderId, item, blocked, refresh}: {
     }
   }
   return <>
-    <button data-copilot="open" type="button" className="button button-secondary" disabled={loading} onClick={() => void readImpact()}>
+    <button data-copilot="open" type="button" className="button button-secondary" disabled={loading} aria-busy={loading} onClick={() => void readImpact()}>
       查看释放影响
     </button>
     {error ? <InlineError title={error instanceof ApiError && error.status === 403
       ? "本笔分配的办理权限未通过核验" : "未能完成本笔分配操作"} error={error} /> : null}
     {impact && <p role="status">当前可分配 {formatMinor(impact.currentRemainingMinor, "CNY")}，
       释放后可分配 {formatMinor(impact.projectedRemainingMinor, "CNY")}。确认后将以当前账号授权，把本笔房费退回本物业原流水。</p>}
-    {impact && !receipt && !record && <button type="button" className="button button-secondary" disabled={loading || blocked}
+    {impact && !receipt && !record && <button type="button" className="button button-secondary" data-copilot-human disabled={loading || blocked}
       onClick={() => void confirmRequest()}>确认提交本笔释放申请</button>}
     {record?.status === "RELEASED_AT_REVERSAL" && <OriginalRelease receipt={record.receipt} />}
     {record?.status === "REQUEST_RECORDED" && <p role="status">本次申请已记录，申请未变更余额。经办账号 {record.actor}，申请编号 {record.requestId}。</p>}
     {impact && !receipt && record?.status !== "RELEASED_AT_REVERSAL" && <button type="button"
-      className="button button-primary" disabled={loading || blocked} onClick={() => void release()}>确认只释放本笔</button>}
+      className="button button-primary" data-copilot-human disabled={loading || blocked} onClick={() => void release()}>确认只释放本笔</button>}
     {receipt && <PostedRelease receipt={receipt} />}
   </>;
 }
@@ -92,6 +92,7 @@ function BillReview({
   orderId,
   billId,
   reference,
+  previewId,
   blocked,
   onPreview,
 }: {
@@ -99,6 +100,7 @@ function BillReview({
   orderId: string;
   billId: string;
   reference: string;
+  previewId: string | undefined;
   blocked: boolean;
   onPreview: () => void;
 }) {
@@ -134,12 +136,12 @@ function BillReview({
     }
   }
   return (
-    <section data-copilot-scope aria-label={`流水 ${reference} 复核`}>
+    <section data-copilot-scope aria-busy={!status && !error} aria-label={`流水 ${reference} 复核`}>
       {error ? <InlineError error={error} title="未能核对复核申请" /> : null}
       {status?.mayRequest && (
         <>
           {status.nominated && (
-            <p role="status">
+            <p role="status" data-copilot-blocker={!selected && !status.singleAdmin && !status.mayReview || undefined}>
               已指定 {status.reviewers.find((r) => r.id === status.nominated)?.username ?? "复核账号"}
               ，请复核人登录后打开原单。
             </p>
@@ -148,7 +150,7 @@ function BillReview({
             <>
               <label>
                 {status.singleAdmin ? "指定复核人（可选）" : "指定复核人"}{" "}
-                <select data-copilot="draft" aria-required="true" value={selected} onChange={(e) => setSelected(e.target.value)}>
+                <select data-copilot="draft" aria-required={!status.singleAdmin && !status.mayReview && !status.nominated} value={selected} onChange={(e) => setSelected(e.target.value)}>
                   <option value="">请选择账号</option>
                   {status.reviewers.map((r) => (
                     <option key={r.id} value={r.id}>
@@ -160,19 +162,19 @@ function BillReview({
               <button
                 type="button"
                 className="button button-secondary"
-                data-copilot-human disabled={blocked || saving || !selected}
+                data-copilot-human={!!selected || undefined} disabled={blocked || saving || !selected}
                 onClick={() => void nominate()}
               >
                 发起核销复核
               </button>
             </>
           ) : (
-            status.singleAdmin ? null : <p>当前物业没有符合条件的复核人。</p>
+            status.singleAdmin ? null : <p data-copilot-blocker={!status.mayReview || undefined}>当前物业没有符合条件的复核人，请联系管理员核对权限。</p>
           )}
         </>
       )}
       {(status?.mayReview || status?.singleAdmin) && (
-        <button data-copilot="open" type="button" className="button button-secondary" disabled={blocked} onClick={onPreview}>
+        <button data-copilot="open" type="button" className="button button-secondary" aria-controls={previewId} disabled={blocked} onClick={onPreview}>
           {status.singleAdmin ? "管理员单人纠错 · " : ""}预览流水 {reference} 核销
         </button>
       )}
@@ -193,10 +195,11 @@ export function UnreleasedReversalReview({
   onCommitted: () => void;
   blocked: boolean;
 }) {
+  const previewId = useId();
   const [open, setOpen] = useState(false);
   const [result, setResult] = useState<Result>();
   const [error, setError] = useState<unknown>();
-  const [actionError, setActionError] = useState<unknown>();
+  const [actionError, setActionError] = useState<{ billId: string; error: unknown }>();
   const [preview, setPreview] = useState<{ billId: string; data: Preview }>();
   const [busy, setBusy] = useState(false);
   const pending = useRef(false);
@@ -247,7 +250,7 @@ export function UnreleasedReversalReview({
       } else setPreview({ billId, data });
     } catch (e) {
       if (alive.current) {
-        setActionError(e);
+        setActionError({ billId, error: e });
         if (confirm) {
           setRevision((n) => n + 1);
           onCommitted();
@@ -262,6 +265,7 @@ export function UnreleasedReversalReview({
   return (
     <details
       className="detail-disclosure"
+      aria-busy={open && (busy || (!result && !error))}
       onToggle={(e) => {
         setOpen(e.currentTarget.open);
         if (!e.currentTarget.open) setPreview(undefined);
@@ -298,13 +302,13 @@ export function UnreleasedReversalReview({
                     </tr>
                   </thead>
                   <tbody>
-                    {result.items.map((i) => (
+                    {result.items.map((i, index) => (
                       <tr key={i.allocationId}>
                         <td>{i.reference}</td>
                         <td>{formatMinor(i.amountMinor, "CNY")}</td>
                         <td>{i.originalFactId}</td>
                         <td>{i.reversalFactId}</td>
-                        {admin && <td><ReleaseImpact propertyId={propertyId} orderId={orderId} item={i} blocked={busy || blocked}
+                        {admin && <td data-copilot-scope data-copilot-group={`第 ${index + 1} 笔占用`}><ReleaseImpact propertyId={propertyId} orderId={orderId} item={i} blocked={busy || blocked}
                           refresh={() => { setRevision(n => n + 1); setPreview(undefined); onCommitted(); }} /></td>}
                       </tr>
                     ))}
@@ -319,13 +323,14 @@ export function UnreleasedReversalReview({
                   billId={id}
                   reference={reference}
                   blocked={busy || blocked}
+                  previewId={actionError?.billId === id || (preview?.billId === id && preview.data.ticket) ? previewId : undefined}
                   onPreview={() => void act(id)}
                 />
               ))}
             </>
           )}
           {preview?.data.ticket && (
-            <section aria-label="原单核销预览">
+            <section id={previewId} data-copilot-scope="active" aria-label="原单核销预览">
               <p>
                 {preview.data.reason}。将释放 {preview.data.shares} 笔占用，将
                 {formatMinor(preview.data.amountMinor, "CNY")} 核销回当前订单。当前欠款{" "}
@@ -334,7 +339,7 @@ export function UnreleasedReversalReview({
               <button
                 type="button"
                 className="button button-primary"
-                disabled={busy || blocked}
+                data-copilot-human disabled={busy || blocked}
                 onClick={() => void act(preview.billId, true)}
               >
                 确认核销回原单
@@ -346,7 +351,7 @@ export function UnreleasedReversalReview({
           )}
         </>
       )}
-      {actionError ? <InlineError error={actionError} title="未取得核销回执，请核对原单记录" /> : null}
+      {actionError ? <div id={previewId} data-copilot-scope><InlineError error={actionError.error} title="未取得核销回执，请核对原单记录" /></div> : null}
     </details>
   );
 }

@@ -38,7 +38,7 @@ function OperationNotice({ entry, copilot }: { entry: CopilotNotice; copilot: Re
     <span className="assistant-message-author">岸岸</span>
     <section className={active ? "copilot-notice copilot-progress" : "copilot-notice"}>
       <strong>{!active && entry.fields ? "之前的补充提示" : entry.title}</strong>
-      <p>{entry.reason}{active && entry.fields ? "点下方项目可定位。" : null}</p>
+      <p>{entry.reason}{active && entry.fields ? <span> 点下方项目可定位。</span> : null}</p>
       {entry.fields ? <ul>{entry.fields.map((label, index) => <li key={index}>
         {active ? <button type="button" onClick={() => copilot.locateField(index)}>{label}<ChevronRight size={15} aria-hidden="true" /></button> : label}
       </li>)}</ul> : null}

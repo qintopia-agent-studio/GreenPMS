@@ -103,6 +103,7 @@ import {
   usePersistentCommandRecovery,
   StatusBadge
 } from "../ui";
+import { readErrorMessage } from "../uiBasic";
 
 export {
   collectionAmountMinorToYuanInput,
@@ -1744,7 +1745,7 @@ function ScopedOrderDetailPage() {
   const [recoveryDialogOpen, setRecoveryDialogOpen] = useState(false);
   const refreshOrderRef = useRef<() => void>(() => {});
   const [refreshNotice, setRefreshNotice] = useState<string>();
-  const [commandNotice, setCommandNotice] = useState<string>();
+  const [commandNotice, setCommandNotice] = useState<string | { message: string; phase: "loading" | "blocked" }>();
   const viewRef = useRef<OrderViewDto | undefined>(undefined);
   const editorIsOpenRef = useRef(false);
   const focusedActionKeyRef = useRef<string | undefined>(undefined);
@@ -1933,7 +1934,7 @@ function ScopedOrderDetailPage() {
     const phone = currentView.occupants.find((occupant) => occupant.role === "PRIMARY")?.phone?.replace(/\s+/g, "");
     try {
       if (phone) {
-        setCommandNotice("正在核对会员档案…");
+        setCommandNotice({ message: "正在核对会员档案…", phase: "loading" });
         const response = await api.members(currentView.order.property_id, undefined, { phone, pageSize: 2, signal: controller.signal });
         members = response.members.map((row) => row.member);
       }
@@ -1941,14 +1942,16 @@ function ScopedOrderDetailPage() {
       setUpgradeMembers(members);
       setCommandNotice(undefined);
     } catch (error) {
-      if (upgradeLookupRef.current === controller) setCommandNotice(`无法核对会员档案：${errorMessage(controller.signal.reason ?? error)}。请再次点击升级会员重试。`);
+      if (upgradeLookupRef.current === controller) setCommandNotice({
+        message: "无法核对会员档案。" + readErrorMessage(controller.signal.reason ?? error), phase: "blocked"
+      });
       return;
     } finally { window.clearTimeout(timeout); }
     const entry = stayMembershipUpgradeEntry(currentView, members, meta.membershipProducts, unitMap);
     if (entry.state === "CORRECT_PRIMARY_OCCUPANT") {
       const occupant = currentView.occupants.find((candidate) => candidate.id === entry.primaryOccupantId);
       if (!occupant || !enabledActions.has("CORRECT_ORDER_OCCUPANT")) {
-        setCommandNotice("主要住宿人缺少手机号，请先在住宿人区域更正资料。");
+        setCommandNotice({ message: "主要住宿人缺少手机号，请先在住宿人区域更正资料。", phase: "blocked" });
         return;
       }
       setCommandNotice("主要住宿人缺少手机号，请在更正资料中补齐，保存后继续核对升级。");
@@ -1972,11 +1975,14 @@ function ScopedOrderDetailPage() {
       setConvertingToMembership(true);
       return;
     }
-    setCommandNotice(entry.reason === "MEMBER_PHONE_AMBIGUOUS"
-      ? "该手机号匹配到多个会员档案，请先核对会员资料后再升级。"
-      : entry.reason === "MEMBERSHIP_PRODUCT_NOT_APPLICABLE"
-        ? "当前住宿房型没有匹配的正式会员产品，不能升级会员。"
-        : "当前订单暂不能升级会员。");
+    setCommandNotice({
+      phase: "blocked",
+      message: entry.reason === "MEMBER_PHONE_AMBIGUOUS"
+        ? "该手机号匹配到多个会员档案，请先核对会员资料后再升级。"
+        : entry.reason === "MEMBERSHIP_PRODUCT_NOT_APPLICABLE"
+          ? "当前住宿房型没有匹配的正式会员产品，不能升级会员。"
+          : "当前订单暂不能升级会员。"
+    });
   }
 
   function openRecoveryDialog() {
@@ -2166,7 +2172,8 @@ function ScopedOrderDetailPage() {
         ? <DamagedCommandRecoveryNotice error={commandRecovery.error} onDiscard={commandRecovery.discardCorruptAfterReview} testId="order-damaged-command-recovery" />
         : <InlineError error={commandRecovery.error} title="本地命令恢复记录不可用" />}
       <QuoteRecoveryConflictNotice conflict={commandRecovery.conflict} testId="order-quote-recovery-conflict" />
-      <CommandResultNotice message={commandNotice} onDismiss={() => setCommandNotice(undefined)} />
+      <CommandResultNotice message={typeof commandNotice === "string" ? commandNotice : commandNotice?.message}
+        phase={typeof commandNotice === "string" ? undefined : commandNotice?.phase} onDismiss={() => setCommandNotice(undefined)} />
       {refreshNotice ? <div className="room-status-return-notice" role="alert">{refreshNotice}</div> : null}
       {pendingRecovery && recoveryPendingAllowed ? <CommandRecoveryBar recovery={pendingRecovery} onOpen={openRecoveryDialog} testId="order-command-recovery" /> : null}
       {pendingRecovery && !recoveryPendingAllowed ? <section className="recovery-bar" role="status" data-testid="order-command-recovery-forbidden"><div><strong>原操作当前无权继续</strong><p>当前账号已没有该命令授权，恢复入口已隐藏；订单仍可按当前权限查看。</p></div></section> : null}

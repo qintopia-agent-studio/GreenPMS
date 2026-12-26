@@ -83,7 +83,7 @@ export function MembershipCatalogPage() {
   const blocked=loading || Boolean(error) || recovery.blocked || !canManage;
   function submit(input:MembershipCatalogInput) { setRecovering(false);setCommand({commandType:"MANAGE_MEMBERSHIP_CATALOG",input:{...input},title:"核对会员产品",
     description:"核对完整规格及影响，填写原因后确认。",initialReason:{code:"MEMBERSHIP_CATALOG_CHANGE",note:draftReason}}); }
-  if(!canManage)return <EmptyState title="仅管理员可管理会员产品" detail="普通工作人员可在会员页面办理在售产品。"/>;
+  if(!canManage)return <EmptyState restricted title="仅管理员可管理会员产品" detail="请联系管理员修改产品。普通工作人员可在会员页面办理在售产品。"/>;
   return <div className="membership-catalog-page"><header className="page-heading membership-page-heading"><div className="membership-page-title"><h1>会员产品</h1><InfoHint label="会员产品说明" text="配置会员售价、房型、总夜数和有效期。修改和停售只影响此后的新订单，已建订单及已售权益保持原规格。" /></div><div className="page-heading-actions catalog-page-actions"><button data-copilot="open" className="button button-secondary" disabled={loading} onClick={()=>void refresh()}>刷新</button><button data-copilot="open" className="button button-primary" disabled={blocked} onClick={()=>{setDraft(undefined);setDraftReason("");setEditor({});}}>新增产品</button></div></header>
     {notice?<p className="catalog-notice" role="status">{notice}</p>:null}<InlineError error={error}/>
     {recovery.pending ? <CommandRecoveryBar recovery={recovery.pending} businessFacing onOpen={()=>{if(recovery.pending){setCommand(recoveryCommandRequest(recovery.pending));setRecovering(true);}}}/> : null}

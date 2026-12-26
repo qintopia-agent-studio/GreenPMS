@@ -1,7 +1,7 @@
 import { ordinaryWecomAmountError, parseChannelYuanToMinor, parsePositiveStayFinalYuanToMinor, supportsDecimalStayFinalAmount } from "../channel-amount";
 import { ArrowRightLeft, LoaderCircle, RefreshCw, Search } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
-import { api } from "../api";
+import { api, ApiError } from "../api";
 import { channelPriceDifferenceReasonRequired, manualPriceAdjustmentNotNeeded } from "../uiBasic";
 import type { CommandRequest, InventoryUnitDto, OrderViewDto, UnitAvailabilityDto } from "../types";
 import {
@@ -488,7 +488,9 @@ export function MoveUnitDrawer({
             <input data-copilot="draft" id="move-unit-target-search" type="search" value={targetSearch} onChange={(event) => updateTargetSearch(event.target.value)} placeholder="搜索房号或房型" autoComplete="off" data-testid="move-unit-target-search" />
           </div>
           <div className="move-unit-target-picker-meta"><span>选择房源</span><small>{visibleCandidates.length} / {candidates.length} 个房源</small></div>
-          <select data-copilot="draft" aria-label="选择目标房源" value={draft.newInventoryUnitId} onChange={(event) => update({ newInventoryUnitId: event.target.value })} required data-testid="move-unit-id">
+          <select data-copilot="draft" aria-label="选择目标房源" aria-busy={candidateAvailability.status === "LOADING"}
+            aria-invalid={selectedTargetBlocked || (preview.status === "ERROR" && preview.error instanceof ApiError && preview.error.code === "INVENTORY_CONFLICT") || undefined}
+            value={draft.newInventoryUnitId} onChange={(event) => update({ newInventoryUnitId: event.target.value })} required data-testid="move-unit-id">
             <option value="">{visibleCandidates.length ? "请选择目标房源" : "没有符合条件的房源"}</option>
             {visibleCandidates.map((unit) => <option key={unit.id} value={unit.id}>{moveUnitCandidateLabel(
               unit,

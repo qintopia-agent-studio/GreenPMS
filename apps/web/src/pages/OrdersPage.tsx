@@ -237,7 +237,7 @@ function HistoricalStayCorrectionsDialog({ propertyId, orders, inventoryUnits, d
         <label>查找已完成住宿<input data-copilot="draft" value={candidateSearch} maxLength={200} placeholder="姓名、房号或订单编号" onChange={(event) => setCandidateSearch(event.target.value)} /></label>
         <button data-copilot="open" type="button" className="button button-secondary" onClick={() => { setCandidateBefore(undefined); setCandidateQuery(candidateSearch.trim()); setSelectedOrderId(""); setCandidateRefresh((value) => value + 1); }}>查询住宿</button>
         <label className="span-two">加入已完成订单
-          <select data-copilot="draft" aria-required={!rows.length} value={selectedOrderId} onChange={(event) => setSelectedOrderId(event.target.value)} disabled={page.loading}>
+          <select data-copilot="draft" aria-busy={page.loading} aria-required={!rows.length} value={selectedOrderId} onChange={(event) => setSelectedOrderId(event.target.value)} disabled={page.loading}>
             <option value="">{page.loading ? "正在查询住宿" : "选择订单"}</option>
             {selectableOrders.map((order) => <option key={order.id} value={order.id}>{guestName((order.current_primary_guest ?? order.primary_guest_snapshot))} · {formatDate(order.arrival_date)} 至 {formatDate(order.departure_date)} · {order.current_unit_code ?? "房源未记录"}</option>)}
           </select>
@@ -254,7 +254,7 @@ function HistoricalStayCorrectionsDialog({ propertyId, orders, inventoryUnits, d
       {!rows.length ? <EmptyState title="尚未加入订单" detail="互换日期或房源的订单必须放在同一集合中一次核对。" /> : <div className="historical-correction-list">
         {rows.map((row, index) => {
           const order = orderById.get(row.orderId);
-          if (!order) return <section key={row.orderId} className="historical-correction-item" role="status"><p>原选住宿 {row.orderId} 尚未载入，草稿仍保留。</p><button data-copilot="open" type="button" className="button button-secondary" onClick={() => setRows((prior) => prior.filter((item) => item.orderId !== row.orderId))}>移出此订单</button></section>;
+          if (!order) return <section key={row.orderId} className="historical-correction-item" role="status" data-copilot-blocker><p>原选住宿 {row.orderId} 尚未载入，草稿仍保留。</p><button data-copilot="open" type="button" className="button button-secondary" onClick={() => setRows((prior) => prior.filter((item) => item.orderId !== row.orderId))}>移出此订单</button></section>;
           const units = matchingCorrectionUnits(order, inventoryUnits);
           const orderLabel = `${guestName((order.current_primary_guest ?? order.primary_guest_snapshot))}，${formatDate(order.arrival_date)} 至 ${formatDate(order.departure_date)}`;
           return <section key={row.orderId} className="historical-correction-item" aria-label={`修改 ${orderLabel}`}>

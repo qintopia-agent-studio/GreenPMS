@@ -98,7 +98,7 @@ function ScopedAssistantSettings({ propertyId }: { propertyId: string }) {
     {!saved && busy ? <LoadingBlock label="正在读取模型配置" /> : null}
     {notice ? <div className="assistant-save-notice" role="status">{notice}</div> : null}
     {hasUnsavedChanges ? <p className="assistant-unsaved-notice" role="status">有未保存的修改或连接测试结果，请在对应供应商中保存。</p> : null}
-    {saved && !saved.canManage ? <section className="detail-section"><h2>仅管理员可配置</h2><p>请联系模型配置所属门店的管理员调整连接。你可以使用已启用的 AI 助手。</p></section> : saved ? <div className="assistant-settings-form">
+    {saved && !saved.canManage ? <section className="detail-section" data-copilot-restriction><h2>仅管理员可配置</h2><p>请联系模型配置所属门店的管理员调整连接。你可以使用已启用的 AI 助手。</p></section> : saved ? <div className="assistant-settings-form">
       <section className="detail-section assistant-service-status" aria-labelledby="assistant-service-heading"><div className="section-title-row"><div className="assistant-settings-help"><h2 id="assistant-service-heading">助手服务</h2><InfoHint label="主备恢复说明" text="主服务故障后暂停尝试 10 分钟，再由新提问触发独立短请求检查；用户继续使用备用，不等待检查。无人提问时不自动检查。" /></div><span>{saved.enabled ? "已启用" : "未启用"}</span></div>
         <div className="assistant-service-body"><div className="assistant-enablement-row"><label className="assistant-enable"><input type="checkbox" checked={saved.enabled} disabled={Boolean(busy) || !saved.enabled && (!saved.keyReady || !available)} onChange={() => void toggleAssistant()} />启用 AI 助手</label><span className="assistant-save-mode">立即生效</span></div>
           <p className="assistant-setting-hint">停用会立即停止正在生成的回答；重新启用后需新建对话。</p>
