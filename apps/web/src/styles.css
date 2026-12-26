@@ -64,7 +64,8 @@ a {
   cursor: pointer;
 }
 
-button:disabled {
+button:disabled,
+button[aria-disabled="true"] {
   cursor: not-allowed;
   opacity: 0.52;
 }
@@ -220,7 +221,7 @@ textarea:focus-visible {
   color: var(--text);
 }
 
-.button-secondary:hover:not(:disabled) {
+.button-secondary:hover:not(:disabled, [aria-disabled="true"]) {
   background: var(--surface-muted);
   border-color: #929f96;
 }

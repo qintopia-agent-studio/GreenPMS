@@ -1480,6 +1480,8 @@ export function MembersPage() {
 
   function search(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    // Keep the button focusable during the lookup, but ignore clicks and Enter.
+    if (loadingList) return;
     setSelectedMemberId("");
     setTargetContractId(undefined);
     setTargetMembershipOrderId(undefined);
@@ -1678,7 +1680,7 @@ export function MembersPage() {
 
     <form className="member-search" role="search" aria-label="搜索会员" onSubmit={search}>
       <label htmlFor="member-search-query">搜索会员<input data-copilot="draft" id="member-search-query" value={searchInput} onChange={(event) => setSearchInput(event.target.value)} placeholder="昵称、姓名、手机号或微信号" data-testid="member-search-query" /></label>
-      <button data-copilot="search" className="button button-secondary" type="submit" disabled={loadingList}><Search aria-hidden="true" size={17} />搜索</button>
+      <button data-copilot="search" className="button button-secondary" type="submit" aria-disabled={loadingList}><Search aria-hidden="true" size={17} />搜索</button>
       {searchQuery ? <button data-copilot="open" className="button button-secondary" type="button" onClick={() => { setSearchInput(""); setSearchQuery(""); setSelectedMemberId(""); setTargetContractId(undefined); setTargetMembershipOrderId(undefined); }}>清除</button> : null}
     </form>
 
