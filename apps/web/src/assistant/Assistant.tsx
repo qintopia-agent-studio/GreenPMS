@@ -1,13 +1,14 @@
 import { useEffect, useLayoutEffect, useRef, useState, type FormEvent, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { useLocation, useNavigate } from "react-router-dom";
-import { CopilotCursor, useCopilot } from "./copilot";
+import { CopilotCursor, useCopilot, type CopilotNotice } from "./copilot";
 import { useImageDraft } from "./useImageDraft";
 import { Camera, ImagePlus, ChevronRight, MessageSquare, Plus, Send, Settings, Sparkles, Square, X } from "lucide-react";
 import { api, ApiError } from "../api";
 import { useWorkspace } from "../session";
 import { errorMessage } from "../uiBasic";
 import { assistantOrderActions, type AssistantChatReply, type AssistantEntry, type AssistantSettings, type AssistantQuestionFeedback, type AssistantChatRequest } from "../../../../packages/contracts/src/assistant.ts";
+import { Anan } from "./Anan";
 import { AssistantContext } from "./context";
 import { AssistantMessageContent } from "./AssistantMessageContent";
 import { AssistantFeedback } from "./AssistantFeedback";
@@ -23,12 +24,46 @@ export function entryPath(entry: AssistantEntry): string | undefined {
   return paths[entry.page];
 }
 interface FailedQuestion { request: AssistantChatRequest; path: string; generation: number }
-interface Message { role: "user" | "assistant"; text: string; thumbnail?: string; path?: string; entries?: AssistantEntry[]; questionId?: string; feedback?: AssistantQuestionFeedback }
+interface Message { operation?: CopilotNotice; role: "user" | "assistant"; text: string; thumbnail?: string; path?: string; entries?: AssistantEntry[]; questionId?: string; feedback?: AssistantQuestionFeedback }
+function OperationTrail({ history }: { history: string[] }) {
+  return history.length ? <details className="copilot-trail">
+    <summary>已执行 {history.length} 步 · {history.at(-1)}</summary>
+    <ol>{history.map((step, index) => <li key={index}>{step}</li>)}</ol>
+  </details> : null;
+}
+
+function OperationNotice({ entry, copilot }: { entry: CopilotNotice; copilot: ReturnType<typeof useCopilot> }) {
+  const active = entry === copilot.notice;
+  return <article className="assistant-message assistant-message-assistant">
+    <span className="assistant-message-author">岸岸</span>
+    <section className={active ? "copilot-notice copilot-progress" : "copilot-notice"}>
+      <strong>{entry.title}</strong>
+      <p>{entry.reason}</p>
+      {entry.fields ? <ul>{entry.fields.map((label, index) => <li key={index}>
+        {active ? <button type="button" onClick={() => copilot.locateField(index)}>{label}<ChevronRight size={15} aria-hidden="true" /></button> : label}
+      </li>)}</ul> : null}
+      {active ? <p>{entry.next}</p> : null}
+      <OperationTrail history={entry.history} />
+      {active && (copilot.resume
+        ? <button type="button" className="button button-primary" onClick={copilot.resume}>继续帮我</button>
+        : <button type="button" className="icon-button" aria-label="关闭进度" onClick={copilot.stop}><X size={16}/></button>)}
+    </section>
+  </article>;
+}
+
 export function AssistantProvider({ children }: { children: ReactNode }) {
   const { propertyId, principal } = useWorkspace(), location = useLocation(), navigate = useNavigate();
   const [open, setOpen] = useState(false), [settings, setSettings] = useState<AssistantSettings>();
-  const copilot = useCopilot(principal, propertyId, location.pathname, open);
   const [messages, setMessages] = useState<Message[]>([]), [draft, setDraft] = useState("");
+  const followResponse = useRef(true);
+  const copilot = useCopilot(principal, propertyId, location.pathname, open, (operation, replace) => {
+    followResponse.current = true;
+    setMessages(current => [
+      ...(replace && current.at(-1)?.operation ? current.slice(0, -1) : current),
+      { role: "assistant", text: operation.reason, operation }
+    ]);
+  });
+  const latest = messages.findLast(m => !m.operation);
   const [busy, setBusy] = useState(false), [error, setError] = useState<string>();
   const attachment = useImageDraft(setError);
   const picker = useRef<HTMLInputElement>(null), camera = useRef<HTMLInputElement>(null);
@@ -118,8 +153,14 @@ export function AssistantProvider({ children }: { children: ReactNode }) {
       target?.focus({ preventScroll: true });
     }
   }, [open]);
-  const followResponse = useRef(true);
-  useEffect(() => { const el = messagesRef.current; if (el && open && followResponse.current) el.scrollTop = el.scrollHeight; }, [messages, partial, busy, error, open]);
+  useLayoutEffect(() => {
+    const el = messagesRef.current;
+    if (!el || !open || !followResponse.current || !messages.length && !busy && !error) return;
+    el.scrollTop = el.scrollHeight;
+    // A long list of missing fields must open on its explanation, even on a short phone screen.
+    const notice = el.querySelector<HTMLElement>(".copilot-notice.copilot-progress");
+    if (notice) el.scrollTop += Math.min(0, notice.getBoundingClientRect().top - el.getBoundingClientRect().top - 4);
+  }, [messages, partial, busy, error, open, copilot.notice]);
   useEffect(() => {
     if (!open) return;
     const escape = (event: KeyboardEvent) => {
@@ -157,7 +198,18 @@ export function AssistantProvider({ children }: { children: ReactNode }) {
     return () => window.clearTimeout(timer);
   }, [pending]);
   const stop = () => { setBackupRetry(undefined); controller.current?.abort(); };
-  const newConversation = () => { copilot.stop(); attachment.clear(); generation.current++; controller.current?.abort(); sending.current = false; setBusy(false); setPartial(""); setStopped(false); setConversationId(undefined); setMessages([]); setError(undefined); setBackupRetry(undefined); setGuide(undefined); setPending(undefined); refreshSettings(); };
+  const newConversation = () => {
+    copilot.reset();
+    attachment.clear();
+    generation.current++;
+    controller.current?.abort();
+    sending.current = false;
+    readingPosition.current = 0;
+    messagesRef.current?.scrollTo({ top: 0 });
+    setBusy(false); setPartial(""); setStopped(false); setConversationId(undefined); setMessages([]);
+    setError(undefined); setBackupRetry(undefined); setGuide(undefined); setPending(undefined);
+    refreshSettings();
+  };
   function questionKeyDown(event: ReactKeyboardEvent<HTMLTextAreaElement>) {
     if (mobile || event.key !== "Enter" || event.shiftKey || event.ctrlKey || event.metaKey || event.altKey) return;
     // IME confirmation is not a send command; keyCode 229 covers Safari's composition boundary.
@@ -228,18 +280,16 @@ export function AssistantProvider({ children }: { children: ReactNode }) {
         if (event.shiftKey && document.activeElement === controls[0]) { event.preventDefault(); controls.at(-1)?.focus(); }
       }
     }}>
-      <header className="assistant-header"><div><Sparkles size={18} aria-hidden="true" /><strong>PMS Copilot</strong></div><div><button type="button" className="icon-button" aria-label="新建对话" title="新建对话" onClick={newConversation}><Plus size={18} /></button>{settings?.canManage ? <button type="button" className="icon-button" aria-label="模型设置" title="模型设置" onClick={() => { if (dialogOpen) { setError("请先完成或取消当前表单，再打开模型设置。"); return; } navigate("/settings/ai"); }}><Settings size={18} /></button> : null}<button type="button" className="icon-button" aria-label="关闭 AI 助手" onClick={close}><X size={19} /></button></div></header>
-      {copilot.progress ? <div className="copilot-progress">
+      <header className="assistant-header"><div className="anan-title"><Anan /><strong>岸岸</strong><small>PMS Copilot</small></div><div><button type="button" className="icon-button" disabled={copilot.running} aria-label="新建对话" title="新建对话" onClick={newConversation}><Plus size={18} /></button>{settings?.canManage ? <button type="button" className="icon-button" disabled={copilot.running} aria-label="模型设置" title="模型设置" onClick={() => { if (dialogOpen) { setError("请先完成或取消当前表单，再打开模型设置。"); return; } navigate("/settings/ai"); }}><Settings size={18} /></button> : null}<button type="button" className="icon-button" aria-label="关闭 AI 助手" onClick={close}><X size={19} /></button></div></header>
+      {copilot.running ? <div className="copilot-progress">
         <div role="status">
-          {copilot.running ? <strong>正在帮你操作</strong> : copilot.resume ? <strong>已停止，由你接管</strong> : copilot.history.length ? <strong>请核对页面 · 未代提交</strong> : null}
+          <strong>岸岸正在帮你操作</strong>
           <span>{copilot.progress}</span>
-          {copilot.history.length ? <details className="copilot-trail"><summary>已执行 {copilot.history.length} 步 · {copilot.history.at(-1)}</summary>
-            <ol>{copilot.history.map((step, index) => <li key={index}>{step}</li>)}</ol></details> : null}
+          <OperationTrail history={copilot.history} />
         </div>
-        {copilot.running ? <button key="stop" type="button" className="button button-danger" onClick={() => copilot.takeOver()}>
+        <button type="button" className="button button-danger" onClick={() => copilot.takeOver()}>
           <Square size={14} fill="currentColor" aria-hidden="true" />停止帮我操作
-        </button> : copilot.resume ? <button key="resume" type="button" className="button button-primary" onClick={copilot.resume}>继续帮我</button>
-          : <button key="dismiss" type="button" className="icon-button" aria-label="关闭进度" onClick={() => copilot.stop()}><X size={16}/></button>}
+        </button>
       </div> : null}
       <div className="assistant-messages" ref={messagesRef} aria-live="polite" aria-busy={busy} onScroll={event => {
         const el = event.currentTarget;
@@ -247,14 +297,16 @@ export function AssistantProvider({ children }: { children: ReactNode }) {
         readingPosition.current = el.scrollTop;
         followResponse.current = el.scrollHeight - el.scrollTop - el.clientHeight < 60;
       }}>
-        {!messages.length ? <div className="assistant-welcome"><MessageSquare size={27} aria-hidden="true" /><h2>需要帮你做什么？</h2>
+        {!messages.length ? <div className="assistant-welcome"><h2>你好，我是岸岸</h2>
           <button type="button" className="button button-primary copilot-invite" disabled={!settings?.enabled || busy}
             onClick={() => { setDraft(value => value || "帮我操作，"); inputRef.current?.focus(); }}>
-            <Sparkles size={16} />帮我操作</button><p>说出目标或粘贴截图，点「帮我操作」看光标定位、填写。随时可以停下接管，提交由你确认。</p>{settings && !settings.enabled ? <p className="assistant-notice">助手尚未启用，请管理员在设置中配置模型连接。</p> : null}<div className="assistant-suggestions">{suggestions.map(({ title, prompt }) => <button type="button" key={title} onClick={() => {
+            <Sparkles size={16} />帮我操作</button><p>告诉我你要办什么，也可以粘贴截图。我会边操作边说明，需要你补充时会停下来提醒你。你可以随时接管，提交由你确认。</p>{settings && !settings.enabled ? <p className="assistant-notice">助手尚未启用，请管理员在设置中配置模型连接。</p> : null}<div className="assistant-suggestions">{suggestions.map(({ title, prompt }) => <button type="button" key={title} onClick={() => {
           if (!attachment.image) return void send(undefined, prompt);
           setDraft(prompt);
           inputRef.current?.focus();
-        }} disabled={busy || attachment.reading || !settings?.enabled || (!!attachment.image && !!draft.trim())}><span><strong>{title}</strong><small>{prompt}</small></span><ChevronRight size={16} aria-hidden="true" /></button>)}</div></div> : messages.map((m, i) => <article className={`assistant-message assistant-message-${m.role}`} key={i}><span className="assistant-message-author">{m.role === "user" ? "你" : "AI 助手"}</span>{m.role === "assistant" ? <AssistantMessageContent text={m.text} /> : <div className="assistant-message-text">
+        }} disabled={busy || attachment.reading || !settings?.enabled || (!!attachment.image && !!draft.trim())}><span><strong>{title}</strong><small>{prompt}</small></span><ChevronRight size={16} aria-hidden="true" /></button>)}</div></div> : messages.map((m, i) => m.operation
+          ? <OperationNotice key={i} entry={m.operation} copilot={copilot} />
+          : <article className={`assistant-message assistant-message-${m.role}`} key={i}><span className="assistant-message-author">{m.role === "user" ? "你" : "岸岸"}</span>{m.role === "assistant" ? <AssistantMessageContent text={m.text} /> : <div className="assistant-message-text">
           {m.thumbnail ? <img className="copilot-thumbnail" src={m.thumbnail} alt="已发送图片" /> : null}
           {m.text ? <span>{m.text}</span> : null}
         </div>}{m.entries?.map((entry, index) => entry.extension ? <section className="copilot-plan" key={index}>
@@ -262,10 +314,10 @@ export function AssistantProvider({ children }: { children: ReactNode }) {
           <div>退房日期　{entry.extension.from} → {entry.extension.to}</div>
           <div>原因　{entry.extension.reason || "待你补充"}</div>
           <small>打开表单，预填并试算。不会提交。</small>
-          {!copilot.running && !copilot.resume ? <button type="button" className="button button-primary" disabled={busy || !!pending || dialogOpen || i !== messages.length - 1 || m.path !== location.pathname}
+          {!copilot.running && !copilot.resume ? <button type="button" className="button button-primary" disabled={busy || !!pending || dialogOpen || m !== latest || m.path !== location.pathname}
             onClick={() => conversationId && void copilot.start({ conversationId, extension: entry.extension! })}><Sparkles size={16}/>帮我操作</button> : null}
-        </section> : <div className="assistant-entry" key={index}><button type="button" className="button button-secondary" onClick={() => openEntry(entry)}>打开{entry.label}</button><ol>{entry.steps.map(step => <li key={step}>{step}</li>)}</ol></div>)}
-        {m.role === "assistant" && i === messages.length - 1 && !m.entries?.some(e => e.extension) &&
+        </section> : <div className="assistant-entry" key={index}><button type="button" className="button button-secondary" disabled={copilot.running} onClick={() => openEntry(entry)}>打开{entry.label}</button><ol>{entry.steps.map(step => <li key={step}>{step}</li>)}</ol></div>)}
+        {m.role === "assistant" && m === latest && !m.entries?.some(e => e.extension) &&
           conversationId && !busy && !copilot.running && !copilot.resume ? <section className="copilot-plan">
             <strong>按上面的需求操作</strong>
             <small>会将可用控件和选项交给模型逐步定位、预填。可随时接管，提交由你确认。</small>
@@ -281,7 +333,7 @@ export function AssistantProvider({ children }: { children: ReactNode }) {
               }}><Sparkles size={16}/>帮我操作</button>
           </section> : null}
         {m.questionId ? <AssistantFeedback questionId={m.questionId} propertyId={propertyId} selected={m.feedback} onSaved={feedback => setMessages(current => current.map(message => message.questionId === m.questionId ? { ...message, feedback } : message))} /> : null}</article>)}
-        {busy && partial ? <article className="assistant-message assistant-message-assistant assistant-message-partial"><span className="assistant-message-author">AI 助手 · 回答中</span><AssistantMessageContent text={partial} /></article> : null}
+        {busy && partial ? <article className="assistant-message assistant-message-assistant assistant-message-partial"><span className="assistant-message-author">岸岸 · 回答中</span><AssistantMessageContent text={partial} /></article> : null}
         {busy ? <p className="assistant-wait" role="status">{progress}</p> : null}
         {stopped ? <p className="assistant-wait" role="status">已停止生成，可以修改问题后重新发送。</p> : null}
         {error ? <div className="assistant-error" role="alert">{error}{backupRetry && !busy ? <div className="assistant-backup-retry"><button type="button" className="button button-secondary" onClick={() => void send(undefined, undefined, backupRetry)} disabled={!settings?.enabled}>用备用重新回答</button><p className="assistant-setting-hint">重新回答上一条失败的问题，保留其原有上下文；会产生新的模型调用。</p></div> : null}</div> : null}
@@ -300,7 +352,7 @@ export function AssistantProvider({ children }: { children: ReactNode }) {
         <label className="sr-only" htmlFor="assistant-question">向 AI 助手提问</label>
         <textarea id="assistant-question" ref={inputRef} value={draft} onChange={e => setDraft(e.target.value)} onKeyDown={questionKeyDown}
           onCompositionStart={() => { composing.current = true; }} onCompositionEnd={() => { composing.current = false; }}
-          aria-describedby="assistant-input-hint" maxLength={4000} placeholder="描述你想完成的事情…" rows={3} />
+          aria-describedby="assistant-input-hint" maxLength={4000} placeholder={copilot.notice && mobile ? "补充要求…" : "描述你想完成的事情…"} rows={3} />
         <div className="copilot-actions">
           <button type="button" className="icon-button" title="上传图片" aria-label="上传图片" disabled={busy || attachment.reading} onClick={() => picker.current?.click()}><ImagePlus size={19}/></button>
           {mobile && !busy ? <button type="button" className="icon-button" aria-label="拍照" onClick={() => camera.current?.click()}><Camera size={19}/></button> : null}

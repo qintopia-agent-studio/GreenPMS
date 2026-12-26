@@ -8,6 +8,14 @@ describe("account-scoped page instructions", () => {
     expect(parseBatch(JSON.stringify({ steps }), controls).steps).toEqual(steps);
     expect(parseBatch('{"steps":[{"id":0,"op":"hover"},{"id":2,"op":"point"}]}', controls).steps).toHaveLength(2);
   });
+  it("accepts a reasoned pause without granting transition or paging rights", () => {
+    const pause = { steps: [], pause: true, note: "同名住客，请先手选一位。" };
+    expect(parseBatch(JSON.stringify(pause), controls)).toEqual(pause);
+    for (const invalid of [{ note: "  " }, { note: 3 }, { pause: "true" }, { next: true },
+      { steps: [{ id: 2, op: "click" }] }, { steps: [{ id: 0, op: "fill", value: "abc" }] }]) {
+      expect(() => parseBatch(JSON.stringify({ ...pause, ...invalid }), controls)).toThrow();
+    }
+  });
   it.each([
     '[{"id":0,"op":"click"}]', '[{"id":0,"op":"fill","value":"true"}]',
     '[{"id":2,"op":"click"},{"id":1,"op":"fill","value":"a"}]',

@@ -39,13 +39,13 @@ test("assistant reserves working space and preserves scroll; settings fit the vi
   const scroller = page.locator(".room-status-grid-scroll");
   if (hasCalendar) await scroller.evaluate(el => { el.scrollLeft = 120; el.scrollTop = 80; });
   const position = hasCalendar ? await scroller.evaluate(el => [el.scrollLeft, el.scrollTop]) : [];
-  await page.getByRole("button", { name: "AI 助手", exact: true }).filter({ visible: true }).click();
+  await page.getByRole("button", { name: "岸岸 AI 助手", exact: true }).filter({ visible: true }).click();
   await expect(page.getByTestId("ai-assistant-panel")).toBeVisible();
   const after = await page.locator(".main-content").boundingBox();
   expect(after?.width).toBe(before!.width - (await page.evaluate(() => innerWidth > 860) ? 400 : 0)); expect(after?.x).toBe(before?.x);
   if (hasCalendar) expect(await scroller.evaluate(el => [el.scrollLeft, el.scrollTop])).toEqual(position);
   await page.getByRole("button", { name: "关闭 AI 助手", exact: true }).click();
-  await expect(page.getByRole("button", { name: "AI 助手", exact: true }).filter({ visible: true })).toBeFocused();
+  await expect(page.getByRole("button", { name: "岸岸 AI 助手", exact: true }).filter({ visible: true })).toBeFocused();
   if (hasCalendar) expect(await scroller.evaluate(el => [el.scrollLeft, el.scrollTop])).toEqual(position);
   await page.goto("/settings/ai"); await expect(page.getByLabel("Base URL", { exact: true })).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
@@ -61,7 +61,7 @@ test("assistant composer separates sending, line breaks and IME confirmation", a
     await route.fulfill({ json: { conversationId: "synthetic-keyboard", text: "已收到完整问题。", entries: [] } });
   });
   await login(page);
-  await page.getByRole("button", { name: "AI 助手", exact: true }).filter({ visible: true }).click();
+  await page.getByRole("button", { name: "岸岸 AI 助手", exact: true }).filter({ visible: true }).click();
   await expect(page.locator(".assistant-suggestions button")).toHaveCount(5);
   const input = page.getByLabel("向 AI 助手提问");
   await input.fill("核对房态");
@@ -106,7 +106,7 @@ test("assistant distinguishes suggested questions and saves explicit feedback wi
       : route.fulfill({ json: { saved: true } });
   });
   await login(page);
-  await page.getByRole("button", { name: "AI 助手", exact: true }).filter({ visible: true }).click();
+  await page.getByRole("button", { name: "岸岸 AI 助手", exact: true }).filter({ visible: true }).click();
   await page.locator(".assistant-suggestions button").first().click();
   await expect(page.locator(".assistant-feedback")).toBeVisible(); expect(sources).toEqual(["SUGGESTION"]);
   const unresolved = page.getByRole("button", { name: "未解决", exact: true });
@@ -119,7 +119,7 @@ test("assistant distinguishes suggested questions and saves explicit feedback wi
   await expect(page.getByRole("button", { name: "已解决", exact: true })).toHaveAttribute("aria-pressed", "true");
   expect(feedbacks).toEqual(["UNRESOLVED", "UNRESOLVED", "RESOLVED"]);
   await page.getByRole("button", { name: "关闭 AI 助手", exact: true }).click();
-  await page.getByRole("button", { name: "AI 助手", exact: true }).filter({ visible: true }).click();
+  await page.getByRole("button", { name: "岸岸 AI 助手", exact: true }).filter({ visible: true }).click();
   await expect(page.getByRole("button", { name: "已解决", exact: true })).toHaveAttribute("aria-pressed", "true");
   await page.getByLabel("向 AI 助手提问").fill("帮我打开会员页面");
   await page.getByRole("button", { name: "发送", exact: true }).click();
@@ -138,7 +138,7 @@ test("assistant opens the real stay-date form with durable guidance and no busin
   await page.goto(`/orders/${orderId}`); await expect(page.locator('[data-order-action="ADJUST_DEPARTURE"]')).toBeEnabled({ timeout: 30_000 });
   await page.goto("/orders");
   let writes = 0; page.on("request", request => { if (request.method() === "POST" && /command-previews|\/quotes/.test(request.url())) writes++; });
-  await page.getByRole("button", { name: "AI 助手", exact: true }).filter({ visible: true }).click();
+  await page.getByRole("button", { name: "岸岸 AI 助手", exact: true }).filter({ visible: true }).click();
   await page.getByLabel("向 AI 助手提问").fill("打开这个订单的续住入口"); await page.getByRole("button", { name: "发送", exact: true }).click();
   await expect.poll(() => requests.length).toBe(1);
   await page.getByLabel("向 AI 助手提问").fill("跳转前保留的草稿");
@@ -168,7 +168,7 @@ test("assistant opens the real stay-date form with durable guidance and no busin
   await expect(panel).toBeHidden();
   await expect(note).toHaveValue("同一个问题的操作备注");
   await dialog.getByRole("button", { name: "关闭", exact: true }).click();
-  await page.getByRole("button", { name: "AI 助手", exact: true }).filter({ visible: true }).click();
+  await page.getByRole("button", { name: "岸岸 AI 助手", exact: true }).filter({ visible: true }).click();
   await expect(page.getByLabel("向 AI 助手提问")).toHaveValue("保留的后续问题");
   await page.locator('[data-order-action="ADJUST_DEPARTURE"]').click();
   await expect(panel).toBeVisible();
@@ -235,7 +235,7 @@ test("streamed text appears before completion; stop and failure discard the draf
     };
   });
   await login(page);
-  await page.getByRole("button", { name: "AI 助手", exact: true }).filter({ visible: true }).click();
+  await page.getByRole("button", { name: "岸岸 AI 助手", exact: true }).filter({ visible: true }).click();
   const input = page.getByLabel("向 AI 助手提问"), panel = page.getByTestId("ai-assistant-panel");
   const emit = (event: object) => page.evaluate(value => (window as unknown as { emitAssistant: (event: object) => void }).emitAssistant(value), event);
   await input.fill("流式测试"); await panel.getByRole("button", { name: "发送", exact: true }).click();
@@ -287,7 +287,7 @@ for (const openOrder of ["order-first", "assistant-first"] as const) test(`order
   const drawer = page.locator("dialog[open]").last();
   await expect(drawer).toBeVisible();
   expect(await drawer.evaluate(el => el.matches(":modal"))).toBe(true);
-  if (openOrder === "order-first") await drawer.locator(":scope > .modal-shell").getByRole("button", { name: "AI 助手", exact: true }).click();
+  if (openOrder === "order-first") await drawer.locator(":scope > .modal-shell").getByRole("button", { name: "岸岸 AI 助手", exact: true }).click();
   await expect(drawer).toBeVisible();
   if (openOrder === "order-first") await prepareConversation();
   await expect.poll(() => messages.evaluate(el => el.scrollTop)).toBe(100);
@@ -304,7 +304,7 @@ for (const openOrder of ["order-first", "assistant-first"] as const) test(`order
     const scrollTop = await body.evaluate(el => el.scrollTop);
     await page.getByLabel("向 AI 助手提问").fill("保留助手草稿");
     // The calendar is inert while the drawer is open; use its local switch.
-    const layoutTrigger = drawer.locator(":scope > .modal-shell").getByRole("button", { name: "AI 助手", exact: true });
+    const layoutTrigger = drawer.locator(":scope > .modal-shell").getByRole("button", { name: "岸岸 AI 助手", exact: true });
     // Cover both the panel close button and the drawer toggle, including its icon.
     for (const closeButton of [panel.getByRole("button", { name: "关闭 AI 助手" }), layoutTrigger.locator("svg")]) {
       await closeButton.click();
@@ -369,7 +369,7 @@ test("assistant can open after a modal form and each pane preserves the other's 
   await note.fill("关闭助手也必须保留的订单备注");
   let writes = 0;
   page.on("request", request => { if (request.method() === "POST" && /command-previews|\/quotes/.test(request.url())) writes++; });
-  await shell.getByRole("button", { name: "AI 助手", exact: true }).click();
+  await shell.getByRole("button", { name: "岸岸 AI 助手", exact: true }).click();
   await expect(panel).toBeVisible();
   await expect(note).toHaveValue("关闭助手也必须保留的订单备注");
   await expect(async () => {
@@ -381,7 +381,7 @@ test("assistant can open after a modal form and each pane preserves the other's 
   await expect(panel).toBeHidden();
   await expect(dialog).toBeVisible();
   await expect(note).toHaveValue("关闭助手也必须保留的订单备注");
-  await shell.getByRole("button", { name: "AI 助手", exact: true }).click();
+  await shell.getByRole("button", { name: "岸岸 AI 助手", exact: true }).click();
   await expect(page.getByLabel("向 AI 助手提问")).toHaveValue("未发送的助手问题");
   await page.screenshot({ path: testInfo.outputPath("assistant-form-independent.png") });
   await shell.getByRole("button", { name: "关闭", exact: true }).click();
@@ -411,7 +411,7 @@ test("Copilot shows an image proposal, points to the live extension form and yie
   });
   await page.goto("/orders/" + orderId);
   const button = (name: string) => page.getByRole("button", { name, exact: true });
-  await button("AI 助手").filter({visible:true}).click();
+  await button("岸岸 AI 助手").filter({visible:true}).click();
   const composer = page.locator(".assistant-composer");
   const buffer = await page.locator(".assistant-welcome h2").screenshot();
   await composer.locator("input[type=file]").first().setInputFiles({ name:"test.png", mimeType:"image/png", buffer });
@@ -540,7 +540,7 @@ test("Copilot follows the active page into a member draft, stops on edits and ne
     }
     await route.fulfill({ json: { conversationId: "guide", text, entries: [] } });
   });
-  await button("AI 助手").click();
+  await button("岸岸 AI 助手").click();
   await page.getByLabel("向 AI 助手提问").fill("帮我新建会员李明，昵称小明");
   await button("发送").click();
   await button("帮我操作").click();
@@ -552,7 +552,13 @@ test("Copilot follows the active page into a member draft, stops on edits and ne
   await button("继续帮我").click();
   await expect(page.getByTestId("member-nickname")).toHaveValue("小明", { timeout: 8000 });
   await expect(name).toHaveValue("手改姓名");
-  await expect(page.locator(".copilot-progress")).toContainText("请核对");
+  const notice = page.locator(".assistant-messages .copilot-progress");
+  await expect(notice).toContainText("请核对");
+  await expect(notice.locator("li button")).toHaveText(["填写「手机号」", "填写「微信号」"]);
+  await expect(button("继续帮我")).toBeVisible();
+  await page.getByRole("dialog").getByRole("button", { name: "关闭", exact: true }).click();
+  await expect(page.getByRole("button", { name: "继续帮我" })).toHaveCount(0);
+  await expect(page.locator(".assistant-messages .copilot-notice").last()).toContainText("表单已关闭");
   expect(writes).toBe(0);
 });
 
@@ -582,7 +588,7 @@ test("Copilot does not act on a late response or expose admin settings to an ope
     }
     await route.fulfill({ json: { conversationId: "operator-guide", text, entries: [] } });
   });
-  await button("AI 助手").click();
+  await button("岸岸 AI 助手").click();
   await page.getByLabel("向 AI 助手提问").fill("找到房型设置");
   await button("发送").click();
   await button("帮我操作").click();
@@ -596,7 +602,9 @@ test("Copilot does not act on a late response or expose admin settings to an ope
   await expect(page).toHaveURL(/\/settings$/);
 });
 
-test("Copilot prepares a real booking quote and leaves confirmation to the employee", async ({ page }) => {
+for (const incomplete of [false, true]) test(incomplete
+  ? "岸岸 lists both booking blockers in chat, locates fields and resumes without replacing manual input"
+  : "Copilot prepares a real booking quote and leaves confirmation to the employee", async ({ page }, info) => {
   await enabledUi(page);
   await login(page);
   const button = (name: string) => page.getByRole("button", { name, exact: true }).filter({visible:true}).last();
@@ -627,19 +635,63 @@ test("Copilot prepares a real booking quote and leaves confirmation to the emplo
           fill(/房间或床位/, option(/房间或床位/, /301.*房间/)), fill(/入住日期/, arrival), fill(/退房日期/, departure)
         ] }); break;
         case 3: text = JSON.stringify({ steps: [click(/创建正常住宿订单/)] }); break;
-        case 4: text = JSON.stringify({ steps: [
-          fill(/^姓名$/, "林小雨"), fill(/^昵称$/, "小林"), fill(/订单来源渠道/, option(/订单来源渠道/, /企业微信/))
-        ], note: "请核对报价" }); break;
+        case 4: {
+          expect(find(/订单来源渠道/)).toMatchObject({ required: true, value: "" });
+          const known = [fill(/^姓名$/, "林小雨")];
+          if (!incomplete) known.push(fill(/^昵称$/, "小林"), fill(/订单来源渠道/, option(/订单来源渠道/, /企业微信/)));
+          // A generic note from the planner must never hide local blockers.
+          text = JSON.stringify({ steps: known, note: "请核对报价" });
+          break;
+        }
+        case 5:
+          expect(incomplete).toBe(true);
+          expect(find(/^昵称$/).op).toBe("point");
+          expect(find(/订单来源渠道/).op).toBe("point");
+          expect(screen).not.toContain("手填昵称");
+          text = JSON.stringify({ steps: [], note: "请核对报价" });
+          break;
         default: throw new Error("unexpected step after draft");
       }
     }
     await route.fulfill({ json: { conversationId: "reservation", text, entries: [] } });
   });
-  await button("AI 助手").click();
+  await button("岸岸 AI 助手").click();
   await button("帮我操作").click();
-  await page.getByLabel("向 AI 助手提问").fill("帮小林预订301一晚，姓名林小雨，企微");
+  await page.getByLabel("向 AI 助手提问").fill(incomplete ? "预订301一晚，姓名林小雨" : "帮小林预订301一晚，姓名林小雨，企微");
   await button("发送").click();
   await page.locator(".copilot-plan button").click();
+  if (incomplete) {
+    const notice = page.locator(".assistant-messages .copilot-notice.copilot-progress");
+    await expect(notice).toContainText("还有 2 项", { timeout: 32000 });
+    await expect(notice).toContainText("补齐后点「继续帮我」");
+    await expect(notice.locator("li button")).toHaveCount(2);
+    const nickname = page.getByTestId("primary-guest-nickname");
+    const channel = page.getByTestId("booking-channel-code");
+    await expect(nickname).toHaveValue("");
+    await expect(channel).toHaveValue("");
+    await expect(page.getByTestId("create-order")).toBeDisabled();
+    await expect(notice.getByRole("button", { name: /填写.*昵称/ })).toBeInViewport({ ratio: 1 });
+    await expect(notice.getByRole("button", { name: /选择.*订单来源渠道/ })).toBeInViewport({ ratio: 1 });
+    await expect(button("继续帮我")).toBeInViewport({ ratio: 1 });
+    await page.screenshot({ path: info.outputPath("anan-needs-input.png"), scale: "css" });
+    await notice.getByRole("button", { name: /填写.*昵称/ }).click();
+    await expect(nickname).toBeFocused();
+    await nickname.fill("手填昵称");
+    await button("继续帮我").click();
+    await expect(notice).toContainText("还有 1 项");
+    await expect(notice.locator("li button")).toHaveCount(1);
+    await expect(notice.locator("li button")).not.toContainText("昵称");
+    expect(round).toBe(4);
+    await notice.getByRole("button", { name: /选择.*订单来源渠道/ }).click();
+    await expect(channel).toBeFocused();
+    await channel.selectOption("WECOM");
+    await button("继续帮我").click();
+    await expect(notice).toContainText("请核对报价");
+    await expect(nickname).toHaveValue("手填昵称");
+    await expect(button("继续帮我")).toHaveCount(0);
+    await expect(page.locator(".assistant-messages .copilot-notice").first()).toContainText("订单来源渠道");
+    expect(round).toBe(5);
+  }
   await expect(page.locator(".copilot-progress")).toContainText("请核对报价", {timeout: 32000});
   await expect(page.getByTestId("primary-guest-name")).toHaveValue("林小雨");
   await expect(page.getByTestId("booking-channel-code")).toHaveValue("WECOM");
@@ -671,7 +723,7 @@ async function runGuide(page: Page, message: string,
     await route.fulfill({ json: { conversationId: "coverage", text, entries: [] } });
   });
   const button = (name: string) => page.getByRole("button", { name, exact: true }).filter({ visible: true }).last();
-  await button("AI 助手").click();
+  await button("岸岸 AI 助手").click();
   await page.getByLabel("向 AI 助手提问").fill(message);
   await expect(button("发送")).toBeEnabled();
   await button("发送").click();
@@ -772,7 +824,10 @@ test("Copilot rechecks the account after pointing and before activation", async 
     revoke = true;
     return {steps:[{op: "click", id: findControl(controls, "订单", "click")}]};
   });
-  await expect(page.locator(".copilot-progress")).toContainText("权限或目标已变化", {timeout: 9000});
+  await expect(page.locator(".assistant-messages .copilot-progress")).toContainText("权限或目标已变化", {timeout: 9000});
+  await expect(page.getByRole("button", { name: "继续帮我" })).toHaveCount(0);
+  await page.getByRole("button", { name: "关闭进度" }).click();
+  await expect(page.locator(".assistant-messages .copilot-notice")).toContainText("权限或目标已变化");
   await expect(page).toHaveURL(/\/$/);
   await expect(page.locator(".copilot-cursor")).toHaveCount(0);
 });
@@ -858,7 +913,7 @@ test("Copilot leaves an explanation on screen until the employee actually asks t
   await page.route("**/api/v1/assistant/chat", route => route.fulfill({ json: {
     conversationId: "explain-first", text: "在会员页面操作。", entries: [{ page: "members", label: "会员", steps: [] }]
   } }));
-  await page.getByRole("button", { name: "AI 助手", exact: true }).filter({ visible: true }).click();
+  await page.getByRole("button", { name: "岸岸 AI 助手", exact: true }).filter({ visible: true }).click();
   const send = async (message: string) => {
     await page.getByLabel("向 AI 助手提问").fill(message);
     await page.getByRole("button", { name: "发送", exact: true }).click();
@@ -986,4 +1041,80 @@ test("Copilot opens the correct maintenance record and leaves release of the who
   } finally {
     await command(page.request, "RELEASE_MAINTENANCE", { maintenanceLockId });
   }
+});
+
+test("岸岸 keeps the reason in chat across closing, continuing, connection failure and expiry", async ({ page }, info) => {
+  await enabledUi(page);
+  await login(page);
+  const mobile = info.project.name === "mobile";
+  const button = (name: string) => page.getByRole("button", { name, exact: true }).filter({ visible: true });
+  const trigger = button("岸岸 AI 助手");
+  const panel = page.getByTestId("ai-assistant-panel");
+  const notice = panel.locator(".assistant-messages .copilot-notice.copilot-progress");
+  let screenCalls = 0;
+  await page.route("**/api/v1/assistant/chat", async route => {
+    const { screen } = route.request().postDataJSON();
+    if (!screen) return route.fulfill({ json: { conversationId: "help", text: "可以帮你查找。", entries: [] } });
+    switch (++screenCalls) {
+      case 1: return route.fulfill({ json: { conversationId: "help", entries: [],
+        text: JSON.stringify({ steps: [], pause: true, note: "有两个相同的房号，请先选择楼栋。" }) } });
+      case 2: return route.fulfill({ status: 503, json: { code: "UNAVAILABLE", message: "internal service diagnostic" } });
+      default: return route.fulfill({ status: 400, json: { code: "VALIDATION_ERROR", message: "对话已过期或工作区已变化，请新建对话。" } });
+    }
+  });
+  await expect(trigger).toContainText("岸岸");
+  await expect(trigger).toHaveAttribute("aria-expanded", "false");
+  if (!mobile) await trigger.hover();
+  await page.screenshot({ path: info.outputPath("anan-entry.png"), scale: "css" });
+  await trigger.click();
+  await expect(panel.getByRole("heading", { name: "你好，我是岸岸" })).toBeInViewport({ ratio: 1 });
+  await expect(button("帮我操作")).toBeInViewport({ ratio: 1 });
+  await expect(trigger).toHaveAttribute("aria-expanded", "true");
+  await page.screenshot({ path: info.outputPath("anan-welcome.png"), scale: "css" });
+  await page.getByLabel("向 AI 助手提问").fill("查看301");
+  await button("发送").click();
+  await panel.locator(".copilot-plan button").click();
+  await expect(notice).toContainText("请先选择楼栋");
+  await button("关闭 AI 助手").click();
+  await expect(trigger).toHaveAttribute("data-waiting", "true");
+  await trigger.click();
+  await expect(notice).toContainText("请先选择楼栋");
+  await button("继续帮我").click();
+  await expect(notice).toContainText("请检查连接");
+  await expect(panel).not.toContainText("internal service diagnostic");
+  await expect(button("继续帮我")).toHaveCount(0);
+  await page.getByLabel("向 AI 助手提问").fill("再查看301");
+  await button("发送").click();
+  await panel.locator(".copilot-plan button").click();
+  await expect(notice).toContainText("请新建对话");
+  await expect(panel.locator(".copilot-notice")).toHaveCount(3);
+  await button("新建对话").click();
+  await expect(panel.locator(".copilot-notice")).toHaveCount(0);
+  await expect(panel.getByRole("heading", { name: "你好，我是岸岸" })).toBeInViewport({ ratio: 1 });
+  if (mobile) {
+    await page.setViewportSize({ width: 320, height: 568 });
+    await expect(button("帮我操作")).toBeInViewport({ ratio: 1 });
+    expect(await panel.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+  }
+  expect(screenCalls).toBe(3);
+});
+
+test("岸岸 stops on the actual unresolved quote and never starts another quote", async ({ page }) => {
+  await enabledUi(page);
+  await login(page);
+  const me = await (await page.request.get("/api/v1/me")).json();
+  const key = "qintopia.quote-command-recovery.v1:" + me.subjectId + ":" + propertyId;
+  await page.evaluate(storageKey => {
+    localStorage.setItem(storageKey, "{damaged-json");
+    window.dispatchEvent(new CustomEvent("qintopia:recovery-storage-sync", { detail: { storageKey } }));
+  }, key);
+  await expect(page.getByTestId("inventory-quote-recovery-entry")).toBeVisible();
+  let attempts = 0;
+  page.on("request", r => {
+    if (r.method() === "POST" && /command-previews|\/quotes/.test(r.url())) attempts++;
+  });
+  await runGuide(page, "再报价一次", () => ({ steps: [], note: "请核对页面" }));
+  await expect(page.locator(".assistant-messages .copilot-progress")).toContainText("避免重复办理");
+  await expect(page.getByRole("button", { name: "继续帮我" })).toHaveCount(0);
+  expect(attempts).toBe(0);
 });

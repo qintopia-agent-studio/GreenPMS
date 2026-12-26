@@ -2,10 +2,10 @@ import { MousePointer2 } from "lucide-react";
 import { useLayoutEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { extensionEligible, type ExtensionPlan } from "../../../../packages/contracts/src/copilot.ts";
-import { api } from "../api";
+import { api, ApiError } from "../api";
 import { calendarRange } from "./calendar";
 import type { OrderViewDto, PrincipalDto } from "../types";
-import { activeLayer, applyStep, changed, controlFor, current, pageSnapshot, parseBatch, type Control, type ScreenOffset, type Step } from "./page-controls";
+import { activeLayer, applyStep, changed, controlFor, current, pageBlocker, pageSnapshot, parseBatch, type Blocker, type Control, type ScreenOffset, type Step } from "./page-controls";
 
 export interface ExtensionEditor {
   form: HTMLFormElement;
@@ -23,7 +23,7 @@ interface Plan {
 interface Task {
   plan: Plan;
   form?: HTMLFormElement;
-  touched: Set<HTMLElement>;
+  touched: WeakSet<HTMLElement>;
   done: string[];
   expectedPath?: string;
   expectedHref?: string;
@@ -31,6 +31,30 @@ interface Task {
   openingPage?: boolean;
   lastPath: string;
   layer: HTMLElement | undefined;
+  lastControl?: HTMLElement;
+  waitingFor?: HTMLElement;
+}
+export interface CopilotNotice {
+  title: string;
+  reason: string;
+  next: string;
+  fields?: string[];
+  history: string[];
+}
+interface OperationResult { reason: string; pause?: boolean }
+const accessChanged = "当前账号的门店权限或目标已变化，请核对登录账号及门店授权后重新发起操作。";
+
+function failure(error: unknown) {
+  if (error instanceof ApiError) {
+    if (error.status === 401) return "登录已过期，请重新登录后核对当前页面。";
+    if (error.status === 403) return "当前账号没有操作权限，请联系门店管理员核对授权。";
+    if (error.status === 404) return "没有找到目标记录，请返回列表重新选择。";
+    if (error.status === 429) return "助手正忙，请等上一条消息处理完成后再试。";
+    if (error.code === "VALIDATION_ERROR") return error.message;
+    return "服务未能返回下一步，请检查连接和助手设置后重新描述任务。";
+  }
+  if (error instanceof TypeError || error instanceof DOMException) return "页面请求中断，请检查网络和当前页面后再试。";
+  return error instanceof Error && error.message ? error.message : changed;
 }
 const pathFor = (plan: ExtensionPlan) => "/orders/" + encodeURIComponent(plan.orderId);
 function grants(p: PrincipalDto, id: string) {
@@ -38,10 +62,13 @@ function grants(p: PrincipalDto, id: string) {
     [...p.allowedActions[id] ?? []].sort(), [...p.propertyCommandGrants[id] ?? []].sort()]);
 }
 
-export function useCopilot(principal: PrincipalDto, propertyId: string, path: string, open: boolean) {
+export function useCopilot(principal: PrincipalDto, propertyId: string, path: string, open: boolean,
+  onNotice: (notice: CopilotNotice, replace: boolean) => void) {
   const navigate = useNavigate();
   const editor = useRef<ExtensionEditor | null>(null);
   const taskRef = useRef<Task | null>(null);
+  // A clarification in chat can start a new plan on the same live draft.
+  const manualEdits = useRef(new WeakSet<HTMLElement>());
   const controller = useRef<AbortController | null>(null);
   const issuing = useRef(false);
   const route = useRef(path);
@@ -49,36 +76,78 @@ export function useCopilot(principal: PrincipalDto, propertyId: string, path: st
   const [running, setRunning] = useState(false);
   const [target, setTarget] = useState<HTMLElement | null>(null);
   const [history, setHistory] = useState<string[]>([]);
+  const [notice, setNotice] = useState<CopilotNotice>();
 
-  function stop(message = "", keep = false) {
+  function stop() {
     controller.current?.abort();
     controller.current = null;
-    if (!keep) taskRef.current = null;
+    taskRef.current = null;
     setTarget(null);
     setRunning(false);
-    setProgress(message);
-    if (!message) setHistory([]);
+    setProgress("");
+    setHistory([]);
+    setNotice(undefined);
+  }
+  function reset() {
+    stop();
+    manualEdits.current = new WeakSet();
+  }
+  function report(title: string, reason: string, next: string, keep = false, fields?: string[], replace = false) {
+    const task = taskRef.current;
+    const entry = { title, reason, next, history: [...task?.done ?? []], ...(fields ? { fields } : {}) };
+    stop();
+    if (keep) taskRef.current = task;
+    setNotice(entry);
+    onNotice(entry, replace);
+  }
+  function halted(reason: string) {
+    report("操作已停止", reason, "岸岸未代你提交。");
+  }
+  function blocked(task: Task, blocker: Blocker, replace = false) {
+    if (!blocker.fields) return halted(blocker.reason);
+    task.waitingFor = blocker.scope;
+    task.layer = activeLayer();
+    task.lastPath = route.current;
+    report("等你补充", blocker.reason, "补齐后点「继续帮我」。未提交。", true,
+      blocker.fields.map(item => item.action + "「" + item.label + "」"), replace);
+  }
+  function locateField(index: number) {
+    const task = taskRef.current;
+    if (!task?.waitingFor || !task.waitingFor.isConnected || task.layer !== activeLayer()) return halted(changed);
+    const issue = pageBlocker(task.lastControl);
+    if (!issue) return report("已补齐", "页面已没有待补充的项目。", "点「继续帮我」核对下一步。", true, undefined, true);
+    if (issue.scope !== task.waitingFor) return halted(changed);
+    if (!issue.fields) return halted(issue.reason);
+    const label = notice?.fields?.[index];
+    const item = issue.fields.find(field => field.action + "「" + field.label + "」" === label);
+    if (!item || issue.fields.length !== notice?.fields?.length) blocked(task, issue, true);
+    if (!item) return;
+    item.el.scrollIntoView({ block: "center", inline: "nearest" });
+    item.el.focus({ preventScroll: true });
   }
   function dialogClosed() {
     // The room selection dialog hands off to the quote editor on activation.
-    if (!taskRef.current?.changing) stop();
+    if (taskRef.current?.changing) return;
+    if (taskRef.current) halted("表单已关闭。请重新打开目标页面，核对内容后再发起操作。");
+    else stop();
   }
-  function takeOver() {
-    if (controller.current) stop("已暂停后续步骤，保留当前内容。未提交。", true);
+  function takeOver(reason = "你已暂停后续步骤，当前内容已保留。") {
+    if (controller.current) report("已停止，由你接管", reason, "未提交。可以手动办理，或点「继续帮我」。", true);
   }
   useLayoutEffect(() => {
     function interrupt(e: Event) {
       const task = taskRef.current;
       if (!task || issuing.current || !(e.target instanceof Element) || e.target.closest(".assistant-portal")) return;
       if ((e.type === "input" || e.type === "change") && e.target instanceof HTMLElement) task.touched.add(e.target);
-      takeOver();
+      takeOver("检测到你在操作页面，已暂停以保留你的修改。");
     }
     const leave = () => {
       // The order page's in-page anchors also emit popstate.
       if (controller.current && taskRef.current?.expectedHref === location.href) return;
-      stop();
+      if (taskRef.current) halted("浏览位置已变化。请核对当前页面，重新描述任务。");
+      else stop();
     };
-    const visibility = () => { if (document.hidden) takeOver(); };
+    const visibility = () => { if (document.hidden) takeOver("页面切到了后台，岸岸已暂停。"); };
     document.addEventListener("visibilitychange", visibility);
     const events = ["pointerdown", "keydown", "input", "change", "click"];
     for (const name of events) document.addEventListener(name, interrupt, true);
@@ -94,16 +163,23 @@ export function useCopilot(principal: PrincipalDto, propertyId: string, path: st
     const task = taskRef.current;
     // Only registered navigation buttons can hand off to another business page.
     const handoff = controller.current && task?.openingPage && /^\/(?:members|orders\/[^/]+)?$/.test(path);
-    if (task && path !== route.current && path !== task.expectedPath && !handoff) stop(changed);
-    else if (!open) takeOver();
+    if (task && path !== route.current && path !== task.expectedPath && !handoff) halted(changed);
+    else if (!open) takeOver("你关闭了对话，岸岸已暂停。");
     route.current = path;
   }, [open, path]);
 
   async function start(plan: Plan, prior?: Task) {
     if (controller.current || !open) return;
-    const task: Task = prior ?? { plan, touched: new Set(), done: [], lastPath: path, layer: activeLayer() };
-    if (prior && (task.lastPath !== path || task.layer !== activeLayer())) return stop(changed);
+    const task: Task = prior ?? { plan, touched: manualEdits.current, done: [], lastPath: path, layer: activeLayer() };
+    if (prior && (task.lastPath !== path || task.layer !== activeLayer() ||
+      task.waitingFor && !task.waitingFor.isConnected)) return halted(changed);
+    if (prior && task.waitingFor) {
+      const issue = pageBlocker(task.lastControl);
+      if (issue) return issue.scope === task.waitingFor ? blocked(task, issue, true) : halted(changed);
+      delete task.waitingFor;
+    }
     taskRef.current = task;
+    setNotice(undefined);
     setHistory([...task.done]);
     const cancel = new AbortController();
     controller.current = cancel;
@@ -127,7 +203,9 @@ export function useCopilot(principal: PrincipalDto, propertyId: string, path: st
     async function authorize() {
       const fresh = await api.me();
       signal.throwIfAborted();
-      if (grants(fresh, propertyId) !== grants(principal, propertyId) || !fresh.propertyAccess[propertyId]) throw new Error(changed);
+      if (grants(fresh, propertyId) !== grants(principal, propertyId) || !fresh.propertyAccess[propertyId]) {
+        throw new Error(accessChanged);
+      }
     }
     function remember(label: string) {
       task.done.push(label);
@@ -143,7 +221,13 @@ export function useCopilot(principal: PrincipalDto, propertyId: string, path: st
     }
     async function execute(c: Control, step: Step, check?: () => unknown) {
       signal.throwIfAborted();
-      if (task.done.length >= 32 || !current(c) || task.touched.has(c.el) && step.op === "fill") throw new Error(changed);
+      if (task.done.length >= 32) throw new Error("本次操作已达 32 步，请核对已执行的步骤，再描述剩余任务。");
+      if (!current(c) || task.touched.has(c.el) && step.op === "fill") throw new Error(changed);
+      task.lastControl = c.el;
+      if (step.op === "click" && c.el.dataset.copilot === "review") {
+        const issue = pageBlocker(c.el);
+        if (issue) { blocked(task, issue); signal.throwIfAborted(); }
+      }
       const range = step.op === "range" && c.op === "range" ? calendarRange(c.el, step.value!) : undefined;
       const label = ({ fill: "填写", click: "点击", point: "定位", hover: "指向", range: "选择" })[step.op]
         + "「" + c.label.slice(0, 32) + "」" + (range ? " " + step.value : "");
@@ -242,7 +326,7 @@ export function useCopilot(principal: PrincipalDto, propertyId: string, path: st
       if (active().price !== "ready") throw new Error("试算未通过，请查看表单提示。未提交。");
       return active().reason.trim() ? "已试算，请核对表单。订单未变更。" : "已试算，请补充变更原因。订单未变更。";
     }
-    async function pageSteps() {
+    async function pageSteps(): Promise<OperationResult> {
       if (!prior && plan.destination && !activeLayer()) await go(plan.destination);
       let last = "";
       let offset: ScreenOffset | undefined;
@@ -258,10 +342,11 @@ export function useCopilot(principal: PrincipalDto, propertyId: string, path: st
         }, 30000);
         const { controls, screen, next } = pageSnapshot(el => task.touched.has(el), task.done, offset);
         if (!controls.length) throw new Error("没有找到可用控件，请核对页面和权限。");
+        const initialLayer = activeLayer(), initialUrl = location.href;
         const reply = await api.assistantChat({ propertyId, conversationId: plan.conversationId, screen,
           message: "界面操作", page: "界面操作" }, signal, () => {});
         signal.throwIfAborted();
-        if (reply.conversationId !== plan.conversationId) throw new Error(changed);
+        if (reply.conversationId !== plan.conversationId || initialLayer !== activeLayer() || initialUrl !== location.href) throw new Error(changed);
         const batch = parseBatch(reply.text, controls);
         if (batch.next) {
           if (!next) throw new Error(changed);
@@ -269,32 +354,45 @@ export function useCopilot(principal: PrincipalDto, propertyId: string, path: st
           continue;
         }
         offset = undefined;
-        if (!batch.steps.length) return batch.note || "请在当前页面核对。未提交。";
+        const note = batch.note?.trim();
+        if (!batch.steps.length) {
+          if (!note && !pageBlocker(task.lastControl)) throw new Error("没有收到可执行的下一步，请补充目标或在当前页面手动办理。");
+          return { reason: note || "", pause: !!batch.pause };
+        }
         const key = JSON.stringify([location.href, batch.steps.map(s => [controls[s.id]!.group, controls[s.id]!.label, s.op, s.value])]);
         if (last === key) throw new Error("页面没有按预期变化，已停止重复操作。请核对当前页面。");
         last = key;
         for (const step of batch.steps) {
           const c = controls[step.id]!;
           await execute(c, step);
-          if (step.op === "point") return "请你核对并操作「" + c.label + "」。未提交。";
+          if (step.op === "point") return { reason: note || "请你核对并操作「" + c.label + "」。", pause: !!batch.pause };
           if (step.op === "fill" && c.el.dataset.copilotView) continue rounds;
         }
-        if (batch.note && !["range", "click"].includes(batch.steps.at(-1)!.op)) return batch.note;
+        if (note && !["range", "click"].includes(batch.steps.at(-1)!.op)) return { reason: note, pause: !!batch.pause };
       }
       throw new Error("本次步骤较多，已停下。请核对后继续描述剩余任务。");
     }
     try {
       await authorize();
-      const result = plan.extension ? await extensionSteps(plan.extension) : await pageSteps();
+      const result: OperationResult = plan.extension ? { reason: await extensionSteps(plan.extension) } : await pageSteps();
       signal.throwIfAborted();
-      stop(result);
+      const issue = pageBlocker(task.lastControl);
+      if (issue) return blocked(task, issue);
+      if (result.pause) return report("等你处理", result.reason, "在页面处理后点「继续帮我」，也可以在对话里补充要求。", true);
+      report("操作进度", result.reason, "岸岸未提交，请由你核对。");
     } catch (error) {
-      if (!signal.aborted) stop(error instanceof Error ? error.message : changed);
+      if (signal.aborted) return;
+      const issue = pageBlocker(task.lastControl);
+      const reason = failure(error);
+      if (issue && !(error instanceof ApiError) && reason !== changed && reason !== accessChanged) {
+        return blocked(task, { ...issue, reason: reason + " " + issue.reason });
+      }
+      halted(reason);
     }
   }
   const task = taskRef.current;
   const resume = !running && task ? () => void start(task.plan, task) : undefined;
-  return { editor, start, running, takeOver, stop, target, progress, resume, history, dialogClosed };
+  return { editor, start, running, takeOver, reset, stop, target, progress, resume, history, notice, locateField, dialogClosed };
 }
 
 export function CopilotCursor({ target }: { target: HTMLElement }) {

@@ -3,7 +3,7 @@ import { calendarCells } from "./calendar";
 // Only page owners opt in. Business confirmation and immediate mutations stay point-only.
 export type Operation = "range" | "click" | "fill" | "point" | "hover";
 export interface Step { id: number; op: Operation; value?: string }
-export interface Batch { steps: Step[]; note?: string; next?: true }
+export interface Batch { steps: Step[]; note?: string; next?: true; pause?: true }
 export interface ScreenOffset { control: Control; option: number }
 interface OfferedAction {
   op: Operation;
@@ -24,6 +24,7 @@ export function parseBatch(raw: string, controls: readonly OfferedAction[]): Bat
   try { data = JSON.parse(raw.trim().replace(/^```(?:json)?\s*|\s*```$/g, "")); }
   catch { throw invalid; }
   if (!data || !Array.isArray(data.steps) || data.steps.length > 8 ||
+      (data.pause !== undefined && (data.pause !== true || typeof data.note !== "string" || !data.note.trim())) ||
       (data.next !== undefined && (data.next !== true || data.steps.length || data.note !== undefined)) ||
       (data.note !== undefined && (typeof data.note !== "string" || data.note.length > 200))) throw invalid;
   const seen = new Set<number>();
@@ -36,6 +37,7 @@ export function parseBatch(raw: string, controls: readonly OfferedAction[]): Bat
       (["click", "range", "point"].includes(step.op) && step !== data.steps.at(-1))) throw invalid;
     seen.add(step.id);
   }
+  if (data.pause && ["range", "click"].includes(data.steps.at(-1)?.op)) throw invalid;
   return data;
 }
 
@@ -127,6 +129,64 @@ function optionsOf(el: HTMLElement) {
   return el instanceof HTMLSelectElement
     ? [...el.options].filter(o => o.value && !o.matches(":disabled")).map(o => ({ label: clean(o.text), value: o.value })) : [];
 }
+
+interface FieldIssue { el: HTMLElement; label: string; action: string }
+export interface Blocker {
+  scope: HTMLElement;
+  reason: string;
+  fields?: FieldIssue[];
+}
+
+function fieldIssue(el: HTMLElement): FieldIssue | undefined {
+  if (!visible(el) || el.matches("[readonly],[type=hidden]")) return;
+  const native = field(el);
+  const required = native && el.required || el.getAttribute("aria-required") === "true";
+  const missing = native && (el.validity.valueMissing || required && (checkedField(el)
+    ? el.type !== "radio" && !el.checked : !el.value.trim()));
+  if (!missing && !(native && el.willValidate && !el.validity.valid) && !el.matches('[aria-invalid="true"]')) return;
+  const label = caption(el) || "必填项";
+  const group = clean(groupOf(el));
+  const action = !missing ? "检查" : el instanceof HTMLSelectElement || checkedField(el) ? "选择" : "填写";
+  return { el, label: group && group !== label ? group + " · " + label : label, action };
+}
+
+// Local feedback only. Never read unrelated forms, submit to discover an error,
+// or send field values, validation text or recovery details to the planner.
+export function pageBlocker(target?: HTMLElement): Blocker | undefined {
+  const layer = activeLayer();
+  const quote = document.querySelector<HTMLElement>("#main-content .quote-workbench");
+  const context = layer ?? (quote && visible(quote) ? quote : undefined);
+  const form = target?.isConnected && (!context || context.contains(target))
+    ? (target instanceof HTMLButtonElement ? target.form : target.closest("form")) : null;
+  const scope = form ?? context;
+  const area = context ?? scope ?? document.querySelector<HTMLElement>("#main-content");
+  const recovery = area && [...area.querySelectorAll<HTMLElement>(".recovery-bar")].find(visible);
+  if (recovery) return { scope: recovery, reason: "上一笔操作的结果尚未核清。请先在页面查询原结果，避免重复办理。" };
+  if (!scope) return;
+  const fields: FieldIssue[] = [];
+  const radios = new Set<string>();
+  for (const el of scope.querySelectorAll<HTMLElement>("input,textarea,select,[aria-invalid=true]")) {
+    const issue = fieldIssue(el);
+    if (!issue) continue;
+    if (el instanceof HTMLInputElement && el.type === "radio" && el.name) {
+      if (radios.has(el.name)) continue;
+      radios.add(el.name);
+    }
+    fields.push(issue);
+  }
+  if (fields.length) {
+    const title = clean(context?.querySelector<HTMLElement>(".modal-header h2, #quote-heading")?.innerText ?? "");
+    return { scope, fields, reason: title + "还有 " + fields.length + " 项需要你补充，请核对。" };
+  }
+  const alert = [...(context ?? scope).querySelectorAll<HTMLElement>('[role="alert"]')].find(visible);
+  if (alert) {
+    const message = clean(alert.querySelector("p")?.innerText || alert.innerText);
+    if (message) return { scope, reason: message };
+  }
+  const disabled = [...(context ?? scope).querySelectorAll<HTMLButtonElement>('button[data-copilot="review"]:disabled')]
+    .find(el => el.getClientRects().length && (!form || el.form === form));
+  if (disabled) return { scope, reason: "页面上的「" + caption(disabled) + "」暂不可用，请检查表单提示和当前权限。" };
+}
 export function controlFor(el: HTMLElement, locked = false, layer: HTMLElement | null = activeLayer() ?? null): Control {
   const label = caption(el);
   return { el, label, op: locked ? "point" : operation(el, label), original: valueOf(el),
@@ -175,8 +235,8 @@ export function pageSnapshot(locked: (el: HTMLElement) => boolean, done: string[
       ...(el.hasAttribute("aria-expanded") ? { expanded: el.getAttribute("aria-expanded") === "true" } : {}),
       ...(el.tagName === "SUMMARY" ? { expanded: el.parentElement?.hasAttribute("open") } : {}),
       ...(field(el) && c.op === "fill" ? { kind: el.type, required: el.required,
-        value: el instanceof HTMLSelectElement ? clean(el.selectedOptions[0]?.text ?? "")
-          : checkedField(el) || el.type === "date" ? c.original : c.original ? "已有内容" : "",
+        value: el instanceof HTMLSelectElement ? (el.value ? clean(el.selectedOptions[0]?.text ?? "") : "")
+          : checkedField(el) || el.type === "date" ? c.original : c.original.trim() ? "已有内容" : "",
         options: options.length ? options : undefined } : {}) };
     const size = JSON.stringify(desc).length + 1;
     if (size > remaining) {
