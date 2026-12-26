@@ -133,16 +133,11 @@ async function openOrderForm(
     await unitSelect.selectOption(target.id);
   } else {
     const boardDeparture = addDays(arrivalDate, 30);
-    const rangeResponse = page.waitForResponse((response) => {
-      const url = new URL(response.url());
-      return response.request().method() === "GET"
-        && url.pathname.endsWith("/room-status")
-        && url.searchParams.get("arrivalDate") === arrivalDate
-        && url.searchParams.get("departureDate") === boardDeparture
-        && response.ok();
-    });
     await page.getByTestId("arrival-date").fill(arrivalDate);
-    await rangeResponse;
+    // Returning from quote recovery may already have restored this range.
+    const range = page.getByTestId("room-status-board-range");
+    await expect(range).toHaveAttribute("data-range-arrival", arrivalDate, { timeout: 30_000 });
+    await expect(range).toHaveAttribute("data-range-departure", boardDeparture);
     await expect(page.getByTestId("room-status-range-loading")).toBeHidden({ timeout: 30_000 });
     const cell = page.locator(
       `[data-room-status-cell="true"][data-unit-id="${target.id}"][data-service-date="${arrivalDate}"]`

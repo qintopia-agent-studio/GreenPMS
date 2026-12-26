@@ -88,6 +88,7 @@ export interface Stage9MobileAcceptanceFixture {
   rangeDepartureDate: string;
   operator: { username: string; password: string };
   free: Stage9RescheduleFixture;
+  earlyArrival: Stage9RescheduleFixture;
 }
 
 const defaultStage9UnitCodes = {
@@ -597,6 +598,10 @@ export async function prepareStage9MobileAcceptance(
     const businessDate = todayInTimeZone("Asia/Shanghai");
     const suffix = options.suffix ?? `mobile-${businessDate.replaceAll("-", "")}`;
     const unit = await unitByCode(db, options.unitCodeOverride ?? "D02");
+    const earlyArrival = await createStay(db, businessDate, {
+      key: `${suffix}-early-arrival`, unitId: unit.id, unitCode: unit.code,
+      nickname: "手机提前到店", arrivalDate: addDays(businessDate, 8), departureDate: addDays(businessDate, 11)
+    });
     const arrivalDate = addDays(businessDate, 2);
     const departureDate = addDays(businessDate, 4);
     const free = await createStay(db, businessDate, {
@@ -613,6 +618,9 @@ export async function prepareStage9MobileAcceptance(
       rangeArrivalDate: businessDate,
       rangeDepartureDate: addDays(businessDate, 21),
       operator: { username: "operator", password: "demo-pass-2026" },
+      earlyArrival: {
+        ...earlyArrival, newArrivalDate: addDays(businessDate, 7), newDepartureDate: earlyArrival.departureDate
+      },
       free: {
         ...free,
         newArrivalDate: addDays(businessDate, 3),

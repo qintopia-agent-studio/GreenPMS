@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import { SWRConfig } from "swr";
 import { CalendarDays, RefreshCw } from "lucide-react";
 import type { DashboardMetric } from "@qintopia/contracts";
@@ -32,12 +32,25 @@ export function DashboardWorkspace({ propertyId, read = api.dashboard, readDetai
   const [custom, setCustom] = useState({ from: "", to: "" });
   const query = new URLSearchParams({ ...(range ?? {}), futureDays: String(futureDays), ...Object.fromEntries(Object.entries(filters).filter(([, value]) => value)) }).toString();
   const { data, error, isLoading, isValidating, mutate } = useDashboardRead(`dashboard:${propertyId}:${query}`, signal => read(propertyId, query, signal), 60_000);
+  const selectedPreset = useRef<HTMLButtonElement>(null);
+  const restorePreset = useRef(false);
+  // A new date range unmounts the old facts and their controls while loading.
+  useLayoutEffect(() => {
+    if (!restorePreset.current || isLoading) return;
+    restorePreset.current = false;
+    if (document.activeElement === document.body) selectedPreset.current?.focus();
+  }, [isLoading, preset, query]);
+
   function changePreset(value: string) {
     if (!data) return;
     setDetail(null);
     if (value === "custom") { setCustom(data.range); setPreset(value); return; }
     const next = dashboardPresetRange(value as "7" | "30" | "month", data.businessDate);
-    if (next) { setPreset(value); setRange(next); }
+    if (next) {
+      restorePreset.current = preset !== value || range?.from !== next.from || range.to !== next.to;
+      setPreset(value);
+      setRange(next);
+    }
   }
   function openDetail(metric: DashboardMetric) {
     detailTrigger.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
@@ -61,7 +74,7 @@ export function DashboardWorkspace({ propertyId, read = api.dashboard, readDetai
       <CurrentScene data={data} onDetail={openDetail} activeDetail={inlineMetric} detailPanel={inlineMetric ? <InlineDashboardDetails key={`${inlineMetric}:${confirmedQuery}`} propertyId={propertyId} query={confirmedQuery.toString()} metric={inlineMetric} timezone={data.timezone} businessDate={data.businessDate} asOf={data.asOf} onClose={closeDetail} read={readDetails} /> : null} />
       <section className="dashboard-period" aria-label="历史统计区间">
         <div className="dashboard-period-label"><CalendarDays size={17} aria-hidden="true" /><div><strong>历史统计区间</strong><p>{data.range.from} — {data.range.to}</p></div></div>
-        <div className="dashboard-range-tabs" role="group" aria-label="历史日期范围">{[["7", "近7天"], ["30", "近30天"], ["month", "本月至昨日"], ["custom", "自定义"]].map(([value, label]) => <button data-copilot="open" type="button" key={value} disabled={value === "month" && data.businessDate.endsWith("-01")} aria-pressed={preset === value} onClick={() => changePreset(value!)}>{label}</button>)}</div>
+        <div className="dashboard-range-tabs" role="group" aria-label="历史日期范围">{[["7", "近7天"], ["30", "近30天"], ["month", "本月至昨日"], ["custom", "自定义"]].map(([value, label]) => <button data-copilot="open" type="button" key={value} ref={preset === value ? selectedPreset : undefined} disabled={value === "month" && data.businessDate.endsWith("-01")} aria-pressed={preset === value} onClick={() => changePreset(value!)}>{label}</button>)}</div>
         {preset === "custom" ? <form className="dashboard-filters dashboard-custom" onSubmit={event => { event.preventDefault(); setRange(custom); setDetail(null); }}><label>开始日期<input data-copilot="draft" type="date" required value={custom.from} max={custom.to || shiftDate(data.businessDate, -1)} onChange={e => setCustom({ ...custom, from: e.target.value })} /></label><label>结束日期<input data-copilot="draft" type="date" required value={custom.to} min={custom.from} max={shiftDate(data.businessDate, -1)} onChange={e => setCustom({ ...custom, to: e.target.value })} /></label><button data-copilot="search" type="submit" className="button button-primary">应用日期</button><span className="dashboard-muted">1–366个完整营业日</span></form> : null}
       </section>
       <div className="community-history-grid" key={`${propertyId}:${data.range.from}:${data.range.to}`}>

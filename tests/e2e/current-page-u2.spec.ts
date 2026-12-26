@@ -915,7 +915,7 @@ test("U2 mobile order context is full-screen, machine-free, and returns focus to
 
     await page.keyboard.press("Escape");
     await expect(dialog).toBeVisible();
-    await dialog.getByRole("button", { name: "关闭", exact: true }).click();
+    await dialog.locator(".modal-footer").getByRole("button", { name: "关闭", exact: true }).click();
     await expect(dialog).toBeHidden();
     await expect(trigger).toBeFocused();
   }
@@ -967,7 +967,7 @@ test("U2 order context remains reachable at 200 percent desktop zoom", async ({ 
 
     await page.keyboard.press("Escape");
     await expect(dialog).toBeVisible();
-    await dialog.getByRole("button", { name: "关闭", exact: true }).click();
+    await dialog.locator(".modal-footer").getByRole("button", { name: "关闭", exact: true }).click();
     await expect(dialog).toBeHidden();
     await expect(trigger).toBeFocused();
   } finally {

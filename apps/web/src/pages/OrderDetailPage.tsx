@@ -1470,6 +1470,7 @@ function ActionFormDialog({ action, ...props }: {
   initialFactId?: string;
   draft?: CommandRequest;
   writeBlocked?: boolean;
+  writeBlockedReason?: string;
   onClose: () => void;
   onSubmit: (request: CommandRequest) => void;
 }) {
@@ -2316,7 +2317,9 @@ function ScopedOrderDetailPage() {
 
 
 
-      {formAction ? <ActionFormDialog action={formAction} view={view} writeBlocked={orderActionsBlocked} {...(initialFactId ? { initialFactId } : {})} {...(commandDraft?.commandType === formAction ? { draft: commandDraft } : {})} onClose={() => { setFormAction(undefined); setInitialFactId(undefined); setCommandDraft(undefined); }} onSubmit={(request) => { if (orderActionsBlocked || !enabledActions.has(formAction) || (request.commandType === "RECORD_REFUND" && !enabledActions.has("RECORD_REFUND"))) return; setFormAction(undefined); setInitialFactId(undefined); setCommandDraft(undefined); setRecoveryDialogOpen(false); setCommand(request); }} /> : null}
+      {formAction ? <ActionFormDialog action={formAction} view={view} writeBlocked={orderActionsBlocked}
+        {...(error ? { writeBlockedReason: "读取恢复后可继续核对，无需关闭表单。" } : {})}
+        {...(initialFactId ? { initialFactId } : {})} {...(commandDraft?.commandType === formAction ? { draft: commandDraft } : {})} onClose={() => { setFormAction(undefined); setInitialFactId(undefined); setCommandDraft(undefined); }} onSubmit={(request) => { if (orderActionsBlocked || !enabledActions.has(formAction) || (request.commandType === "RECORD_REFUND" && !enabledActions.has("RECORD_REFUND"))) return; setFormAction(undefined); setInitialFactId(undefined); setCommandDraft(undefined); setRecoveryDialogOpen(false); setCommand(request); }} /> : null}
       {completeStayAction ? <CompleteStayDialog view={view} {...(commandDraft?.commandType === "COMPLETE_STAY" ? { draft: commandDraft } : {})} onClose={() => { setCompleteStayAction(false); setCommandDraft(undefined); }} onSubmit={(request) => { if (orderActionsBlocked || !enabledActions.has("COMPLETE_STAY")) return; setCompleteStayAction(false); setCommandDraft(undefined); setRecoveryDialogOpen(false); setCommand(request); }} /> : null}
       {convertingToMembership ? <StayCollectionConversionDialog
         view={view}

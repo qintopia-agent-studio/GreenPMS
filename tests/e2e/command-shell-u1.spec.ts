@@ -317,7 +317,8 @@ test("U1 pending command coordinates and clears across tabs without reload", asy
       await expect(peerPopover.getByRole("button", { name: "维修锁房", exact: true })).toBeDisabled();
       await expect(peerPopover).toContainText("上一笔操作结果尚未确认。请先查询原操作结果");
       await expect(peerPopover.getByRole("button", { name: "查询原操作结果", exact: true })).toBeVisible();
-      await expect(peerPopover.getByRole("button", { name: "查看房态记录", exact: true })).toBeVisible();
+      await expect(peerPopover).toHaveAttribute("data-unit-id", candidate.unitId);
+      await expect(peerCell).toBeVisible();
       await peerPopover.getByRole("button", { name: "关闭快捷操作", exact: true }).click();
     } else {
       await expect(peerRecovery).toBeVisible();
@@ -583,6 +584,8 @@ test("U1 damaged Quote recovery requires review and preserves other property rec
   await page.evaluate(({ key, otherKey }) => {
     localStorage.setItem(key, "{damaged-json");
     localStorage.setItem(otherKey, "preserve-other-property");
+    // Browsers only emit storage events in *other* tabs. Notify this one as the recovery writer does.
+    window.dispatchEvent(new CustomEvent("qintopia:recovery-storage-sync", { detail: { storageKey: key } }));
   }, { key: storageKey, otherKey: otherStorageKey });
 
   const recoveryEntry = page.getByTestId("inventory-quote-recovery-entry");
@@ -652,6 +655,8 @@ test("U1 orphaned Quote recovery requires explicit review before recalculating",
       state: "SENDING"
     }));
     localStorage.setItem(otherKey, "preserve-other-property");
+    // Browsers only emit storage events in *other* tabs. Notify this one as the recovery writer does.
+    window.dispatchEvent(new CustomEvent("qintopia:recovery-storage-sync", { detail: { storageKey: key } }));
   }, {
     key: storageKey,
     otherKey: otherStorageKey,

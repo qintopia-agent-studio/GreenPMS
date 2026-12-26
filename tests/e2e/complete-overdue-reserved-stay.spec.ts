@@ -235,6 +235,10 @@ async function openOrderFromRoomStatus(page: Page, target: CompleteStayFixture):
   const popover = page.getByTestId("room-status-quick-popover");
   await expect(popover).toBeVisible();
   await openQuickPopoverOrderDrawer(popover, target.nickname);
+  await openFullOrderFromContext(page, target);
+}
+
+async function openFullOrderFromContext(page: Page, target: CompleteStayFixture): Promise<void> {
   const context = page.locator(".room-status-order-context").filter({ hasText: target.nickname });
   await expect(context).toBeVisible({ timeout: 30_000 });
   await page.getByRole("dialog", { name: "订单详情" }).locator(".modal-footer")
@@ -275,8 +279,7 @@ test.beforeAll(async () => {
   incorrectFixture = await prepareExistingIncorrectOrderFixture();
 });
 
-test("完成住宿：已足额收款的逾期预订一次完成且不重复收款", async ({ page }, testInfo) => {
-  test.skip(!isDesktop(testInfo), "desktop browser journey");
+test("完成住宿：已足额收款的逾期预订一次完成且不重复收款", async ({ page }) => {
   await login(page);
   await page.goto(`/orders/${encodeURIComponent(fixture.orderId)}`);
   await expect(page.getByRole("heading", { name: fixture.nickname, exact: true })).toBeVisible({ timeout: 30_000 });
@@ -412,7 +415,7 @@ test("8.5：106 的零收款错误预订从标准 UI 受控补录并保留单条
     `[data-room-status-cell="true"][data-unit-id="${incorrectFixture.unitId}"][data-service-date="${incorrectFixture.arrivalDate}"]`
   );
   await expect(correctedCell).toContainText("欠款", { timeout: 30_000 });
-  await openOrderFromRoomStatus(page, incorrectFixture);
+  await openFullOrderFromContext(page, incorrectFixture);
 
   const correctionHistory = page.getByTestId("complete-stay-correction-history");
   await expect(correctionHistory).toContainText("住宿补录记录");

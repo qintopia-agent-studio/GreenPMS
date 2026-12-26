@@ -17,9 +17,10 @@ export function dashboardFixture(url: URL): DashboardResponse {
   const to = url.searchParams.get("to") ?? "2026-10-08";
   const days = Math.round((Date.parse(to) - Date.parse(from)) / 86_400_000) + 1;
   const paid = url.searchParams.has("building") ? 3 : 6;
+  const paidGuests = propertyId === "ui-b" ? 2 : 12;
   const history = { paidUnitNights: paid * days, freeUnitNights: days, capacityUnitNights: 20 * days, occupancyRate: paid * 5, quality: "COMPLETE" as const, reviewCount: 0, reason: "界面回归样例：按当前目录口径" };
   return {
-    community: {current:{date:businessDate,total:0,paid:0,volunteer:0,reception:0,otherFree:0,unlinked:0},trend:[],visitors:0,dailyAverage:0,duration:[],records:[],counts:{NEW:0,RETURN:0,RENEWAL:0,DUE:0,EARLY:0},reasons:[]},
+    community: {current:{date:businessDate,total:paidGuests + 1,paid:paidGuests,volunteer:0,reception:0,otherFree:1,unlinked:0},trend:[],visitors:0,dailyAverage:0,duration:[],records:[],counts:{NEW:0,RETURN:0,RENEWAL:0,DUE:0,EARLY:0},reasons:[]},
     propertyId, asOf, businessDate, futureReviewCount: 0, timezone: "Asia/Shanghai", currency: "CNY", definitionVersion: "2026-10-09.1",
     range: { from, to }, previousRange: { from: dateAfter(from, -days), to: dateAfter(from, -1) },
     history, previous: history, occupancyChangePoints: 0,
@@ -27,7 +28,7 @@ export function dashboardFixture(url: URL): DashboardResponse {
     breakdown: [{ building: "一号楼", roomType: "标准双人间", ...history }],
     sources: [{ source: "WECOM", unitNights: paid * days }, { source: "FREE", unitNights: days }],
     money: [money], previousMoney: [money], moneyTrend: [{ date: to, money: [money] }],
-    current: { todayOrders: 3, todayCollections: [{currency:"CNY",amountMinor:"27720",count:1}], todayCollectionReviewCount: 0, paidGuests: propertyId === "ui-b" ? 2 : 12, freeGuests: 1, guestReviewOrders: 0, arrivals: 3, departures: 2, overdue: 1, debts: [{ currency: "CNY", amountMinor: "40000", count: 2 }], retained: [{ currency: "CNY", amountMinor: "20000", count: 1 }] },
+    current: { todayOrders: 3, todayCollections: [{currency:"CNY",amountMinor:"27720",count:1}], todayCollectionReviewCount: 0, paidGuests, freeGuests: 1, guestReviewOrders: 0, arrivals: 3, departures: 2, overdue: 1, debts: [{ currency: "CNY", amountMinor: "40000", count: 2 }], retained: [{ currency: "CNY", amountMinor: "20000", count: 1 }] },
     future: Array.from({ length: Number(url.searchParams.get("futureDays") ?? 14) }, (_, index) => ({ date: dateAfter(businessDate, index), paid: 6, free: 1, maintenance: 1, review: 0, availableRooms: 5, availableBeds: 7, capacity: 20, quality: "COMPLETE" })),
     filters: { buildings: ["一号楼", "二号楼"], roomTypes: ["标准双人间", "六人床位房"] }, warnings: []
   };
@@ -51,10 +52,11 @@ export async function installDashboardUiFixture(page: Page) {
       const summary = dashboardFixture(url);
       if (url.pathname.endsWith("/details")) {
         const pageNumber = Number(url.searchParams.get("page") ?? 0);
-        const empty = url.searchParams.get("metric") === "FREE";
+        const metric = url.searchParams.get("metric");
+        const empty = metric === "FREE";
         const detail: DashboardDetailsResponse = {
           asOf, definitionVersion: summary.definitionVersion, range: summary.range, changedSinceSummary: pageNumber > 0,
-          items: empty ? [] : [{ id: `ui-fact-${pageNumber}`, date: summary.range.from, metric: "PAID", label: `界面样例事实 ${pageNumber + 1}`, orderId: "ui-order", memberId: null, unitId: null, units: 1, amountMinor: null, currency: null, registeredAt: null, businessDate: null, reason: "仅供界面回归，不代表真实业务记录" }],
+          items: empty ? [] : [{ id: `ui-fact-${pageNumber}`, date: summary.range.from, metric: metric === "MONEY" ? "MONEY" : "PAID", label: `界面样例事实 ${pageNumber + 1}`, orderId: "ui-order", memberId: null, unitId: null, units: metric === "MONEY" ? null : 1, amountMinor: metric === "MONEY" ? "579000" : null, currency: metric === "MONEY" ? "CNY" : null, registeredAt: null, businessDate: null, reason: "仅供界面回归，不代表真实业务记录" }],
           total: empty ? 0 : 51, page: pageNumber, pageSize: 50
         };
         return route.fulfill({ json: detail });

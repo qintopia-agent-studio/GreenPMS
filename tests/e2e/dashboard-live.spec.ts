@@ -41,32 +41,40 @@ test("real login, server filters, fact drilldown and logout use the preserved AP
     if (new URL(request.url()).pathname.startsWith("/api/") && !["GET", "HEAD"].includes(request.method()) && !request.url().includes("/auth/")) writes.push(`${request.method()} ${request.url()}`);
   });
   const initial = await login(page);
-  await expect(page.locator(".dashboard-kpi").nth(1).locator("strong")).toHaveText(initial.history.paidUnitNights.toLocaleString("zh-CN"));
-  const current = await page.locator(".dashboard-current-grid").innerText();
+  await expect(page.getByRole("button", { name: /^付费住宿量/ }).locator("strong")).toHaveText(initial.history.paidUnitNights.toLocaleString("zh-CN") + "单元夜");
+  const current = await page.getByRole("region", { name: "当前现场", exact: true }).innerText();
   const week = await readAfter(page, () => page.getByRole("button", { name: "近7天", exact: true }).click());
   expect(week.range).toEqual({ from: previousDate(initial.businessDate, 7), to: previousDate(initial.businessDate, 1) });
   expect(week.current).toEqual(initial.current);
-  expect(await page.locator(".dashboard-current-grid").innerText()).toBe(current);
+  expect(await page.getByRole("region", { name: "当前现场", exact: true }).innerText()).toBe(current);
   if (initial.filters.buildings.length) {
-    const filtered = await readAfter(page, () => page.getByLabel("楼栋", { exact: true }).selectOption(initial.filters.buildings[0]!));
+    await page.getByRole("button", { name: "楼栋与房型", exact: true }).click();
+    const filtered = await readAfter(page, () => page.getByRole("combobox", { name: "楼栋", exact: true }).selectOption(initial.filters.buildings[0]!));
     expect(filtered.breakdown.every(row => row.building === initial.filters.buildings[0])).toBe(true);
     expect(filtered.money).toEqual(week.money);
     expect(filtered.current).toEqual(week.current);
-    await page.getByLabel("楼栋", { exact: true }).selectOption("");
-    await expect(page.getByLabel("楼栋", { exact: true })).toHaveValue("");
+    // Clearing the filter can restore the cached week without a new HTTP request.
+    await page.getByRole("combobox", { name: "楼栋", exact: true }).selectOption("");
+    await expect(page.getByRole("button", { name: /^付费住宿量/ }).locator("strong"))
+      .toHaveText(week.history.paidUnitNights.toLocaleString("zh-CN") + "单元夜");
+    await expect(page.getByRole("combobox", { name: "楼栋", exact: true })).toHaveValue("");
     await expect(page.getByRole("button", { name: "刷新数据", exact: true })).toBeEnabled();
   }
-  const future = await readAfter(page, () => page.getByLabel("未来天数").selectOption("30"));
+  await page.getByRole("button", { name: "未来已订", exact: true }).click();
+  const future = await readAfter(page, () => page.getByRole("button", { name: "未来30天", exact: true }).click());
   expect(future.future).toHaveLength(30);
   expect(future.future[0]!.date).toBe(initial.businessDate);
-  await expect(page.locator(".dashboard-future-day")).toHaveCount(30);
-  await readAfter(page, () => page.getByRole("button", { name: "近30天", exact: true }).click());
+  await expect(page.getByRole("region", { name: /未来逐日库存明细/ }).locator("tbody tr")).toHaveCount(30);
+  await expect(page.getByRole("combobox", { name: "查看日期" }).locator("option")).toHaveCount(30);
+  const month = await readAfter(page, () => page.getByRole("button", { name: "近30天", exact: true }).click());
   const detailsResponse = page.waitForResponse(isDetails);
-  await page.getByRole("button", { name: /收退款登记净额/ }).click();
+  const amountCard = page.locator(".resource-summary > div").filter({ hasText: month.sales ? "经营销售额" : "收退款登记净额" });
+  await amountCard.locator("button.resource-value").click();
   const detailsHttp = await detailsResponse;
   expect(detailsHttp.status()).toBe(200);
   const details = await detailsHttp.json() as DashboardDetailsResponse;
-  const region = page.getByRole("region", { name: "收退款登记 · 组成明细" });
+  expect(new URL(detailsHttp.url()).searchParams.get("metric")).toBe(month.sales ? "SALES" : "MONEY");
+  const region = page.getByRole("region", { name: month.sales ? "经营销售额 · 组成明细" : "收退款登记 · 组成明细" });
   await expect(region.getByRole("heading")).toBeFocused();
   await expect(region).toContainText(`${details.total} 条`);
   await expect(region.locator("tbody tr")).toHaveCount(Math.max(details.items.length, 1));
@@ -97,7 +105,7 @@ test("real login, server filters, fact drilldown and logout use the preserved AP
 test("keyboard drilldown returns focus and real charts reflow with bundled Chinese fonts", async ({ page, browserName }, info) => {
   await login(page);
   await expect(page.locator(".recharts-surface").first()).toBeVisible();
-  const trigger = page.getByRole("button", { name: /付费住宿单元夜/ });
+  const trigger = page.getByRole("button", { name: /^付费住宿量/ });
   await trigger.focus();
   await page.keyboard.press("Enter");
   const region = page.getByRole("region", { name: "付费住宿单元夜 · 组成明细" });
@@ -118,6 +126,7 @@ test("keyboard drilldown returns focus and real charts reflow with bundled Chine
     await page.setViewportSize({ width: 467, height: 763 });
     await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
     await readAfter(page, () => page.getByRole("button", { name: "近7天", exact: true }).click());
+    await expect(page.getByRole("button", { name: "近7天", exact: true })).toBeFocused();
     await expect(page.getByRole("button", { name: "近7天", exact: true })).toBeInViewport();
     await page.screenshot({ path: "/tmp/agent-browser/dashboard-live-200-percent-equivalent.png", fullPage: true });
   }
@@ -136,7 +145,7 @@ test("keyboard drilldown returns focus and real charts reflow with bundled Chine
 test("real 30-second deadline preserves old facts, retries and clears a revoked session", async ({ page }) => {
   test.setTimeout(75_000);
   const initial = await login(page);
-  const current = await page.locator(".dashboard-current-grid").innerText();
+  const current = await page.getByRole("region", { name: "当前现场", exact: true }).innerText();
   let release!: () => void;
   let started!: () => void;
   const held = new Promise<void>(resolve => { started = resolve; });
@@ -147,10 +156,10 @@ test("real 30-second deadline preserves old facts, retries and clears a revoked 
     const startedAt = Date.now();
     await page.getByRole("button", { name: "刷新数据", exact: true }).click();
     await held;
-    await expect(page.getByRole("alert")).toContainText("数据已过期，刷新失败", { timeout: 40_000 });
+    await expect(page.getByRole("alert")).toContainText("刷新失败，以下为上次读取的数据", { timeout: 40_000 });
     expect(Date.now() - startedAt).toBeGreaterThanOrEqual(29_000);
-    expect(await page.locator(".dashboard-current-grid").innerText()).toBe(current);
-    await expect(page.locator(".dashboard-kpi").nth(1).locator("strong")).toHaveText(initial.history.paidUnitNights.toLocaleString("zh-CN"));
+    expect(await page.getByRole("region", { name: "当前现场", exact: true }).innerText()).toBe(current);
+    await expect(page.getByRole("button", { name: /^付费住宿量/ }).locator("strong")).toHaveText(initial.history.paidUnitNights.toLocaleString("zh-CN") + "单元夜");
   } finally {
     release();
     await page.unrouteAll({ behavior: "wait" });

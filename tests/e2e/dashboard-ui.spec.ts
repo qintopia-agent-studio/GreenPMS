@@ -1,7 +1,7 @@
 import { expect, test } from "@playwright/test";
 import { installDashboardUiFixture } from "../helpers/dashboard-ui-fixture";
 
-const heading = "经营概览";
+const heading = "共居经营看板";
 test("dashboard fits desktop and narrow screens and renders bundled Chinese glyphs", async ({ page, browserName }, info) => {
   const fixture = await installDashboardUiFixture(page);
   const errors: string[] = [];
@@ -15,7 +15,9 @@ test("dashboard fits desktop and narrow screens and renders bundled Chinese glyp
     await page.setViewportSize({ width, height: 1018 });
     await page.evaluate(() => document.fonts.ready);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
-    await expect(page.getByRole("button", { name: "近7天", exact: true })).toBeInViewport();
+    const week = page.getByRole("button", { name: "近7天", exact: true });
+    await week.scrollIntoViewIfNeeded();
+    await expect(week).toBeInViewport();
     await page.screenshot({ path: `/tmp/agent-browser/dashboard-ui-${width}.png`, fullPage: true });
   }
   expect(await page.evaluate(() => document.fonts.check('600 24px "Noto Sans SC Variable"', "经营概览住宿退款"))).toBe(true);
@@ -37,16 +39,19 @@ test("date filters, detail pagination, empty facts and stale-data recovery remai
   const fixture = await installDashboardUiFixture(page);
   await page.goto("/dashboard");
   await expect(page.getByRole("button", { name: "刷新数据", exact: true })).toBeEnabled();
-  const current = page.locator(".dashboard-current-grid");
+  const current = page.getByRole("region", { name: "当前现场", exact: true });
   const currentText = await current.innerText();
   await page.getByRole("button", { name: "近7天", exact: true }).click();
-  await expect(page.locator(".dashboard-history-heading")).toContainText("2026-10-02 至 2026-10-08");
+  await expect(page.getByRole("region", { name: "历史统计区间" })).toContainText("2026-10-02 — 2026-10-08");
   expect(await current.innerText()).toBe(currentText);
-  await page.getByLabel("楼栋", { exact: true }).selectOption("一号楼");
-  await expect(page.locator(".dashboard-kpi").nth(1).locator("strong")).toHaveText("21");
-  await page.getByLabel("未来天数").selectOption("30");
-  await expect(page.locator(".dashboard-future-day")).toHaveCount(30);
-  await page.getByRole("button", { name: /付费住宿单元夜/ }).click();
+  await page.getByRole("button", { name: "楼栋与房型", exact: true }).click();
+  await page.getByRole("combobox", { name: "楼栋", exact: true }).selectOption("一号楼");
+  await expect(page.getByRole("button", { name: /^付费住宿量/ }).locator("strong")).toHaveText("21单元夜");
+  await page.getByRole("button", { name: "未来已订", exact: true }).click();
+  await page.getByRole("button", { name: "未来30天", exact: true }).click();
+  await expect(page.getByRole("region", { name: /未来逐日库存明细/ }).locator("tbody tr")).toHaveCount(30);
+  await expect(page.getByRole("combobox", { name: "查看日期" }).locator("option")).toHaveCount(30);
+  await page.getByRole("button", { name: /^付费住宿量/ }).click();
   const detail = page.getByRole("region", { name: "付费住宿单元夜 · 组成明细" });
   await expect(detail.getByRole("heading")).toBeFocused();
   await expect(detail.getByText("界面样例事实 1", { exact: true })).toBeVisible();
@@ -57,19 +62,27 @@ test("date filters, detail pagination, empty facts and stale-data recovery remai
   await expect(detail.getByRole("button", { name: "下一页" })).toBeDisabled();
   await detail.getByRole("button", { name: "关闭" }).click();
   await expect(detail).toHaveCount(0);
+  await page.getByRole("button", { name: "楼栋与房型", exact: true }).click();
   await page.getByRole("button", { name: "查看免费占用明细" }).click();
   await expect(page.locator(".dashboard-details")).toContainText("该范围内没有符合条件的记录");
   await page.locator(".dashboard-details").getByRole("button", { name: "关闭" }).click();
+  const moneyRequest = page.waitForRequest(request =>
+    new URL(request.url()).pathname.endsWith("/dashboard/details"));
+  await page.locator(".resource-summary .resource-value").click();
+  expect(new URL((await moneyRequest).url()).searchParams.get("metric")).toBe("MONEY");
+  const money = page.getByRole("region", { name: "收退款登记 · 组成明细" });
+  await expect(money.getByRole("heading")).toBeFocused();
+  await money.getByRole("button", { name: "关闭" }).click();
   await page.getByRole("button", { name: "自定义", exact: true }).click();
   await page.getByLabel("开始日期").fill("2026-09-01");
   await page.getByLabel("结束日期").fill("2026-09-03");
   await page.getByRole("button", { name: "应用日期" }).click();
-  await expect(page.locator(".dashboard-history-heading")).toContainText("2026-09-01 至 2026-09-03");
+  await expect(page.getByRole("region", { name: "历史统计区间" })).toContainText("2026-09-01 — 2026-09-03");
   fixture.fail = true;
   await page.getByRole("button", { name: "刷新数据", exact: true }).click();
-  await expect(page.getByRole("alert")).toContainText("数据已过期，刷新失败");
+  await expect(page.getByRole("alert")).toContainText("刷新失败，以下为上次读取的数据");
   expect(await current.innerText()).toBe(currentText);
-  await expect(page.locator(".dashboard-kpi").nth(2)).toContainText("¥5,790.00");
+  await expect(page.locator(".resource-summary .resource-value")).toContainText("¥5,790.00");
   fixture.fail = false;
   await page.getByRole("button", { name: "重新读取", exact: true }).click();
   await expect(page.getByRole("alert")).toHaveCount(0);
@@ -91,11 +104,11 @@ test("late responses cannot cross property changes and expired sessions clear th
   await page.getByRole("button", { name: "近7天", exact: true }).click();
   await started;
   await page.getByLabel("门店", { exact: true }).selectOption("ui-b");
-  await expect(page.locator(".dashboard-current-card").first().locator("strong")).toHaveText("3 人");
+  await expect(page.locator(".community-total-value")).toHaveText("3人");
   release();
   await expect(page.getByRole("button", { name: "近30天", exact: true })).toHaveAttribute("aria-pressed", "true");
-  await expect(page.locator(".dashboard-history-heading")).toContainText("2026-09-09 至 2026-10-08");
-  await expect(page.locator(".dashboard-current-card").first().locator("strong")).toHaveText("3 人");
+  await expect(page.getByRole("region", { name: "历史统计区间" })).toContainText("2026-09-09 — 2026-10-08");
+  await expect(page.locator(".community-total-value")).toHaveText("3人");
   await page.route("**/api/v1/properties/ui-b/dashboard?**", route => route.fulfill({ status: 401, json: { code: "UNAUTHORIZED", message: "会话已过期" } }));
   await page.getByRole("button", { name: "刷新数据", exact: true }).click();
   await expect(page.getByTestId("session-expired")).toBeVisible();
@@ -108,9 +121,9 @@ test("initial failure shows unavailable rather than zero and retries successfull
   fixture.fail = true;
   await page.goto("/dashboard");
   await expect(page.getByRole("alert")).toContainText("经营数据暂不可用");
-  await expect(page.locator(".dashboard-current-grid")).toHaveCount(0);
+  await expect(page.getByRole("region", { name: "当前现场", exact: true })).toHaveCount(0);
   fixture.fail = false;
   await page.getByRole("button", { name: "重新读取", exact: true }).click();
-  await expect(page.locator(".dashboard-current-card").first().locator("strong")).toHaveText("13 人");
+  await expect(page.locator(".community-total-value")).toHaveText("13人");
   expect(fixture.unexpected).toEqual([]);
 });

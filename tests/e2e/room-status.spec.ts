@@ -2083,26 +2083,29 @@ test("unchanged sync releases the post-commit refresh wait after full-read failu
   await drawer.getByRole("button", { name: "继续核对", exact: true }).click();
   await expect(page.getByTestId("command-effect")).toBeVisible();
   const fullPattern = `**/api/v1/properties/${propertyId}/room-status?*`;
-  let fullReads = 0, failures = 0;
+  let fullReads = 0;
   await page.route(fullPattern, route => {
-    fullReads += 1;
-    if (fullReads === 1) return route.continue();
-    failures += 1;
+    if (++fullReads === 1) return route.continue();
     return route.fulfill({ status: 503, json: { code: "UNAVAILABLE", message: "temporary follow-up read failure" } });
   });
   const firstRead = roomStatusResponse(page);
   await page.getByTestId("confirm-command").click();
   await firstRead;
   await expect(page.locator("dialog.modal-wide")).toBeHidden();
-  await expect.poll(() => failures).toBeGreaterThanOrEqual(1);
-  // The already installed post-commit board has the same version as the server.
-  // A successful light check must release the wait even while full reads fail.
-  await page.waitForTimeout(1_100);
+  // Closing the drawer reuses the installed post-commit board. Request the
+  // failing follow-up explicitly instead of relying on a duplicate fetch.
+  const create = page.getByRole("button", { name: "新建住宿", exact: true });
+  await expect(create).toBeEnabled();
+  expect(fullReads).toBe(1);
+  await page.getByRole("button", { name: "刷新房态", exact: true }).click();
+  await expect(page.getByTestId("room-status-stale-notice")).toContainText("房态暂时未更新");
+  expect(fullReads).toBe(2);
   const synchronized = page.waitForResponse(response => new URL(response.url()).pathname.endsWith("/room-status/sync") && response.status() === 200);
   await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
   await synchronized;
-  await expect(page.getByRole("button", { name: "新建住宿", exact: true })).toBeEnabled();
   await expect(page.getByTestId("room-status-stale-notice")).toBeHidden();
+  await expect(create).toBeEnabled();
+  expect(fullReads).toBe(2);
   await page.unroute(fullPattern);
 });
 

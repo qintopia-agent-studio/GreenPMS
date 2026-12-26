@@ -108,7 +108,7 @@ async function selectRoomStatusRange(
   page: Page,
   unitCode: string,
   departureDate: string,
-  arrivalDate = "2026-07-21"
+  arrivalDate = todayInTimeZone("Asia/Shanghai")
 ): Promise<string> {
   const generatedCode = /^([DE])(0[1-5])$/.exec(unitCode);
   const unitId = generatedCode
@@ -179,7 +179,7 @@ async function chooseDatesAndUnit(
   page: Page,
   unitCode: string,
   departureDate: string,
-  arrivalDate = "2026-07-21",
+  arrivalDate = todayInTimeZone("Asia/Shanghai"),
   action: "NORMAL" | "FREE" = "NORMAL"
 ) {
   await selectRoomStatusRange(page, unitCode, departureDate, arrivalDate);
@@ -784,13 +784,14 @@ test("desktop whole-room order records every occupant and room status exposes ni
     }
   });
   await login(page);
+  const arrivalDate = addDays(todayInTimeZone("Asia/Shanghai"), 40);
   const wholeRoomOrderId = await createOrder(page, {
     stayMode: "NORMAL",
     unitCode: "A03",
     guest: "大床房主要入住人",
     nickname: "山峰",
-    arrivalDate: "2026-10-01",
-    departureDate: "2026-10-03",
+    arrivalDate,
+    departureDate: addDays(arrivalDate, 2),
     bookingChannelCode: "WECOM",
     additionalGuests: [{
       fullName: "大床房同行真实姓名",
@@ -819,9 +820,9 @@ test("desktop whole-room order records every occupant and room status exposes ni
   await expect(occupants).toContainText("E2E-DOCUMENT-SECRET");
 
   await page.getByRole("link", { name: "房态", exact: true }).click();
-  await page.getByTestId("arrival-date").fill("2026-10-01");
+  await page.getByTestId("arrival-date").fill(arrivalDate);
   await expect(page.getByTestId("room-status-range-loading")).toBeHidden({ timeout: 15_000 });
-  const cell = page.locator('[data-room-status-cell="true"][data-unit-id="unit_room_a03"][data-service-date="2026-10-01"]');
+  const cell = page.locator(`[data-room-status-cell="true"][data-unit-id="unit_room_a03"][data-service-date="${arrivalDate}"]`);
   await expect(cell.locator(".room-status-direct-occupants > span")).toHaveText(["山峰", "小满"]);
   await expect(cell.locator(".room-status-direct-count")).toHaveText("2/1");
   await expect(page.locator('[data-room-status-row="unit_room_a03"] .room-status-interval').filter({ hasText: /山峰|小满/ })).toHaveCount(0);
@@ -862,11 +863,12 @@ test("desktop stay changes and exception commands remain operable through Web", 
   test.skip(testInfo.project.name !== "desktop", "desktop-only command coverage");
   await login(page);
 
-  const changeOrderId = await createOrder(page, { stayMode: "NORMAL", unitCode: "101", guest: "E2E Change Guest", arrivalDate: "2026-09-10", departureDate: "2026-09-12", bookingChannelCode: "MEITUAN", channelOrderReference: "TEST-E2E-MEITUAN-001" });
+  const arrival = addDays(todayInTimeZone("Asia/Shanghai"), 45);
+  const changeOrderId = await createOrder(page, { stayMode: "NORMAL", unitCode: "101", guest: "E2E Change Guest", arrivalDate: arrival, departureDate: addDays(arrival, 2), bookingChannelCode: "MEITUAN", channelOrderReference: "TEST-E2E-MEITUAN-001" });
   await page.goto(`/orders/${encodeURIComponent(changeOrderId)}`);
   await page.getByRole("button", { name: "调整住宿日期", exact: true }).click();
   const stayDateDrawer = page.getByRole("dialog", { name: "调整住宿日期", exact: true });
-  await stayDateDrawer.getByTestId("stay-date-departure").fill("2026-09-13");
+  await stayDateDrawer.getByTestId("stay-date-departure").fill(addDays(arrival, 3));
   await stayDateDrawer.getByTestId("stay-date-channel-amount").fill("696");
   await stayDateDrawer.getByTestId("stay-date-reason").fill("住客确认延长住宿一晚");
   await expect(stayDateDrawer.getByTestId("stay-date-price-preview")).toBeVisible({ timeout: 30_000 });
@@ -878,7 +880,7 @@ test("desktop stay changes and exception commands remain operable through Web", 
   await page.getByRole("button", { name: "换房", exact: true }).click();
   const moveDrawer = page.getByRole("dialog", { name: "换房", exact: true });
   await moveDrawer.getByTestId("move-unit-id").selectOption("unit_room_102");
-  await moveDrawer.getByTestId("move-effective-date").fill("2026-09-11");
+  await moveDrawer.getByTestId("move-effective-date").fill(addDays(arrival, 1));
   await moveDrawer.getByTestId("move-unit-reason").fill("住客确认更换住宿房源");
   await moveDrawer.getByTestId("move-channel-amount").fill("696");
   await expect(moveDrawer.getByTestId("move-unit-preview")).toBeVisible({ timeout: 30_000 });
@@ -891,7 +893,7 @@ test("desktop stay changes and exception commands remain operable through Web", 
   await expect(page.locator(".order-unit")).toContainText("1栋 102 · 四人间（公卫）");
 
   await page.goto("/");
-  const cancelOrderId = await createOrder(page, { stayMode: "NORMAL", unitCode: "101", guest: "E2E Cancel Guest", arrivalDate: "2026-09-15", departureDate: "2026-09-16", bookingChannelCode: "YOUMUDAO", channelOrderReference: "TEST-E2E-YOUMUDAO-001" });
+  const cancelOrderId = await createOrder(page, { stayMode: "NORMAL", unitCode: "101", guest: "E2E Cancel Guest", arrivalDate: addDays(arrival, 5), departureDate: addDays(arrival, 6), bookingChannelCode: "YOUMUDAO", channelOrderReference: "TEST-E2E-YOUMUDAO-001" });
   await page.goto(`/orders/${encodeURIComponent(cancelOrderId)}`);
   await page.getByRole("button", { name: "取消订单" }).click();
   const cancelDrawer = page.getByRole("dialog", { name: "取消订单", exact: true });
@@ -916,7 +918,7 @@ test("desktop stay changes and exception commands remain operable through Web", 
   await expect(page.locator(".order-title-row").getByText("已取消", { exact: true })).toBeVisible();
 
   await page.goto("/");
-  const noShowOrderId = await createOrder(page, { stayMode: "NORMAL", unitCode: "102", guest: "E2E No Show Guest", arrivalDate: "2026-09-15", departureDate: "2026-09-16", bookingChannelCode: "WECOM" });
+  const noShowOrderId = await createOrder(page, { stayMode: "NORMAL", unitCode: "102", guest: "E2E No Show Guest", arrivalDate: addDays(arrival, 5), departureDate: addDays(arrival, 6), bookingChannelCode: "WECOM" });
   await page.goto(`/orders/${encodeURIComponent(noShowOrderId)}`);
   await expect(page.getByRole("heading", { name: "E2E No Show Guest", exact: true })).toBeVisible();
   await expect(page.getByRole("button", { name: "标记未到", exact: true })).toHaveCount(0);
@@ -1052,6 +1054,7 @@ test("member directory creates a five-field profile without identity, searches c
 
 test("desktop quote command recovers the committed Quote after response loss", async ({ page }, testInfo: TestInfo) => {
   test.skip(testInfo.project.name !== "desktop", "desktop-only direct command recovery");
+  const arrivalDate = addDays(todayInTimeZone("Asia/Shanghai"), 68);
   await login(page);
   let originalQuoteKey = "";
   let quotePostCount = 0;
@@ -1062,7 +1065,7 @@ test("desktop quote command recovers the committed Quote after response loss", a
     await route.abort("failed");
   }, { times: 1 });
 
-  await selectRoomStatusRange(page, "101", "2026-10-12", "2026-10-10");
+  await selectRoomStatusRange(page, "101", addDays(arrivalDate, 2), arrivalDate);
   let recovery = page.getByTestId("quote-recovery");
   await expect(recovery).toContainText("报价结果尚未确认", { timeout: 15_000 });
   await expect(recovery).not.toContainText(originalQuoteKey);
@@ -1093,6 +1096,7 @@ test("desktop quote command recovers the committed Quote after response loss", a
 
 test("desktop Quote recovery rejects mismatched committed evidence and stays blocked", async ({ page }, testInfo: TestInfo) => {
   test.skip(testInfo.project.name !== "desktop", "desktop-only direct command recovery evidence");
+  const arrivalDate = addDays(todayInTimeZone("Asia/Shanghai"), 60);
   await login(page);
   let originalQuoteKey = "";
   let quotePostCount = 0;
@@ -1103,7 +1107,7 @@ test("desktop Quote recovery rejects mismatched committed evidence and stays blo
     await route.abort("failed");
   }, { times: 1 });
 
-  await selectRoomStatusRange(page, "101", "2026-10-12", "2026-10-10");
+  await selectRoomStatusRange(page, "101", addDays(arrivalDate, 2), arrivalDate);
   const recovery = page.getByTestId("quote-recovery");
   await expect(recovery).toContainText("报价结果尚未确认", { timeout: 15_000 });
   expect(originalQuoteKey).toMatch(/^web-create-quote-/);
@@ -1154,12 +1158,15 @@ test("desktop corrupt Quote recovery stays blocked until staff review and scoped
   page.on("request", (request) => {
     if (request.method() === "POST" && new URL(request.url()).pathname === "/api/v1/quotes") quotePostCount += 1;
   });
+  const arrivalDate = addDays(todayInTimeZone("Asia/Shanghai"), 68);
   await login(page);
   const storageKey = "qintopia.quote-command-recovery.v1:subject_demo_operator:prop_qintopia_demo";
   const otherStorageKey = "qintopia.quote-command-recovery.v1:subject_demo_operator:property_other";
   await page.evaluate(({ key, otherKey }) => {
     localStorage.setItem(key, "{damaged-json");
     localStorage.setItem(otherKey, "preserve-other-property");
+    // Browsers only emit storage events in *other* tabs. Notify this one as the recovery writer does.
+    window.dispatchEvent(new CustomEvent("qintopia:recovery-storage-sync", { detail: { storageKey: key } }));
   }, { key: storageKey, otherKey: otherStorageKey });
 
   const damaged = page.getByTestId("quote-damaged-command-recovery");
@@ -1177,7 +1184,7 @@ test("desktop corrupt Quote recovery stays blocked until staff review and scoped
     await recoveryDrawer.getByRole("button", { name: "关闭", exact: true }).last().click();
     await expect(recoveryDrawer).toBeHidden();
   }
-  await chooseDatesAndUnit(page, "101", "2026-10-20", "2026-10-18", "FREE");
+  await chooseDatesAndUnit(page, "101", addDays(arrivalDate, 2), arrivalDate, "FREE");
   await expect(page.getByTestId("quote-result")).toBeVisible({ timeout: 15_000 });
   expect(quotePostCount).toBe(1);
   await expect.poll(() => page.evaluate(({ key, otherKey }) => ({
@@ -1195,10 +1202,11 @@ test("desktop delayed Quote callback after navigation preserves SENDING recovery
   page.on("request", (request) => {
     if (request.method() === "POST" && new URL(request.url()).pathname === "/api/v1/quotes") quotePostCount += 1;
   });
+  const arrivalDate = addDays(todayInTimeZone("Asia/Shanghai"), 60);
   await login(page);
   const delayed = await deferNextQuoteResponse(page);
 
-  await chooseDatesAndUnit(page, "102", "2026-10-15", "2026-10-13", "FREE");
+  await chooseDatesAndUnit(page, "102", addDays(arrivalDate, 2), arrivalDate, "FREE");
   await delayed.fetched;
   const originalQuoteKey = delayed.idempotencyKey();
   expect(originalQuoteKey).toMatch(/^web-create-quote-/);
@@ -1308,9 +1316,10 @@ test("desktop delayed Quote callback cannot cross a same-page property scope swi
     if (request.method() === "POST" && new URL(request.url()).pathname === "/api/v1/quotes") quotePostCount += 1;
   });
 
+  const arrivalDate = addDays(todayInTimeZone("Asia/Shanghai"), 68);
   await login(page);
   const delayed = await deferNextQuoteResponse(page);
-  await chooseDatesAndUnit(page, "103", "2026-10-18", "2026-10-16", "FREE");
+  await chooseDatesAndUnit(page, "103", addDays(arrivalDate, 2), arrivalDate, "FREE");
   await delayed.fetched;
   const originalQuoteKey = delayed.idempotencyKey();
   expect(originalQuoteKey).toMatch(/^web-create-quote-/);
@@ -1459,6 +1468,7 @@ test("desktop order command recovery survives close refresh and navigation witho
 
 test("desktop quote workbench only offers recovery after a real response interruption", async ({ page }, testInfo: TestInfo) => {
   test.skip(testInfo.project.name !== "desktop", "desktop-only interrupted quote response");
+  const arrivalDate = addDays(todayInTimeZone("Asia/Shanghai"), 68);
   await login(page);
 
   let originalQuoteKey = "";
@@ -1473,8 +1483,8 @@ test("desktop quote workbench only offers recovery after a real response interru
     if (input.propertyId !== "prop_qintopia_demo"
       || input.inventoryUnitId !== "unit_room_101"
       || input.stayType !== "FREE"
-      || input.arrivalDate !== "2026-10-13"
-      || input.departureDate !== "2026-10-15"
+      || input.arrivalDate !== arrivalDate
+      || input.departureDate !== addDays(arrivalDate, 2)
       || originalQuoteKey !== "") {
       await route.continue();
       return;
@@ -1485,7 +1495,7 @@ test("desktop quote workbench only offers recovery after a real response interru
     await route.abort("failed");
   });
 
-  await chooseDatesAndUnit(page, "101", "2026-10-15", "2026-10-13", "FREE");
+  await chooseDatesAndUnit(page, "101", addDays(arrivalDate, 2), arrivalDate, "FREE");
   const recovery = page.getByTestId("quote-recovery");
   await expect(recovery).toContainText("报价结果尚未确认", { timeout: 15_000 });
   await expect(recovery).not.toContainText(/web-create-quote-|Quote|幂等/);
@@ -1932,19 +1942,20 @@ test("property timezone controls default operating dates across local midnight",
   test.skip(testInfo.project.name !== "desktop", "single-browser timezone assertion");
   const cdp = await page.context().newCDPSession(page);
   await cdp.send("Emulation.setTimezoneOverride", { timezoneId: "America/Los_Angeles" });
-  await page.clock.install({ time: new Date("2026-07-20T16:30:00.000Z") });
+  const businessDate = todayInTimeZone("Asia/Shanghai");
+  await page.clock.install({ time: new Date(`${businessDate}T00:30:00+08:00`) });
   await login(page);
 
   const browserLocalDate = await page.evaluate(() => {
     const values = new Map(new Intl.DateTimeFormat("en-US", { year: "numeric", month: "2-digit", day: "2-digit" }).formatToParts(new Date()).map((part) => [part.type, part.value]));
     return `${values.get("year")}-${values.get("month")}-${values.get("day")}`;
   });
-  expect(browserLocalDate).toBe("2026-07-20");
-  await expect(page.getByTestId("arrival-date")).toHaveValue("2026-07-21");
-  await expect(page.getByTestId("room-status-board-range")).toHaveAttribute("data-range-departure", "2026-08-20");
+  expect(browserLocalDate).toBe(addDays(businessDate, -1));
+  await expect(page.getByTestId("arrival-date")).toHaveValue(businessDate);
+  await expect(page.getByTestId("room-status-board-range")).toHaveAttribute("data-range-departure", addDays(businessDate, 30));
 
   await page.getByRole("link", { name: "工作台" }).click();
-  await expect(page.getByLabel("营业日期")).toHaveValue("2026-07-21");
+  await expect(page.getByLabel("营业日期")).toHaveValue(businessDate);
 });
 
 test("maintenance lock can be listed and released", async ({ page }, testInfo: TestInfo) => {

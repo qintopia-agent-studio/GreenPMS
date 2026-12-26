@@ -629,6 +629,8 @@
 .room-status-expand-button,
 .room-status-interval {
   scroll-margin-top: calc(var(--room-status-sticky-toolbar-height) + var(--room-status-grid-header-height) + 8px);
+  /* Keep keyboard focus clear of the fixed horizontal scrollbar and its outline. */
+  scroll-margin-bottom: 20px;
 }
 
 .room-status-building-row {

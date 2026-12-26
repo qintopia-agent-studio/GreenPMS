@@ -529,7 +529,7 @@ test.describe("第 1 步 / 阶段 1 自动报价", () => {
         arrivalDate: addDays(businessDate, 7),
         departureDate: addDays(businessDate, 8),
         actionCode: "CREATE_ORDER" as const,
-        actionLabel: "创建订单"
+        actionLabel: "预订"
       }
     ];
     let recoveryResolveCalls = 0;
@@ -628,7 +628,7 @@ test.describe("第 1 步 / 阶段 1 自动报价", () => {
       await expect(entry).toBeHidden();
       await expect(drawer).toBeVisible();
       await expect(drawer).toHaveAttribute("data-recovery-test-instance", scenario.name);
-      await expect(drawer).toHaveAccessibleName(scenario.actionLabel);
+      await expect(drawer).toHaveAccessibleName(scenario.actionCode === "CREATE_ORDER" ? "创建订单" : "补录住宿");
       await expect(drawer.getByTestId("quote-recovery")).toHaveCount(0);
       await expect(drawer.locator(".room-status-pricing-progress")).toHaveText("报价正在提交");
       await expect(drawer.locator(".room-status-action-gate")).toHaveCount(0);
@@ -654,14 +654,6 @@ test.describe("第 1 步 / 阶段 1 自动报价", () => {
       await expect(entry).toBeVisible();
       expect(recoveryResolveCalls).toBe(callsBeforeScenario);
 
-      const pollResponse = page.waitForResponse((response) => {
-        const url = new URL(response.url());
-        return response.request().method() === "GET"
-          && url.pathname.endsWith("/room-status")
-          && url.searchParams.get("arrivalDate") === scenario.arrivalDate
-          && response.ok();
-      }, { timeout: 10_000 });
-
       await cell.focus();
       await page.keyboard.press("Enter");
       await expect(popover).toBeVisible();
@@ -672,7 +664,12 @@ test.describe("第 1 步 / 阶段 1 自动报价", () => {
       await page.keyboard.press("Escape");
       await expect(popover).toBeHidden();
 
-      await pollResponse;
+      const sync = page.waitForResponse(response =>
+        new URL(response.url()).pathname.endsWith("/room-status/sync") && response.ok());
+      await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+      await sync;
+      expect(quoteRequestCalls).toBe(quoteCallsBeforeScenario + 1);
+      expect(recoveryResolveCalls).toBe(callsBeforeScenario);
       await expect(drawer).toBeHidden();
 
       await page.evaluate(({ key }) => {

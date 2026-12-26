@@ -42,7 +42,7 @@ test("server pages preserve detail return context and a historical correction se
   await page.getByRole("link", { name: "返回订单", exact: true }).click();
   await expect(table.locator("tbody tr")).toHaveCount(3);
   await expect(page.getByRole("searchbox")).toHaveValue("分页");
-  await expect(page.getByRole("combobox", { name: "状态", exact: true })).toHaveValue("CHECKED_OUT");
+  await expect(page.getByRole("combobox", { name: "按订单状态筛选", exact: true })).toHaveValue("CHECKED_OUT");
   await expect(page.getByRole("button", { name: "下一页", exact: true })).toBeDisabled();
   await page.getByRole("button", { name: "上一页", exact: true }).click();
   await expect(table.locator("tbody tr")).toHaveCount(50);

@@ -44,6 +44,7 @@ export interface Stage12AcceptanceFixture {
   businessDate: string;
   operator: { username: string; password: string };
   cancellation: Stage12StayFixture;
+  mobileCancellation: Stage12StayFixture;
   memberCancellation: Stage12StayFixture;
   freeCancellation: Stage12StayFixture;
   noShow: Stage12StayFixture;
@@ -273,6 +274,14 @@ export async function prepareStage12Acceptance(
       departureDate: futureDeparture,
       collectionMinor: 12_300
     });
+    const mobileCancellation = await createStay(db, businessDate, {
+      key: suffix + "-cancel-mobile",
+      unitCode: "A01",
+      nickname: "手机取消-" + suffix,
+      arrivalDate: addDays(futureArrival, 7),
+      departureDate: addDays(futureDeparture, 7),
+      collectionMinor: 12_300
+    });
     const memberCancellation = await createStay(db, businessDate, {
       key: `${suffix}-cancel-member`,
       unitCode: "D04",
@@ -334,6 +343,7 @@ export async function prepareStage12Acceptance(
       businessDate,
       operator: { username: "operator", password: "demo-pass-2026" },
       cancellation,
+      mobileCancellation,
       memberCancellation,
       freeCancellation,
       noShow,

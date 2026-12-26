@@ -13,7 +13,7 @@ export interface AssistantKnowledgeTopic {
   sources: readonly string[];
   content: string;
 }
-export const assistantKnowledgeRevision = "2026-12-26.3";
+export const assistantKnowledgeRevision = "2026-12-26.4";
 export const assistantKnowledgeBaseline = "1.9.1";
 
 export const assistantKnowledgeTopics: readonly AssistantKnowledgeTopic[] = [
@@ -133,9 +133,9 @@ export const assistantKnowledgeTopics: readonly AssistantKnowledgeTopic[] = [
   },
   {
     id: "refunds", title: "退款登记", commands: ["RECORD_REFUND"],
-    sources: ["docs/implementation/channel-refund-readback.md", "docs/implementation/october-sales-recognition.md", "apps/web/src/components/ChannelRefundForm.tsx", "docs/implementation/spec-payment-allocation-retained-funds.md", "apps/web/src/components/OrderFundsFormDialog.tsx"],
+    sources: ["docs/implementation/channel-refund-readback.md", "docs/implementation/october-sales-recognition.md", "apps/web/src/components/ChannelRefundForm.tsx", "docs/implementation/spec-payment-allocation-retained-funds.md", "apps/web/src/components/OrderFundsFormDialog.tsx", "apps/web/src/pages/OrderDetailPage.tsx"],
     content: `渠道使用原订单的退款入口，填写真实平台退款单号、本次应结减少金额、退款业务日期和说明；日期默认门店今天，已封账月份不能重复补登记。即使订单取消后合同为0，原成交有可退余额仍可登记退款；不发起平台退款，不改变住宿或库存。误录可撤销并填原因，有后续金额变化先核对；保留原成交、退款和计价历史。部分退款、全额退款及撤销均可追溯；退款形成零应结不等于允许普通企微新建或改价填0，也不证明平台实际到账。
-直订在原订单记录退款，选择本单可退原收款份额及实际成功退款流水，核对方式、金额、原因后确认。企微须关联正确原交易与独立退款号；先外部实际退款，再登记PMS。分配启用后可按各单份额登记合并退款，不能超过退款流水剩余额度或原款可退额。退款不恢复原收款可分配余额。例如原款1000分A400+B600，B取消实际退600并登记，A仍400，现金净额400元，不能再拿600元给C。未归属成功退款冻结来源普通新增使用与释放，不能冲销绕过；已留存部分走留存退款入口。`
+订单详情登记收退款遇临时读取失败，保留草稿，等恢复再核对，勿重复登记。直订在原订单记录退款，选择本单可退原收款份额及实际成功退款流水，核对方式、金额、原因后确认。企微须关联正确原交易与独立退款号；先外部实际退款，再登记PMS。分配启用后可按各单份额登记合并退款，不能超过退款流水剩余额度或原款可退额。退款不恢复原收款可分配余额。例如原款1000分A400+B600，B取消实际退600并登记，A仍400，现金净额400元，不能再拿600元给C。未归属成功退款冻结来源普通新增使用与释放，不能冲销绕过；已留存部分走留存退款入口。`
   },
   {
     id: "retained-create", title: "登记留存", commands: ["RETAIN_ORDER_FUNDS"],
@@ -199,10 +199,10 @@ C以后取消，不会自动恢复B已用的400元；应在C按符合条件的�
   },
   {
     id: "historical-corrections", title: "补录与纠错", commands: ["CORRECT_ORDER_OCCUPANT", "CORRECT_HISTORICAL_STAY_ARRANGEMENTS", "CORRECT_MEMBERSHIP_EFFECTIVE_DATE", "BACKFILL_HISTORICAL_MEMBERSHIP", "VOID_ERRONEOUS_MEMBERSHIP_AND_RECONVERT_STAY"],
-    sources: ["docs/implementation/spec-step-2b-membership-orders.md", "docs/implementation/spec-private-bath-shared-membership.md", "待开发项/QinTopia-PMS-在住升级会员与历史补录-实施规格.md", "待开发项/QinTopia-PMS-运营主管受控纠错与房态异常修复-实施规格.md", "apps/web/src/pages/MembersPage.tsx", "apps/web/src/pages/OrdersPage.tsx"],
-    content: `补录用于补进真实漏记业务，不是改写已有订单。已完成住宿与当前在住住宿按房态页提供的“补录住宿”入口办理，录入真实历史日期并核对价格、权益及资金依据。已完成补录不再补办入住/退房、不算当前在住；跨今天的在住补录直接形成实际在住记录。已有订单漏记收款在原订单补记，不重复建单。确实漏记退房的逾期在住订单按页面补记退房；错误预订的完成住宿需填写真实依据、核对完整履约与权益影响，不能对所有历史订单普遍补办入住/退房。
-更正住客、历史住宿安排、会员生效日期、补录会员或误办会员转回住宿，用有权限的“修改会员记录”或订单更正入口，填原因、核对影响后确认。无入口不能用新建代替纠错。
-本版保留审计和关联关系，不指导SQL改数、删除原始事实或绕过库存/权益检查；未来计划或关闭的入口不当成当前功能。`
+    sources: ["docs/implementation/spec-step-2b-membership-orders.md", "docs/implementation/spec-private-bath-shared-membership.md", "待开发项/QinTopia-PMS-在住升级会员与历史补录-实施规格.md", "待开发项/QinTopia-PMS-运营主管受控纠错与房态异常修复-实施规格.md", "apps/web/src/pages/MembersPage.tsx", "apps/web/src/pages/OrdersPage.tsx", "apps/web/src/components/OrderOccupantCorrectionDialog.tsx"],
+    content: `补录用于补进真实漏记业务，不是改写已有订单。房态→补录住宿，录入真实历史日期并核对价格、权益、资金依据。已完成补录无需再办入住/退房，不计当前在住。跨今天的在住补录直接记为在住。漏记收款在原单补记，勿重复建单。逾期在住确已退房可按页面补记。错误预订的完成住宿需填写真实依据、核对完整履约与权益影响，不能对所有历史订单普遍补办入住/退房。
+更正住客、历史住宿安排、会员生效日、补录会员或误办会员转回住宿，按权限从“修改会员记录”或订单更正，填原因、核对后确认。勿新建代替纠错。住宿人资料已变，旧草稿不能提交，重新打开表单核对最新资料。
+保留审计和关联，禁止指导SQL改数、删原始事实或绕过库存/权益检查。规划中或已关闭的入口不可用。`
   },
   {
     id: "maintenance", title: "维修与尚未启用的功能", commands: ["LOCK_MAINTENANCE", "RELEASE_MAINTENANCE", "COMPLETE_CLEANING"],

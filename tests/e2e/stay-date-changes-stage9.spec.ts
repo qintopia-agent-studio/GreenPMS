@@ -1,3 +1,4 @@
+import { openQuickPopoverOrderDrawer } from "./quick-popover-helpers";
 import { expect, test, type Locator, type Page, type TestInfo } from "@playwright/test";
 import {
   prepareStage9Acceptance,
@@ -5,6 +6,7 @@ import {
   type Stage9AcceptanceFixture,
   type Stage9ExtensionFixture,
   type Stage9MobileAcceptanceFixture,
+  type Stage9RescheduleFixture,
   type Stage9StayFixture
 } from "./setup-stage9-acceptance.ts";
 
@@ -114,7 +116,7 @@ async function openOrder(page: Page, stay: Stage9StayFixture): Promise<void> {
   await expect(page.getByRole("heading", { name: stay.nickname, exact: true })).toBeVisible({ timeout: 30_000 });
 }
 
-async function fillRescheduleForm(page: Page, stay: Stage9AcceptanceFixture["external"], reason: string): Promise<Locator> {
+async function fillRescheduleForm(page: Page, stay: Stage9RescheduleFixture, reason: string): Promise<Locator> {
   const form = page.getByRole("dialog", { name: "调整住宿日期", exact: true });
   await expect(form).toBeVisible();
   await form.getByTestId("stay-date-arrival").fill(stay.newArrivalDate);
@@ -151,7 +153,7 @@ async function openRoomStatusOrder(page: Page, stay: Stage9StayFixture): Promise
   const popover = page.getByTestId("room-status-quick-popover");
   await expect(popover).toBeVisible();
   await expect(popover).toHaveAttribute("data-unit-id", stay.unitId);
-  await popover.getByRole("button", { name: new RegExp(stay.nickname) }).click();
+  await openQuickPopoverOrderDrawer(popover, stay.nickname);
   const context = page.locator(".room-status-order-context");
   await expect(context).toContainText(stay.nickname, { timeout: 30_000 });
   return context;
@@ -227,12 +229,12 @@ test.beforeAll(async ({}, workerInfo) => {
   });
 });
 
-test("4.2 desktop WECOM reschedule shows the recalculated amount before review", async ({ page }, testInfo) => {
-  test.skip(!isDesktop(testInfo), "desktop Stage 9 first-step price visibility");
+test("4.2 WECOM reschedule shows the recalculated amount before review", async ({ page }) => {
+  const { earlyArrival } = mobileFixture ?? fixture;
   await login(page);
-  await openOrder(page, fixture.earlyArrival);
+  await openOrder(page, earlyArrival);
   await page.getByRole("button", { name: "调整住宿日期", exact: true }).click();
-  const form = await fillRescheduleForm(page, fixture.earlyArrival as Stage9AcceptanceFixture["external"], "客人提前一天到店");
+  const form = await fillRescheduleForm(page, earlyArrival, "客人提前一天到店");
   const price = form.getByTestId("stay-date-price-preview");
   await expect(price).toBeVisible({ timeout: 30_000 });
   const original = await form.getByTestId("stay-date-original-amount").textContent();
@@ -305,7 +307,9 @@ test("4.2 desktop room-status entry restores selection, released dates are avail
   await login(page, { roomStatusRange: true });
   const oldFirst = roomCell(page, fixture.shift, fixture.shift.arrivalDate);
   await expect(oldFirst).toBeVisible();
-  await openRoomStatusOrder(page, fixture.shift);
+  const order = await openRoomStatusOrder(page, fixture.shift);
+  await order.getByRole("button", { name: "关闭订单详情", exact: true }).click();
+  await expect(oldFirst).toBeFocused();
   const refreshAction = async (): Promise<Locator> => {
     const refreshed = roomStatusResponse(page, fixture.rangeArrivalDate, roomStatusTimelineDepartureDate(fixture.rangeArrivalDate));
     await page.getByRole("button", { name: "刷新房态", exact: true })
@@ -327,15 +331,17 @@ test("4.2 desktop room-status entry restores selection, released dates are avail
   };
   let action = await refreshAction();
   await action.click();
-  const form = await fillRescheduleForm(page, fixture.shift as Stage9AcceptanceFixture["external"], "房态入口改期");
+  const form = await fillRescheduleForm(page, fixture.shift, "房态入口改期");
   await form.press("Escape");
   await expect(form).toBeVisible();
   await form.getByRole("button", { name: "关闭", exact: true }).click();
   await expect(form).toBeHidden();
+  await expect(action).toBeFocused();
+  await order.getByRole("button", { name: "关闭订单详情", exact: true }).click();
   await expect(oldFirst).toBeFocused();
   action = await refreshAction();
   await action.click();
-  await fillRescheduleForm(page, fixture.shift as Stage9AcceptanceFixture["external"], "房态入口改期");
+  await fillRescheduleForm(page, fixture.shift, "房态入口改期");
   await continueToReview(page, "调整住宿日期");
   await confirmReview(page, "调整住宿日期");
   await expect(roomCell(page, fixture.shift, fixture.shift.arrivalDate)).not.toHaveClass(/is-stay-selected/);
@@ -420,7 +426,7 @@ test("4.2 desktop result-unknown recovery only queries the original idempotency 
   await login(page);
   await openOrder(page, fixture.lateArrival);
   await page.getByRole("button", { name: "调整住宿日期", exact: true }).click();
-  await fillRescheduleForm(page, fixture.lateArrival as Stage9AcceptanceFixture["external"], "验证原结果恢复");
+  await fillRescheduleForm(page, fixture.lateArrival, "验证原结果恢复");
   const equalPrice = page.getByTestId("stay-date-price-preview");
   await expect(equalPrice).toBeVisible({ timeout: 30_000 });
   await expect(page.getByTestId("stay-date-new-amount")).toHaveText(await page.getByTestId("stay-date-original-amount").innerText());
@@ -473,7 +479,7 @@ test("4.2 desktop WECOM policy reset, inventory conflict, and Stage 11 multi-uni
   await login(page);
   await openOrder(page, fixture.wecomDeviation);
   await page.getByRole("button", { name: "调整住宿日期", exact: true }).click();
-  let form = await fillRescheduleForm(page, fixture.wecomDeviation as Stage9AcceptanceFixture["external"], "企微改期按新政策价");
+  let form = await fillRescheduleForm(page, fixture.wecomDeviation, "企微改期按新政策价");
   await expect(form.getByTestId("stay-date-price-preview")).toContainText("调整后订单金额", { timeout: 30_000 });
   await expect(form.getByTestId("stay-date-original-amount")).not.toHaveText(await form.getByTestId("stay-date-new-amount").innerText());
   await expect(form.getByTestId("stay-date-wecom-amount")).toHaveCount(0);
@@ -497,7 +503,7 @@ test("4.2 desktop WECOM policy reset, inventory conflict, and Stage 11 multi-uni
   expect(conflictBeforeResponse.ok()).toBe(true);
   const conflictBefore = await conflictBeforeResponse.json() as { order: { arrival_date: string; departure_date: string; version: number }; pricingRevisions: unknown[] };
   await page.getByRole("button", { name: "调整住宿日期", exact: true }).click();
-  form = await fillRescheduleForm(page, fixture.conflict as Stage9AcceptanceFixture["external"], "验证库存冲突");
+  form = await fillRescheduleForm(page, fixture.conflict, "验证库存冲突");
   await expect(form.getByText("调整后的住宿日期存在库存冲突", { exact: true })).toBeVisible({ timeout: 30_000 });
   await expect(form.getByRole("button", { name: "继续核对", exact: true })).toBeDisabled();
   const conflictAfterResponse = await page.request.get(`/api/v1/orders/${encodeURIComponent(fixture.conflict.orderId)}`);
@@ -526,7 +532,7 @@ test("4.2 mobile free-stay reschedule stays zero and requires no pricing input",
   await login(page);
   await openOrder(page, mobileFixture.free);
   await page.getByRole("button", { name: "调整住宿日期", exact: true }).click();
-  const form = await fillRescheduleForm(page, mobileFixture.free as Stage9AcceptanceFixture["external"], "免费接待行程顺延");
+  const form = await fillRescheduleForm(page, mobileFixture.free, "免费接待行程顺延");
   await expect(form.getByText("免费住宿保持 0 元", { exact: false })).toBeVisible();
   await expect(form.getByTestId("stay-date-channel-amount")).toHaveCount(0);
   await continueToReview(page, "调整住宿日期");

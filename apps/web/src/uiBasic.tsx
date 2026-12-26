@@ -345,6 +345,9 @@ export function Modal({ title, onClose, children, footer, size = "default", clos
       });
     }
     return () => {
+      // Layout cleanup runs before removal. Release the native modal first,
+      // otherwise the previous dialog (and its trigger) is still inert.
+      if (dialog?.open && modal) dialog.close();
       if (previousFocus?.isConnected) previousFocus.focus();
       else {
         const fallback = document.querySelector<HTMLElement>("[data-testid='command-result-notice'], main h1, h1");

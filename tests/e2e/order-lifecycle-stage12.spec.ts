@@ -1,3 +1,4 @@
+import type { RoomStatusBoardDto } from "@qintopia/contracts";
 import { expect, test, type Locator, type Page, type TestInfo } from "@playwright/test";
 import {
   prepareStage12Acceptance,
@@ -139,8 +140,7 @@ test.beforeAll(async ({}, workerInfo) => {
   });
 });
 
-test("4.5 desktop cancellation keeps history, releases inventory and only shows a refund reference", async ({ page }, testInfo) => {
-  test.skip(!isDesktop(testInfo), "desktop Stage 12 cancellation coverage");
+test("4.5 cancellation keeps history, releases inventory and only shows a refund reference", async ({ page }, testInfo) => {
   await login(page);
   const stay = fixture.cancellation;
   await openOrder(page, stay);
@@ -173,7 +173,19 @@ test("4.5 desktop cancellation keeps history, releases inventory and only shows 
   expect(after.pricingRevisions.at(-1)?.current_contract_amount_minor).toBe(0);
   expect(after.order.current_revision_id).toBe(after.pricingRevisions.at(-1)?.id);
   expect(after.collectionFacts.some((fact) => fact.fact_type === "REFUND")).toBe(false);
-  await expectUnitAvailable(page, stay, stay.arrivalDate);
+  if (isMobile(testInfo)) {
+    const read = page.waitForResponse(response =>
+      new URL(response.url()).pathname.endsWith("/room-status") && response.ok());
+    await page.goto("/");
+    const board: RoomStatusBoardDto = await (await read).json();
+    const unit = board.rooms.find(room => room.id === stay.unitId);
+    expect(unit?.days.find(day => day.serviceDate === stay.arrivalDate)?.available).toBe(true);
+    await page.getByTestId("mobile-room-status-occupancies-toggle").click();
+    await expect(page.getByRole("region", { name: "当前日期范围占用明细" })).toBeVisible();
+    await expect(page.locator(".room-status-mobile-occupancies")).not.toContainText(stay.nickname);
+  } else {
+    await expectUnitAvailable(page, stay, stay.arrivalDate);
+  }
 });
 
 test("4.5 desktop member and free cancellations keep their original facts and end at zero", async ({ page }, testInfo) => {
@@ -221,7 +233,7 @@ test("4.5 no-show uses the 20:00 gate, is operator initiated and becomes termina
   await expect(row).toBeVisible();
   await expect(row).toContainText("已预订");
   await expect(row).not.toContainText(fixture.noShow.orderId);
-  await row.getByRole("link", { name: "处理逾期到店", exact: true }).click();
+  await row.getByRole("link", { name: "查看" + fixture.noShow.nickname + "的异常订单", exact: true }).click();
   await expect(page.getByRole("heading", { name: fixture.noShow.nickname, exact: true })).toBeVisible({ timeout: 30_000 });
 
   const drawer = await openLifecycleDrawer(page, "标记未到", fixture.noShow);
@@ -260,7 +272,7 @@ test("4.5 overdue reserved order stays visible and can be checked in late withou
   const row = page.locator(".queue-row").filter({ hasText: stay.nickname });
   await expect(row).toBeVisible();
   await expect(row).not.toContainText(stay.orderId);
-  await row.getByRole("link", { name: "处理逾期到店", exact: true }).click();
+  await row.getByRole("link", { name: "查看" + fixture.noShow.nickname + "的异常订单", exact: true }).click();
   await expect(page.getByRole("heading", { name: stay.nickname, exact: true })).toBeVisible({ timeout: 30_000 });
   await expect(page.getByRole("button", { name: "入住", exact: true })).toBeVisible();
   await expect(page.getByRole("button", { name: "调整住宿日期", exact: true })).toBeVisible();
@@ -377,7 +389,7 @@ test("4.5 member revoke restores consumed nights with immutable compensation rec
 test("4.5 mobile cancellation uses the same Chinese preflight and review drawers", async ({ page }, testInfo) => {
   test.skip(!isMobile(testInfo), "mobile Stage 12 lifecycle coverage");
   await login(page);
-  const stay = fixture.cancellation;
+  const stay = fixture.mobileCancellation;
   await openOrder(page, stay);
   const drawer = await openLifecycleDrawer(page, "取消订单", stay);
   const box = await drawer.boundingBox();
