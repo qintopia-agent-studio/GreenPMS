@@ -1147,6 +1147,70 @@ test("Copilot opens the correct maintenance record and leaves release of the who
   }
 });
 
+test("岸岸 floats without reserving a column and yields to room selection", async ({ page, isMobile }, info) => {
+  test.skip(isMobile, "手机保留顶栏入口");
+  await login(page);
+  const trigger = page.locator(".assistant-sidebar-slot .assistant-trigger");
+  const panel = page.getByTestId("ai-assistant-panel");
+  const popover = page.getByTestId("room-status-quick-popover");
+  const row = page.locator('[data-room-status-cell][data-unit-id="unit_room_102"]').first();
+  await expect(row).toBeVisible();
+  const start = (await trigger.boundingBox())!;
+  const cell = (await row.boundingBox())!;
+  const x = start.x + start.width / 2;
+  const y = cell.y + cell.height / 2;
+  const dragTo = async (endY: number) => {
+    const box = (await trigger.boundingBox())!;
+    await page.mouse.move(x, box.y + box.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(x - 80, endY, { steps: 8 });
+    await page.mouse.up();
+    await expect(panel).toBeHidden();
+    expect((await trigger.boundingBox())!.x).toBe(start.x);
+  };
+  await dragTo(y);
+  expect((await trigger.boundingBox())!.y).toBeCloseTo(y - start.height / 2, 0);
+  await expect(popover).toBeHidden();
+  const height = await page.evaluate(() => innerHeight);
+  await dragTo(height - 1);
+  await expect(trigger).toBeInViewport({ ratio: 1 });
+  expect((await trigger.boundingBox())!.y).toBeGreaterThan(start.y);
+  await dragTo(0);
+  await expect(trigger).toBeInViewport({ ratio: 1 });
+  expect((await trigger.boundingBox())!.y).toBeLessThan(cell.y);
+  await page.mouse.click(x, y);
+  const context = page.getByRole("dialog", { name: "选中对象上下文", exact: true });
+  await expect(context).toContainText("1栋 102");
+  await page.keyboard.press("Escape");
+  await expect(context).toBeHidden();
+
+  await dragTo(y);
+  await page.mouse.move(x - cell.width * 2, y);
+  await page.mouse.down();
+  await expect(trigger).toBeHidden();
+  await page.mouse.move(x, y, { steps: 5 });
+  await page.mouse.up();
+  await expect(popover).toHaveAttribute("data-selection-kind", "range");
+  await expect(popover).toHaveAttribute("data-unit-id", "unit_room_102");
+  await expect(trigger).toBeVisible();
+  await expect(trigger.locator(".anan-greeting")).toBeHidden();
+  await expect(panel).toBeHidden();
+  await page.screenshot({ path: info.outputPath("floating-range.png") });
+  await page.keyboard.press("Escape");
+  await trigger.press("ArrowUp");
+  const moved = (await trigger.boundingBox())!;
+  expect(moved.y).toBeLessThan(y - start.height / 2);
+  await trigger.click();
+  await expect(panel).toBeVisible();
+  await page.getByRole("button", { name: "关闭 AI 助手", exact: true }).click();
+  await expect(trigger).toBeFocused();
+  expect((await trigger.boundingBox())!.y).toBeCloseTo(moved.y, 0);
+  await page.setViewportSize({ width: 1024, height: 700 });
+  await expect(trigger).not.toHaveCSS("position", "fixed");
+  await trigger.press("Enter");
+  await expect(panel).toBeVisible();
+});
+
 test("岸岸 keeps the reason in chat across closing, continuing, connection failure and expiry", async ({ page }, info) => {
   await enabledUi(page);
   await login(page);
@@ -1173,8 +1237,10 @@ test("岸岸 keeps the reason in chat across closing, continuing, connection fai
   if (!mobile) {
     const main = page.locator("#main-content");
     const portraitBox = await portrait.boundingBox();
-    const rightEdge = await main.evaluate(el => el.getBoundingClientRect().right - parseFloat(getComputedStyle(el).paddingRight));
-    expect(portraitBox!.x).toBeGreaterThanOrEqual(rightEdge);
+    const padding = await main.evaluate(el => [getComputedStyle(el).paddingLeft, getComputedStyle(el).paddingRight]);
+    expect(padding[1]).toBe(padding[0]);
+    const right = await main.evaluate(el => el.getBoundingClientRect().right);
+    expect(right - portraitBox!.x - portraitBox!.width).toBeLessThan(parseFloat(padding[1]!));
     await trigger.hover();
     await expect(trigger.getByText("需要帮忙吗？")).toBeVisible();
   }

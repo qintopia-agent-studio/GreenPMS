@@ -15,30 +15,42 @@
 .sidebar-is-collapsed .assistant-sidebar-slot .assistant-trigger { justify-content: center; padding: 0; }
 .sidebar-is-collapsed .assistant-sidebar-slot .anan-greeting { display: none; }
 .sidebar-is-collapsed .assistant-sidebar-slot .anan, .assistant-trigger-compact .anan, .assistant-trigger-mobile .anan { width: 38px; height: 38px; }
-/* Keep the portrait outside the calendar hit area. Narrow workspaces use the
-   existing navigation rail or mobile header, and dialogs have a local trigger. */
+.anan-drag-hint { display: none; }
 @media (min-width: 1200px) {
-  .app-shell:has(.assistant-sidebar-slot [aria-expanded="false"]) .main-content { padding-right: 68px; }
   .sidebar-utilities > .assistant-sidebar-slot:has([aria-expanded="false"]) {
-    position: fixed;
-    right: 10px;
-    bottom: 24dvh;
     min-height: 0;
     border: 0;
   }
-  .assistant-sidebar-slot .assistant-trigger[aria-expanded="false"] { width: 48px; padding: 0; border-radius: 50%; }
-  .assistant-sidebar-slot .assistant-trigger[aria-expanded="false"] .anan { width: 48px; height: 48px; }
+  .assistant-sidebar-slot .assistant-trigger[aria-expanded="false"] {
+    position: fixed;
+    right: 10px;
+    top: clamp(10px, var(--anan-top, 76dvh - 48px), 100dvh - 58px);
+    width: 48px;
+    height: 48px;
+    padding: 0;
+    border-radius: 50%;
+    touch-action: none;
+    user-select: none;
+    cursor: grab;
+  }
+  .assistant-sidebar-slot .assistant-trigger[aria-expanded="false"]:active { cursor: grabbing; }
+  .app-shell:has(.room-status-grid-section.is-drag-selecting) .assistant-sidebar-slot .assistant-trigger[aria-expanded="false"] {
+    visibility: hidden;
+  }
+  .assistant-sidebar-slot .assistant-trigger[aria-expanded="false"] .anan { width: 48px; height: 48px; pointer-events: none; }
   .assistant-sidebar-slot .assistant-trigger[aria-expanded="false"] .anan-greeting {
     position: absolute;
     right: 58px;
-    padding: 8px 12px;
+    padding: 5px 12px;
     white-space: nowrap;
     pointer-events: none;
     border-radius: 12px 12px 3px;
     box-shadow: 0 3px 14px #17342b20;
     display: none;
   }
-  .assistant-sidebar-slot .assistant-trigger[aria-expanded="false"]:is(:hover, :focus-visible) .anan-greeting { display: grid; }
+  .assistant-sidebar-slot .assistant-trigger[aria-expanded="false"]:focus-visible:not(:active) .anan-greeting,
+  body:not(:has(.room-status-quick-popover[data-trigger="explicit"])) .assistant-sidebar-slot .assistant-trigger[aria-expanded="false"]:hover:not(:active) .anan-greeting { display: grid; }
+  .assistant-sidebar-slot .assistant-trigger[aria-expanded="false"][data-waiting="false"] .anan-drag-hint { display: block; }
   .assistant-sidebar-slot .assistant-trigger[aria-expanded="false"] .anan-greeting::before { left: auto; right: -5px; transform: scaleX(-1); }
 }
 .assistant-trigger-mobile { display: none; }
