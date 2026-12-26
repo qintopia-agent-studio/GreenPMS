@@ -103,6 +103,7 @@ import {
   usePersistentCommandRecovery,
   StatusBadge
 } from "../ui";
+import { readErrorMessage } from "../uiBasic";
 
 export {
   collectionAmountMinorToYuanInput,
@@ -1256,7 +1257,7 @@ function StayCollectionConversionDialog({ view, members, membershipProducts, uni
   return <Modal title="升级会员" onClose={onClose} footer={null}>
     <form data-copilot="review" className="modal-form" onSubmit={submit} noValidate>
       <InlineError error={validationError} title="无法继续" />
-      {disabledReason ? <div className="form-field-note" role="status"><strong>当前暂不能升级会员</strong><span>{disabledReason}</span></div> : null}
+      {disabledReason ? <div className="form-field-note" role="status" data-copilot-blocker><strong>当前暂不能升级会员</strong><span>{disabledReason}</span></div> : null}
       <div className="form-grid form-grid-two">
         <label className="span-two">目标会员
           <select data-copilot="draft" value={memberId} onChange={(event) => { setMemberId(event.target.value); setValidationError(undefined); }} disabled={Boolean(disabledReason) || matchedMembers.length === 0} required>
@@ -1269,7 +1270,7 @@ function StayCollectionConversionDialog({ view, members, membershipProducts, uni
           </select>
         </label>
         {needsTemporaryRoom ? <div className="span-two form-field-note">
-          <label className="check-row"><input type="checkbox" checked={temporaryRoomConfirmed} onChange={(event) => { setTemporaryRoomConfirmed(event.target.checked); setValidationError(undefined); }} /><span>{multipleRoomSegments ? "确认前期其他房间属于临时安置" : "本次临时安排其他整房"}</span></label>
+          <label className="check-row"><input type="checkbox" aria-required="true" checked={temporaryRoomConfirmed} onChange={(event) => { setTemporaryRoomConfirmed(event.target.checked); setValidationError(undefined); }} /><span>{multipleRoomSegments ? "确认前期其他房间属于临时安置" : "本次临时安排其他整房"}</span></label>
           <span>{multipleRoomSegments ? "系统将按所选目标会员产品覆盖完整房间时间线，保留实际房间历史；以后仍按会员产品适用房型使用。本单续住或换房需另建订单。" : "保留当前房间，本次全部住宿夜数计入会员权益；以后仍按会员产品适用房型使用。本单续住或换房需另建订单。"}</span>
           <label>临时安排原因<input data-copilot="draft" value={temporaryRoomReason} onChange={(event) => { setTemporaryRoomReason(event.target.value); setValidationError(undefined); }} maxLength={200} required /></label>
         </div> : null}
@@ -1449,7 +1450,7 @@ function CompleteStayDialog({ view, draft, onClose, onSubmit }: {
               <label>收款人<input data-copilot="draft" value={cashCollector} onChange={(event) => { setCashCollector(event.target.value); setValidationError(undefined); }} required maxLength={200} data-testid="complete-stay-cash-collector" /></label>
               <label className="span-two">现金备注<textarea data-copilot="draft" rows={2} value={note} onChange={(event) => { setNote(event.target.value); setValidationError(undefined); }} required maxLength={1000} data-testid="complete-stay-cash-note" /></label>
             </> : <>
-              method === "WECOM" ? <ExternalPaymentPicker propertyId={view.order.property_id} value={transactionReference} amountMinor={Math.round(Number(amountYuan) * 100) || outstandingMinor} testId="complete-stay-transaction-reference" onChange={(reference, item) => { setTransactionReference(reference); if (item?.amountMinor) setAmountYuan(collectionAmountMinorToYuanInput(item.amountMinor)); setValidationError(undefined); }} /> : <label className="span-two">银行转账单号 / 流水号<input data-copilot="draft" value={transactionReference} onChange={(event) => { setTransactionReference(event.target.value); setValidationError(undefined); }} required maxLength={200} data-testid="complete-stay-transaction-reference" /></label>
+              {method === "WECOM" ? <ExternalPaymentPicker propertyId={view.order.property_id} value={transactionReference} amountMinor={Math.round(Number(amountYuan) * 100) || outstandingMinor} testId="complete-stay-transaction-reference" onChange={(reference, item) => { setTransactionReference(reference); if (item?.amountMinor) setAmountYuan(collectionAmountMinorToYuanInput(item.amountMinor)); setValidationError(undefined); }} /> : <label className="span-two">银行转账单号 / 流水号<input data-copilot="draft" value={transactionReference} onChange={(event) => { setTransactionReference(event.target.value); setValidationError(undefined); }} required maxLength={200} data-testid="complete-stay-transaction-reference" /></label>}
               <label className="span-two">备注（选填）<textarea data-copilot="draft" rows={2} value={note} onChange={(event) => { setNote(event.target.value); setValidationError(undefined); }} maxLength={1000} /></label>
             </>}
           </div>
@@ -1470,6 +1471,7 @@ function ActionFormDialog({ action, ...props }: {
   initialFactId?: string;
   draft?: CommandRequest;
   writeBlocked?: boolean;
+  writeBlockedReason?: string;
   onClose: () => void;
   onSubmit: (request: CommandRequest) => void;
 }) {
@@ -1743,7 +1745,7 @@ function ScopedOrderDetailPage() {
   const [recoveryDialogOpen, setRecoveryDialogOpen] = useState(false);
   const refreshOrderRef = useRef<() => void>(() => {});
   const [refreshNotice, setRefreshNotice] = useState<string>();
-  const [commandNotice, setCommandNotice] = useState<string>();
+  const [commandNotice, setCommandNotice] = useState<string | { message: string; phase: "loading" | "blocked" }>();
   const viewRef = useRef<OrderViewDto | undefined>(undefined);
   const editorIsOpenRef = useRef(false);
   const focusedActionKeyRef = useRef<string | undefined>(undefined);
@@ -1932,7 +1934,7 @@ function ScopedOrderDetailPage() {
     const phone = currentView.occupants.find((occupant) => occupant.role === "PRIMARY")?.phone?.replace(/\s+/g, "");
     try {
       if (phone) {
-        setCommandNotice("正在核对会员档案…");
+        setCommandNotice({ message: "正在核对会员档案…", phase: "loading" });
         const response = await api.members(currentView.order.property_id, undefined, { phone, pageSize: 2, signal: controller.signal });
         members = response.members.map((row) => row.member);
       }
@@ -1940,14 +1942,16 @@ function ScopedOrderDetailPage() {
       setUpgradeMembers(members);
       setCommandNotice(undefined);
     } catch (error) {
-      if (upgradeLookupRef.current === controller) setCommandNotice(`无法核对会员档案：${errorMessage(controller.signal.reason ?? error)}。请再次点击升级会员重试。`);
+      if (upgradeLookupRef.current === controller) setCommandNotice({
+        message: "无法核对会员档案。" + readErrorMessage(controller.signal.reason ?? error), phase: "blocked"
+      });
       return;
     } finally { window.clearTimeout(timeout); }
     const entry = stayMembershipUpgradeEntry(currentView, members, meta.membershipProducts, unitMap);
     if (entry.state === "CORRECT_PRIMARY_OCCUPANT") {
       const occupant = currentView.occupants.find((candidate) => candidate.id === entry.primaryOccupantId);
       if (!occupant || !enabledActions.has("CORRECT_ORDER_OCCUPANT")) {
-        setCommandNotice("主要住宿人缺少手机号，请先在住宿人区域更正资料。");
+        setCommandNotice({ message: "主要住宿人缺少手机号，请先在住宿人区域更正资料。", phase: "blocked" });
         return;
       }
       setCommandNotice("主要住宿人缺少手机号，请在更正资料中补齐，保存后继续核对升级。");
@@ -1971,11 +1975,14 @@ function ScopedOrderDetailPage() {
       setConvertingToMembership(true);
       return;
     }
-    setCommandNotice(entry.reason === "MEMBER_PHONE_AMBIGUOUS"
-      ? "该手机号匹配到多个会员档案，请先核对会员资料后再升级。"
-      : entry.reason === "MEMBERSHIP_PRODUCT_NOT_APPLICABLE"
-        ? "当前住宿房型没有匹配的正式会员产品，不能升级会员。"
-        : "当前订单暂不能升级会员。");
+    setCommandNotice({
+      phase: "blocked",
+      message: entry.reason === "MEMBER_PHONE_AMBIGUOUS"
+        ? "该手机号匹配到多个会员档案，请先核对会员资料后再升级。"
+        : entry.reason === "MEMBERSHIP_PRODUCT_NOT_APPLICABLE"
+          ? "当前住宿房型没有匹配的正式会员产品，不能升级会员。"
+          : "当前订单暂不能升级会员。"
+    });
   }
 
   function openRecoveryDialog() {
@@ -2165,7 +2172,8 @@ function ScopedOrderDetailPage() {
         ? <DamagedCommandRecoveryNotice error={commandRecovery.error} onDiscard={commandRecovery.discardCorruptAfterReview} testId="order-damaged-command-recovery" />
         : <InlineError error={commandRecovery.error} title="本地命令恢复记录不可用" />}
       <QuoteRecoveryConflictNotice conflict={commandRecovery.conflict} testId="order-quote-recovery-conflict" />
-      <CommandResultNotice message={commandNotice} onDismiss={() => setCommandNotice(undefined)} />
+      <CommandResultNotice message={typeof commandNotice === "string" ? commandNotice : commandNotice?.message}
+        phase={typeof commandNotice === "string" ? undefined : commandNotice?.phase} onDismiss={() => setCommandNotice(undefined)} />
       {refreshNotice ? <div className="room-status-return-notice" role="alert">{refreshNotice}</div> : null}
       {pendingRecovery && recoveryPendingAllowed ? <CommandRecoveryBar recovery={pendingRecovery} onOpen={openRecoveryDialog} testId="order-command-recovery" /> : null}
       {pendingRecovery && !recoveryPendingAllowed ? <section className="recovery-bar" role="status" data-testid="order-command-recovery-forbidden"><div><strong>原操作当前无权继续</strong><p>当前账号已没有该命令授权，恢复入口已隐藏；订单仍可按当前权限查看。</p></div></section> : null}
@@ -2316,7 +2324,9 @@ function ScopedOrderDetailPage() {
 
 
 
-      {formAction ? <ActionFormDialog action={formAction} view={view} writeBlocked={orderActionsBlocked} {...(initialFactId ? { initialFactId } : {})} {...(commandDraft?.commandType === formAction ? { draft: commandDraft } : {})} onClose={() => { setFormAction(undefined); setInitialFactId(undefined); setCommandDraft(undefined); }} onSubmit={(request) => { if (orderActionsBlocked || !enabledActions.has(formAction) || (request.commandType === "RECORD_REFUND" && !enabledActions.has("RECORD_REFUND"))) return; setFormAction(undefined); setInitialFactId(undefined); setCommandDraft(undefined); setRecoveryDialogOpen(false); setCommand(request); }} /> : null}
+      {formAction ? <ActionFormDialog action={formAction} view={view} writeBlocked={orderActionsBlocked}
+        {...(error ? { writeBlockedReason: "读取恢复后可继续核对，无需关闭表单。" } : {})}
+        {...(initialFactId ? { initialFactId } : {})} {...(commandDraft?.commandType === formAction ? { draft: commandDraft } : {})} onClose={() => { setFormAction(undefined); setInitialFactId(undefined); setCommandDraft(undefined); }} onSubmit={(request) => { if (orderActionsBlocked || !enabledActions.has(formAction) || (request.commandType === "RECORD_REFUND" && !enabledActions.has("RECORD_REFUND"))) return; setFormAction(undefined); setInitialFactId(undefined); setCommandDraft(undefined); setRecoveryDialogOpen(false); setCommand(request); }} /> : null}
       {completeStayAction ? <CompleteStayDialog view={view} {...(commandDraft?.commandType === "COMPLETE_STAY" ? { draft: commandDraft } : {})} onClose={() => { setCompleteStayAction(false); setCommandDraft(undefined); }} onSubmit={(request) => { if (orderActionsBlocked || !enabledActions.has("COMPLETE_STAY")) return; setCompleteStayAction(false); setCommandDraft(undefined); setRecoveryDialogOpen(false); setCommand(request); }} /> : null}
       {convertingToMembership ? <StayCollectionConversionDialog
         view={view}

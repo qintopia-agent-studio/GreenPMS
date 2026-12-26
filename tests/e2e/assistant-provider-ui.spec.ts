@@ -43,7 +43,7 @@ async function fixture(page: Page) {
 
 const frame = (event: object) => `data: ${JSON.stringify(event)}\n\n`;
 async function openAssistant(page: Page) {
-  await page.getByRole("button", { name: "AI 助手", exact: true }).filter({ visible: true }).click();
+  await page.getByRole("button", { name: "岸岸 AI 助手", exact: true }).filter({ visible: true }).click();
   await expect(page.getByTestId("ai-assistant-panel")).toBeVisible();
 }
 

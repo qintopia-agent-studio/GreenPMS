@@ -91,9 +91,25 @@ test("desktop search selects its first result and clears detail for no matches",
   await expect(page.getByTestId("member-list-item")).toHaveAttribute("aria-pressed", "true");
   await page.getByRole("button", { name: "搜索", exact: true }).click();
   await expect(page.getByRole("heading", { name: member.full_name, exact: true })).toBeVisible();
-  await page.getByTestId("member-search-query").fill("no-such-member-split-layout");
-  await page.getByRole("button", { name: "搜索", exact: true }).click();
+  const search = page.getByRole("button", { name: "搜索", exact: true });
+  const noMatch = "no-such-member-split-layout";
+  // A fast response can re-enable the button before the browser moves focus.
+  let release!: () => void;
+  const pending = new Promise<void>(resolve => { release = resolve; });
+  await page.route(url => url.pathname === "/api/v1/members" && url.searchParams.get("query") === noMatch, async route => {
+    await pending;
+    await route.continue();
+  });
+  await page.getByTestId("member-search-query").fill(noMatch);
+  try {
+    await search.click();
+    await expect(search).toBeDisabled();
+    await expect(search).toBeFocused();
+  } finally {
+    release();
+  }
+  await expect(search).toBeEnabled();
   await expect(page.getByText("未找到会员", { exact: true })).toBeVisible();
   await expect(page.locator(".member-detail-stack")).toHaveCount(0);
-  await expect(page.getByRole("button", { name: "搜索", exact: true })).toBeFocused();
+  await expect(search).toBeFocused();
 });

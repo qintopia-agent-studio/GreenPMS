@@ -11,6 +11,7 @@ import {
 } from "@qintopia/contracts";
 import { memberOps } from "../api";
 import { useWorkspace } from "../session";
+import { readErrorMessage } from "../uiBasic";
 import "./wechat-operations.css";
 
 type Kind = "expiry" | "booking";
@@ -62,24 +63,30 @@ function TemplateEditor({
 }) {
   const [sampleStatus, setSampleStatus] = useState("已确认");
   let preview: Record<string, { value: string }> = {};
+  let fieldError = "";
+  const requiredKey = kind === "expiry" ? "expiry" : "status";
   try {
     const template = configured(value, kind);
     if (template) preview = renderNoticeFields(template, { ...noticeFieldExample, status: sampleStatus });
-  } catch {
-    /* incomplete draft */
+  } catch (error) {
+    // Individual missing controls are already labelled. Report errors spanning
+    // the completed group (e.g. duplicate field keys) at the group itself.
+    if (value.id.trim() && value.keys[requiredKey]?.trim() && error instanceof Error) fieldError = error.message;
   }
   return (
     <>
       <p>模板标题与字段来自微信公众平台，请按审核通过的字段名对应下方内容。</p>
       <label>
         微信模板 ID
-        <input data-copilot="draft" value={value.id} maxLength={160} onChange={(e) => change({ ...value, id: e.target.value })} />
+        <input data-copilot="draft" aria-required={Object.values(value.keys).some(key => !!key?.trim())} value={value.id} maxLength={160} onChange={(e) => change({ ...value, id: e.target.value })} />
       </label>
-      <div className="wx-fields">
+      <div className="wx-fields" role="group" aria-label="微信模板字段" tabIndex={-1}
+        aria-invalid={!!fieldError || undefined} aria-errormessage={fieldError ? kind + "-template-error" : undefined}>
         {fields[kind].map((f) => (
           <label key={f}>
             {noticeFieldNames[f]}字段
             <input data-copilot="draft"
+              aria-required={!!value.id.trim() && f === requiredKey}
               placeholder={examples[f]}
               value={value.keys[f] ?? ""}
               maxLength={32}
@@ -88,6 +95,7 @@ function TemplateEditor({
           </label>
         ))}
       </div>
+      {fieldError && <p id={kind + "-template-error"}>{fieldError}</p>}
       <details open={Boolean(Object.keys(preview).length)}>
         <summary>会员通知预览</summary>
         {kind === "booking" && Object.keys(preview).length > 0 && (
@@ -145,12 +153,18 @@ function Editor({ property }: { property: string }) {
         if (active) populate(v);
       })
       .catch((e) => {
-        if (active) setError(e.message);
+        if (active) setError(readErrorMessage(e));
       });
     return () => {
       active = false;
     };
   }, [property, reload]);
+  const parts = days.trim().split(/[、，,\s]+/);
+  const leadDays = parts.map(Number);
+  const daysError = parts.some((p) => !/^\d{1,4}$/.test(p)) || leadDays.some((d) => d > 3650)
+    || new Set(leadDays).size !== parts.length
+    ? "提醒天数请填写 0 至 3650 的整数，可用顿号分隔，每个天数只填一次。" : "";
+  const invalidSmsTemplate = !!rules?.smsTemplate && !/^\d+$/.test(rules.smsTemplate);
   async function publish(event: FormEvent) {
     event.preventDefault();
     if (!view || !rules || busy) return;
@@ -158,14 +172,7 @@ function Editor({ property }: { property: string }) {
     setMessage("");
     setBusy(true);
     try {
-      const parts = days.trim().split(/[、，,\s]+/);
-      const leadDays = parts.map(Number);
-      if (
-        parts.some((p) => !/^\d{1,4}$/.test(p)) ||
-        leadDays.some((d) => d > 3650) ||
-        new Set(leadDays).size !== parts.length
-      )
-        throw new Error("提醒天数请填写 0 至 3650 的整数，可用顿号分隔，每个天数只填一次。");
+      if (daysError) throw new Error(daysError);
       const updated = await memberOps<MemberSettingsView>(property, "notifications", {
         version: view.version,
         rules: { ...rules, leadDays, expiry: configured(expiry, "expiry"), booking: configured(booking, "booking") }
@@ -185,17 +192,17 @@ function Editor({ property }: { property: string }) {
         <p>管理会员通过秦托邦服务号收到的通知，以及首次绑定使用的验证码。</p>
       </header>
       {error && (
-        <p role="alert">
-          {error}{" "}
+        <p>
+          <span role="alert">{error}</span>{" "}
           <button data-copilot="open" className="button" onClick={() => setReload((n) => n + 1)}>
             重新读取设置
           </button>
         </p>
       )}
       {message && <p role="status">{message}</p>}
-      {!view && !error && <p>正在读取门店设置…</p>}
+      {!view && !error && <p aria-busy="true">正在读取门店设置…</p>}
       {view && rules && (
-        <form onSubmit={publish}>
+        <form data-copilot-scope="active" onSubmit={publish}>
           <section className="wx-card">
             <h2>服务号入口</h2>
             <p>
@@ -221,8 +228,10 @@ function Editor({ property }: { property: string }) {
             </label>
             <label>
               到期前提醒天数
-              <input data-copilot="draft" value={days} onChange={(e) => setDays(e.target.value)} required />
+              <input data-copilot="draft" value={days} onChange={(e) => setDays(e.target.value)} required
+                aria-invalid={!!daysError || undefined} aria-errormessage={daysError ? "notice-days-error" : undefined} />
             </label>
+            {daysError && <p id="notice-days-error">{daysError}</p>}
             <TemplateEditor kind="expiry" value={expiry} change={setExpiry} />
           </section>
           <section className="wx-card" data-copilot-group="住宿预订结果">
@@ -251,7 +260,7 @@ function Editor({ property }: { property: string }) {
               <label>
                 腾讯云审核通过的签名
                 <input data-copilot="draft"
-                  value={rules.smsSign}
+                  value={rules.smsSign} aria-required={!!rules.smsTemplate}
                   maxLength={64}
                   onChange={(e) => setRules({ ...rules, smsSign: e.target.value })}
                 />
@@ -259,16 +268,18 @@ function Editor({ property }: { property: string }) {
               <label>
                 验证码模板 ID
                 <input data-copilot="draft"
-                  value={rules.smsTemplate}
+                  value={rules.smsTemplate} aria-required={!!rules.smsSign.trim()}
+                  aria-invalid={invalidSmsTemplate || undefined} aria-errormessage={invalidSmsTemplate ? "sms-template-error" : undefined}
                   inputMode="numeric"
                   maxLength={30}
                   onChange={(e) => setRules({ ...rules, smsTemplate: e.target.value })}
                 />
               </label>
             </div>
-            <p>短信正文取自腾讯云审核模板，传入一个验证码。交互记录仅显示脱敏占位符。</p>
+            {invalidSmsTemplate && <p id="sms-template-error">验证码模板 ID 只能填写数字。</p>}
+            <p>短信签名与模板 ID 需同时填写或同时留空。短信正文取自腾讯云审核模板，传入一个验证码。交互记录仅显示脱敏占位符。</p>
           </section>
-          <button className="button button-primary" disabled={busy}>
+          <button data-copilot-human className="button button-primary" disabled={busy}>
             {busy ? "正在发布…" : "发布设置"}
           </button>{" "}
           <Link to="/members/bookings?tab=history">查看交互记录</Link>

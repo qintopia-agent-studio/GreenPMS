@@ -56,14 +56,14 @@ export function WecomRefundReconciliationForm({ view, draft, editingDraft, initi
     <form data-copilot="review" className="modal-form" onSubmit={submit} noValidate>
       <p className="form-field-note">原收款尚未登记时，在这里一起补齐真实收款与退款。请核对本订单的份额；确认后保留各笔流水，订单状态和住宿安排保持原状。</p>
       <InlineError error={error} title="无法继续" />
-      {blocked ? <p role="status">{writeBlockedReason ?? "当前暂不能补齐收退款，请核对订单权限与流水同步状态。"}</p> : null}
+      {blocked ? <p role="status" data-copilot-blocker>{writeBlockedReason ?? "当前暂不能补齐收退款，请核对订单权限与流水同步状态。"}</p> : null}
       <div className="form-grid form-grid-two">
         <ExternalPaymentPicker allocationMode allowRefundedSource propertyId={view.order.property_id} value={sourceReference} billId={sourceBillId}
           label="选择需要补记的企业微信原收款" testId="reconciliation-source" disabled={Boolean(blocked)}
           onResolve={item => { setSource(item); if (item) setSourceReference(item.reference); }}
           onChange={(reference, item) => { setSourceReference(reference); setSourceBillId(item?.id ?? ""); setSource(item); setSourceAmountYuan(item ? collectionAmountMinorToYuanInput(remaining(item)) : ""); setRefunds([{ key: nextKey, billId: "", reference: "", amountYuan: "" }]); setNextKey(value => value + 1); setError(undefined); }} />
         {sourceRecordedMinor > 0 ? <p className="span-two form-field-note" role="status">本订单已登记此原收款 {formatMinor(sourceRecordedMinor, "CNY")}。已登记部分请返回选择已有原收款，只补退款；这里仅补尚未登记的份额，不要重复填写整笔收款。</p> : null}
-        <label>本单补记收款（元）<input data-copilot="draft" inputMode="decimal" value={sourceAmountYuan} onChange={event => setSourceAmountYuan(event.target.value)} data-testid="reconciliation-source-amount" /></label>
+        <label>本单补记收款（元）<input data-copilot="draft" inputMode="decimal" aria-required="true" value={sourceAmountYuan} onChange={event => setSourceAmountYuan(event.target.value)} data-testid="reconciliation-source-amount" /></label>
         {source ? <p className="form-field-note">原流水 {formatMinor(source.amountMinor ?? 0, "CNY")} · 尚未分配 {formatMinor(remaining(source), "CNY")}</p> : null}
       </div>
       {sourceBillId ? <div className="reconciliation-refunds">{refunds.map((row, index) => <fieldset key={row.key} className="reconciliation-refund-row">
@@ -73,7 +73,7 @@ export function WecomRefundReconciliationForm({ view, draft, editingDraft, initi
           onResolve={item => update(row.key, { item, ...(item ? { reference: item.reference } : {}) })}
           onChange={(reference, item) => update(row.key, { reference, billId: item?.id ?? "", item,
             amountYuan: item ? collectionAmountMinorToYuanInput(Math.min(remaining(item), Math.max(0, sourceAmount - refunds.filter(other => other.key !== row.key).reduce((total, other) => total + (collectionAmountYuanInputToMinor(other.amountYuan) ?? 0), 0)))) : "" })} />
-        <label>本单第 {index + 1} 笔退款（元）<input data-copilot="draft" inputMode="decimal" value={row.amountYuan} onChange={event => update(row.key, { amountYuan: event.target.value })} data-testid={`reconciliation-refund-amount-${index}`} /></label>
+        <label>本单第 {index + 1} 笔退款（元）<input data-copilot="draft" inputMode="decimal" aria-required="true" value={row.amountYuan} onChange={event => update(row.key, { amountYuan: event.target.value })} data-testid={`reconciliation-refund-amount-${index}`} /></label>
         {row.item ? <small>该退款尚未分配 {formatMinor(remaining(row.item), "CNY")}</small> : null}
         {refunds.length > 1 ? <button data-copilot="open" type="button" className="button button-secondary button-small" onClick={() => setRefunds(rows => rows.filter(other => other.key !== row.key))}>移除第 {index + 1} 笔</button> : null}
       </fieldset>)}

@@ -1,8 +1,8 @@
 import { ordinaryWecomAmountError, parseChannelYuanToMinor, parsePositiveStayFinalYuanToMinor, supportsDecimalStayFinalAmount } from "../channel-amount";
 import { ArrowRightLeft, LoaderCircle, RefreshCw, Search } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
-import { api } from "../api";
-import { manualPriceAdjustmentNotNeeded } from "../uiBasic";
+import { api, ApiError } from "../api";
+import { channelPriceDifferenceReasonRequired, manualPriceAdjustmentNotNeeded } from "../uiBasic";
 import type { CommandRequest, InventoryUnitDto, OrderViewDto, UnitAvailabilityDto } from "../types";
 import {
   InlineError,
@@ -446,6 +446,8 @@ export function MoveUnitDrawer({
     }
   }
 
+  const missingChannelReason = !draft.channelPriceDifferenceReason.trim()
+    && preview.status === "ERROR" && channelPriceDifferenceReasonRequired(preview.error);
   const minEffectiveDate = view.order.status === "CHECKED_IN"
     ? view.effectiveArrangement.businessDate
     : view.effectiveArrangement.arrivalDate;
@@ -486,7 +488,9 @@ export function MoveUnitDrawer({
             <input data-copilot="draft" id="move-unit-target-search" type="search" value={targetSearch} onChange={(event) => updateTargetSearch(event.target.value)} placeholder="搜索房号或房型" autoComplete="off" data-testid="move-unit-target-search" />
           </div>
           <div className="move-unit-target-picker-meta"><span>选择房源</span><small>{visibleCandidates.length} / {candidates.length} 个房源</small></div>
-          <select data-copilot="draft" aria-label="选择目标房源" value={draft.newInventoryUnitId} onChange={(event) => update({ newInventoryUnitId: event.target.value })} required data-testid="move-unit-id">
+          <select data-copilot="draft" aria-label="选择目标房源" aria-busy={candidateAvailability.status === "LOADING"}
+            aria-invalid={selectedTargetBlocked || (preview.status === "ERROR" && preview.error instanceof ApiError && preview.error.code === "INVENTORY_CONFLICT") || undefined}
+            value={draft.newInventoryUnitId} onChange={(event) => update({ newInventoryUnitId: event.target.value })} required data-testid="move-unit-id">
             <option value="">{visibleCandidates.length ? "请选择目标房源" : "没有符合条件的房源"}</option>
             {visibleCandidates.map((unit) => <option key={unit.id} value={unit.id}>{moveUnitCandidateLabel(
               unit,
@@ -505,7 +509,9 @@ export function MoveUnitDrawer({
         <p>请按本次渠道约定重新填写，系统会与完整换房安排的政策基础金额比较。</p>
         <div className="form-grid">
           <label>本单渠道应结金额（元）<input data-copilot="draft" type="number" min="0" max={maxWholeYuan} step="0.01" inputMode="decimal" value={draft.targetContractYuan} onChange={(event) => update({ targetContractYuan: event.target.value })} required data-testid="move-channel-amount" /></label>
-          <label>渠道价格差异说明<textarea data-copilot="draft" value={draft.channelPriceDifferenceReason} onChange={(event) => update({ channelPriceDifferenceReason: event.target.value })} maxLength={1000} rows={2} data-testid="move-channel-reason" /></label>
+          <label>渠道价格差异说明<textarea data-copilot="draft"
+            aria-required={missingChannelReason} aria-invalid={missingChannelReason || undefined}
+            value={draft.channelPriceDifferenceReason} onChange={(event) => update({ channelPriceDifferenceReason: event.target.value })} maxLength={1000} rows={2} data-testid="move-channel-reason" /></label>
           <small>与政策基础金额差异超过 15% 时必须填写；由服务端最终核对结果判定。</small>
         </div>
       </section> : null}
@@ -524,9 +530,9 @@ export function MoveUnitDrawer({
         <h3 id="move-preview-heading">换房结果核对</h3>
         <InlineError error={previewDraft.error} title="请检查填写内容" />
         {preview.status === "EMPTY" && !selectedTargetBlocked && !previewDraft.error ? <p>选择有效日期、可用房源并填写所需金额后，系统会显示完整结果。</p> : null}
-        {preview.status === "LOADING" ? <div className="stay-date-price-loading" role="status"><LoaderCircle className="spin" aria-hidden="true" size={17} /><span>正在核对库存、住宿安排和金额</span></div> : null}
+        {preview.status === "LOADING" ? <div className="stay-date-price-loading" role="status" aria-busy="true"><LoaderCircle className="spin" aria-hidden="true" size={17} /><span>正在核对库存、住宿安排和金额</span></div> : null}
         {preview.status === "ERROR" ? <><InlineError error={preview.error} title="暂时无法核对换房结果" hideTechnicalDetails />{manualPriceAdjustmentNotNeeded(preview.error) ? <button data-copilot="open" type="button" className="button button-secondary" onClick={() => update({ manuallyAdjustWecomPrice: false, targetContractYuan: "", manualPriceAdjustmentReason: "" })}>使用系统计算金额</button> : null}</> : null}
-        {preview.status === "REFRESHING" ? <div className="stay-date-price-loading" role="status"><LoaderCircle className="spin" aria-hidden="true" size={17} /><span>正在重新核对，原结果暂时保留</span></div> : null}
+        {preview.status === "REFRESHING" ? <div className="stay-date-price-loading" role="status" aria-busy="true"><LoaderCircle className="spin" aria-hidden="true" size={17} /><span>正在重新核对，原结果暂时保留</span></div> : null}
         {preview.status === "STALE" ? <div className="move-unit-preview-retry"><p>本次核对已失效，原结果仅供查看；重新核对完成前不能继续。</p><InlineError error={preview.error} title="重新核对未通过" hideTechnicalDetails /><button data-copilot="open" type="button" className="button button-secondary" onClick={() => { setPreview((current) => "summary" in current ? { ...current, status: "REFRESHING" } : current); setPreviewRefresh((value) => value + 1); }}><RefreshCw aria-hidden="true" size={16} />重新核对</button></div> : null}
         {"summary" in preview ? <div className="move-unit-preview" data-testid="move-unit-preview">
           <div className="move-unit-preview-side"><h4>换房前完整安排</h4><Timeline summary={preview.summary} units={unitMap} side="before" /></div>

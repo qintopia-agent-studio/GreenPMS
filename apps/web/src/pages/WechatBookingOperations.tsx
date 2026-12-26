@@ -3,6 +3,7 @@ import { Link, useSearchParams } from "react-router-dom";
 import type { MemberInteraction, StaffBooking } from "@qintopia/contracts";
 import { memberOps } from "../api";
 import { useWorkspace } from "../session";
+import { readErrorMessage } from "../uiBasic";
 import "./wechat-operations.css";
 
 const bookingState = { PENDING: "待排房", CONFIRMED: "已确认", DECLINED: "未能安排" };
@@ -47,7 +48,7 @@ function Decision({
         }
       })
       .catch((e) => {
-        if (active) setError(e.message);
+        if (active) setError(readErrorMessage(e));
       });
     return () => {
       active = false;
@@ -71,11 +72,11 @@ function Decision({
     }
   }
   return (
-    <div className="wx-decision">
+    <div className="wx-decision" data-copilot-scope="active" aria-busy={units === undefined && !error}>
       {units === undefined && !error && <p>正在核对全程可用房源…</p>}
       {error && (
-        <p role="alert">
-          {error}{" "}
+        <p>
+          <span role="alert">{error}</span>{" "}
           <button data-copilot="open" className="button" onClick={() => setLoad((n) => n + 1)}>
             重新核对
           </button>
@@ -86,7 +87,7 @@ function Decision({
           {units.length ? (
             <label>
               分配房间或床位
-              <select data-copilot="draft" value={unit} onChange={(e) => setUnit(e.target.value)}>
+              <select data-copilot="draft" aria-required={!decline} value={unit} onChange={(e) => setUnit(e.target.value)}>
                 <option value="">请选择</option>
                 {units.map((u) => (
                   <option key={u.id} value={u.id}>
@@ -96,9 +97,9 @@ function Decision({
               </select>
             </label>
           ) : (
-            <p>所选日期暂无全程可用的房间或床位。</p>
+            <p data-copilot-blocker={!decline || undefined}>所选日期暂无全程可用的房间或床位。</p>
           )}
-          <button className="button button-primary" disabled={busy || !unit} onClick={() => void decide("CONFIRM")}>
+          <button className="button button-primary" data-copilot-human={!decline || undefined} disabled={busy || !unit} onClick={() => void decide("CONFIRM")}>
             确认排房并建单
           </button>
         </>
@@ -106,7 +107,7 @@ function Decision({
       {decline ? (
         <>
           <p>确认将这次预订标记为「未能安排」并按通知设置告知会员？</p>
-          <button className="button" disabled={busy} onClick={() => void decide("DECLINE")}>
+          <button className="button" data-copilot-human disabled={busy} onClick={() => void decide("DECLINE")}>
             确认未能安排
           </button>
           <button data-copilot="open" className="button" disabled={busy} onClick={() => setDecline(false)}>
@@ -242,7 +243,7 @@ function Records({
             }
           });
     job.catch((e) => {
-      if (active) setError(e.message);
+      if (active) setError(readErrorMessage(e));
     });
     return () => {
       active = false;
@@ -251,7 +252,7 @@ function Records({
   return (
     <>
       {error && <p role="alert">{error}</p>}
-      {!events && !bookings && !error && <p>正在读取…</p>}
+      {!events && !bookings && !error && <p aria-busy="true">正在读取…</p>}
       {bookings?.length === 0 && <p>{tab === "pending" ? "当前没有待排房申请。" : "暂无预订记录。"}</p>}
       {bookings?.map((b) => (
         <article className="wx-card" key={b.id} data-copilot-group={`${b.member} · ${b.room} · ${b.arrival} 至 ${b.departure}`}>

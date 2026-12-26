@@ -218,9 +218,9 @@ test.beforeAll(async ({}, workerInfo) => {
 });
 
 test("4.4 same-price and cross-price moves show full timelines, reprice, and refresh immediately", async ({ page }, testInfo) => {
-  test.skip(!isDesktop(testInfo), "desktop Stage 11 pricing and refresh");
+  const moves = mobileFixture?.timeline ?? fixture;
   await login(page);
-  await page.setViewportSize({ width: 1440, height: 720 });
+  if (isDesktop(testInfo)) await page.setViewportSize({ width: 1440, height: 720 });
   let movePreviewRequests = 0;
   page.on("request", (request) => {
     if (request.method() !== "POST" || !request.url().endsWith("/api/v1/command-previews")) return;
@@ -231,24 +231,24 @@ test("4.4 same-price and cross-price moves show full timelines, reprice, and ref
     }
   });
 
-  const sameBefore = await getOrderView(page, fixture.samePrice);
-  await openOrder(page, fixture.samePrice);
-  let drawer = await fillMoveDraft(page, fixture.samePrice);
+  const sameBefore = await getOrderView(page, moves.samePrice);
+  await openOrder(page, moves.samePrice);
+  let drawer = await fillMoveDraft(page, moves.samePrice);
   let preview = await waitForMovePreview(drawer);
-  await expect(preview.getByTestId("move-unit-before-timeline")).toContainText(fixture.samePrice.source.code);
-  await expect(preview.getByTestId("move-unit-after-timeline")).toContainText(fixture.samePrice.source.code);
-  await expect(preview.getByTestId("move-unit-after-timeline")).toContainText(fixture.samePrice.target.code);
+  await expect(preview.getByTestId("move-unit-before-timeline")).toContainText(moves.samePrice.source.code);
+  await expect(preview.getByTestId("move-unit-after-timeline")).toContainText(moves.samePrice.source.code);
+  await expect(preview.getByTestId("move-unit-after-timeline")).toContainText(moves.samePrice.target.code);
   await expect(drawer.getByTestId("move-unit-original-amount")).toBeVisible();
   await confirmMove(page, drawer);
-  const sameAfter = await getOrderView(page, fixture.samePrice);
+  const sameAfter = await getOrderView(page, moves.samePrice);
   expect(sameAfter.amounts.currentContractAmount.minorUnits).toBe(sameBefore.amounts.currentContractAmount.minorUnits);
   expect(sameAfter.effectiveArrangement.intervals.map((item) => item.inventoryUnitId))
-    .toEqual([fixture.samePrice.source.id, fixture.samePrice.target.id]);
-  await expect(page.locator(".order-unit")).toContainText(fixture.samePrice.target.code);
+    .toEqual([moves.samePrice.source.id, moves.samePrice.target.id]);
+  await expect(page.locator(".order-unit")).toContainText(moves.samePrice.target.code);
 
-  const crossBefore = await getOrderView(page, fixture.crossPrice);
-  await openOrder(page, fixture.crossPrice);
-  drawer = await fillMoveDraft(page, fixture.crossPrice);
+  const crossBefore = await getOrderView(page, moves.crossPrice);
+  await openOrder(page, moves.crossPrice);
+  drawer = await fillMoveDraft(page, moves.crossPrice);
   preview = await waitForMovePreview(drawer);
   const originalText = await drawer.getByTestId("move-unit-original-amount").textContent();
   await expect(preview).toContainText("换房后订单金额");
@@ -269,7 +269,7 @@ test("4.4 same-price and cross-price moves show full timelines, reprice, and ref
   await expect(preview).toBeVisible();
   expect(movePreviewRequests).toBe(requestsBeforePolling);
   await confirmMove(page, drawer);
-  const crossAfter = await getOrderView(page, fixture.crossPrice);
+  const crossAfter = await getOrderView(page, moves.crossPrice);
   expect(crossAfter.amounts.currentContractAmount.minorUnits).not.toBe(crossBefore.amounts.currentContractAmount.minorUnits);
   expect(crossAfter.pricingRevisions.at(-1)?.current_contract_amount_minor).toBe(crossAfter.amounts.currentContractAmount.minorUnits);
   await expect(page.getByTestId("order-amounts")).not.toContainText(originalText ?? "__missing__");
@@ -374,10 +374,13 @@ test("4.4 bed, room, member, WECOM, capacity, and inventory rules fail closed or
   const scrollBefore = await page.evaluate(() => ({ x: window.scrollX, y: window.scrollY }));
   await roomStatusMove.drawer.getByRole("button", { name: "取消", exact: true }).click();
   await expect(roomStatusMove.drawer).toBeHidden();
+  await expect(roomStatusMove.context.getByRole("button", { name: "换房", exact: true })).toBeFocused();
+  await roomStatusMove.context.getByRole("button", { name: "关闭订单详情", exact: true }).click();
   await expect(roomStatusMove.cell).toBeFocused();
   const scrollAfterCancel = await page.evaluate(() => ({ x: window.scrollX, y: window.scrollY }));
   expect(scrollAfterCancel.x).toBe(scrollBefore.x);
   expect(Math.abs(scrollAfterCancel.y - scrollBefore.y)).toBeLessThanOrEqual(80);
+  await roomStatusMove.cell.click();
   await roomStatusMove.context.getByRole("button", { name: "换房", exact: true }).click();
   const reopenedDrawer = await fillOpenMoveDrawer(page, fixture.bedMove);
   const wecomPreview = await waitForMovePreview(reopenedDrawer);
@@ -458,18 +461,19 @@ test("4.4 room status selects every visible segment of the same Stay", async ({ 
   await moved.click();
   await expect(first).toHaveClass(/is-stay-selected/);
   await expect(moved).toHaveClass(/is-stay-selected/);
-  const closeQuickPopover = page.getByRole("button", { name: "关闭快捷操作", exact: true });
-  if (await closeQuickPopover.isVisible()) await closeQuickPopover.click();
+  const orderDrawer = page.getByRole("dialog", { name: "订单详情", exact: true });
+  const closeDrawer = orderDrawer.getByRole("button", { name: "关闭", exact: true }).first();
+  await expect(orderDrawer).toContainText(stay.nickname, { timeout: 30_000 });
+  await closeDrawer.click();
+  await expect(orderDrawer).toBeHidden();
   await expect(first).toHaveClass(/is-stay-selected/);
   await expect(moved).toHaveClass(/is-stay-selected/);
-  const openSelection = page.getByRole("button", { name: "打开选中对象上下文", exact: true });
-  if (await openSelection.isVisible()) {
-    await openSelection.click();
-    await expect(first).toHaveClass(/is-stay-selected/);
-    await expect(moved).toHaveClass(/is-stay-selected/);
-    await page.getByRole("dialog", { name: "选中对象上下文", exact: true })
-      .getByRole("button", { name: "关闭", exact: true }).first().click();
-  }
+  await page.getByRole("button", { name: "打开订单详情", exact: true }).click();
+  await expect(orderDrawer).toContainText(stay.nickname, { timeout: 30_000 });
+  await expect(first).toHaveClass(/is-stay-selected/);
+  await expect(moved).toHaveClass(/is-stay-selected/);
+  await closeDrawer.click();
+  await expect(orderDrawer).toBeHidden();
   let visibleSegments = 0;
   for (let date = stay.arrivalDate; date < stay.departureDate; date = addDays(date, 1)) {
     const unitId = date < stay.effectiveDate ? stay.source.id : stay.target.id;

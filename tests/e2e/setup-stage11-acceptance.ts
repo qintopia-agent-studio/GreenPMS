@@ -79,6 +79,7 @@ export interface Stage11MobileAcceptanceFixture {
   businessDate: string;
   operator: { username: string; password: string };
   free: Stage11MoveFixture;
+  timeline: Pick<Stage11AcceptanceFixture, "samePrice" | "crossPrice">;
   samePrice: Stage11MoveFixture;
   crossPrice: Stage11MoveFixture;
   external: Stage11MoveFixture & { targetContractYuan: string; channelPriceDifferenceReason: string };
@@ -431,16 +432,25 @@ export async function prepareStage11MobileAcceptance(
     });
     const sameSource = await unitByCode(db, "A01");
     const sameTarget = await unitByCode(db, "A02");
-    const sameStay = await createStay(db, businessDate, {
-      key: `${suffix}-same`, source: sameSource, nickname: `手机同价换房-${suffix}`,
-      arrivalDate: at(2), departureDate: at(5)
-    });
     const crossSource = await unitByCode(db, "A03");
     const crossTarget = await unitByCode(db, "B01");
-    const crossStay = await createStay(db, businessDate, {
-      key: `${suffix}-cross`, source: crossSource, nickname: `手机跨价换房-${suffix}`,
-      arrivalDate: at(2), departureDate: at(5)
-    });
+    // Each mobile journey confirms both moves. Use disjoint nights so they
+    // exercise independent orders regardless of which tests are selected.
+    async function priceMoves(key: string, start: number) {
+      const dates = { arrivalDate: at(start), departureDate: at(start + 3) };
+      const same = await createStay(db, businessDate, {
+        key: key + "-same", source: sameSource, nickname: "手机同价换房-" + key, ...dates
+      });
+      const cross = await createStay(db, businessDate, {
+        key: key + "-cross", source: crossSource, nickname: "手机跨价换房-" + key, ...dates
+      });
+      return {
+        samePrice: { ...same, target: sameTarget, effectiveDate: at(start + 1) },
+        crossPrice: { ...cross, target: crossTarget, effectiveDate: at(start + 1) }
+      };
+    }
+    const moves = await priceMoves(suffix, 2);
+    const timeline = await priceMoves(suffix + "-timeline", 16);
     const externalSource = await unitByCode(db, "B03");
     const externalTarget = await unitByCode(db, "B04");
     const externalStay = await createStay(db, businessDate, {
@@ -467,8 +477,8 @@ export async function prepareStage11MobileAcceptance(
       businessDate,
       operator: { username: "operator", password: "demo-pass-2026" },
       free: { ...freeStay, target: freeTarget, effectiveDate: at(3) },
-      samePrice: { ...sameStay, target: sameTarget, effectiveDate: at(3) },
-      crossPrice: { ...crossStay, target: crossTarget, effectiveDate: at(3) },
+      ...moves,
+      timeline,
       external: {
         ...externalStay,
         target: externalTarget,

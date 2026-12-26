@@ -51,7 +51,9 @@ test("settings retain old deep links and hide external access from ungranted sta
   const permissions = page.locator(".token-permissions").first();
   await expect(permissions.locator("summary")).toBeVisible();
   await permissions.locator("summary").click();
-  await expect(permissions.locator("small")).toBeVisible();
+  await expect(permissions.getByText("允许操作", { exact: true })).toBeVisible();
+  await expect(permissions.getByText("轮换记录", { exact: true })).toBeVisible();
+  await expect(permissions.locator("dd").first()).toHaveText(/\S/);
   await permissions.locator("summary").click();
   await page.screenshot({ path: testInfo.outputPath("external-access.png"), fullPage: true });
   await page.goto("/settings");

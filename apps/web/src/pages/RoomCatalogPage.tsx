@@ -210,7 +210,7 @@ export function RoomCatalogPage() {
     <header className="page-heading catalog-page-heading"><div className="catalog-title"><h1>房型与价格</h1><InfoHint label="房型与价格说明" text="管理房型、实际房间与床位，统一维护住宿价格。修改前核对销售单位和关联影响；已建订单保留原价格快照。" /></div>
       <div className="catalog-page-actions"><button data-copilot="open" className="button button-secondary" onClick={() => void refresh()} disabled={loading || Boolean(savingCategory)}><RefreshCw size={16} aria-hidden="true" />刷新</button>
         <button data-copilot="open" className="button button-primary" disabled={blocked} onClick={() => setEditor(tab === "ROOMS" ? { kind: "ROOM" } : { kind: "TYPE" })}><Plus size={17} aria-hidden="true" />{tab === "ROOMS" ? "新增房间" : "新增房型"}</button></div></header>
-    {!canManage ? <p className="catalog-hint">当前账号可查看配置，修改由管理员操作。</p> : null}
+    {!canManage ? <p className="catalog-hint" data-copilot-advice>当前账号可查看配置，修改由管理员操作。</p> : null}
     {notice ? <p className="catalog-notice" role="status">{notice}</p> : null}
     {recovery.canDiscardCorrupt ? <DamagedCommandRecoveryNotice error={recovery.error} onDiscard={recovery.discardCorruptAfterReview} /> : <InlineError error={recovery.error} />}
     <QuoteRecoveryConflictNotice conflict={recovery.conflict} />

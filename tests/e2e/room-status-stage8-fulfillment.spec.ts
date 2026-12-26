@@ -1,4 +1,3 @@
-import { openQuickPopoverOrderDrawer } from "./quick-popover-helpers";
 import { expect, test, type Locator, type Page, type TestInfo } from "@playwright/test";
 import type { RoomStatusBoardDto, RoomStatusUnitDto } from "@qintopia/contracts";
 import { prepareStage8Acceptance, type Stage8AcceptanceFixture, type Stage8StayFixture } from "./setup-stage8-acceptance.ts";
@@ -131,13 +130,6 @@ async function openOrder(page: Page, stay: Stage8StayFixture) {
   await expect(page.locator(".order-unit")).toContainText(stay.unitCode);
 }
 
-async function selectQuickPopoverOrder(page: Page, stay: Stage8StayFixture): Promise<void> {
-  const popover = page.getByTestId("room-status-quick-popover");
-  await expect(popover).toBeVisible();
-  await expect(popover).toHaveAccessibleName(new RegExp(stay.unitCode));
-  await openQuickPopoverOrderDrawer(popover, stay.nickname);
-}
-
 async function verifyMemberProfile(page: Page, stay: Stage8StayFixture, coverageCount: number) {
   await page.goto("/members");
   await expect(page.getByRole("heading", { name: "会员档案", exact: true })).toBeVisible();
@@ -173,13 +165,19 @@ async function showRange(page: Page, arrivalDate: string, departureDate: string)
   if (mobile) {
     await expect(mobileRangeToggle).toBeVisible();
     if (await mobileRangeToggle.getAttribute("aria-expanded") === "false") await mobileRangeToggle.click();
-    const departureInput = page.getByTestId("departure-date");
-    const currentDepartureDate = await departureInput.inputValue();
-    const currentArrivalDate = await page.getByTestId("arrival-date").inputValue();
-    if (currentArrivalDate !== arrivalDate || currentDepartureDate !== departureDate) {
+    const arrival = page.getByTestId("arrival-date");
+    const departure = page.getByTestId("departure-date");
+    if (await arrival.inputValue() !== arrivalDate) {
+      const shifted = page.waitForResponse(response => {
+        const url = new URL(response.url());
+        return url.pathname.endsWith("/room-status") && url.searchParams.get("arrivalDate") === arrivalDate && response.ok();
+      });
+      await arrival.fill(arrivalDate);
+      await shifted;
+    }
+    if (await departure.inputValue() !== departureDate) {
       const loaded = roomStatusResponse(page, arrivalDate, departureDate);
-      if (currentDepartureDate !== departureDate) await departureInput.fill(departureDate);
-      if (currentArrivalDate !== arrivalDate) await page.getByTestId("arrival-date").fill(arrivalDate);
+      await departure.fill(departureDate);
       await loaded;
     }
   } else if (await page.getByTestId("arrival-date").inputValue() !== arrivalDate) {
@@ -203,9 +201,14 @@ async function showFixtureRange(page: Page) {
 }
 
 async function filterRoomStatus(page: Page, search: string, arrivalDate: string, departureDate: string) {
-  const loaded = roomStatusResponse(page, arrivalDate, departureDate, search);
-  await page.getByLabel("搜索房间或床位", { exact: true }).fill(search);
-  await loaded;
+  const field = page.getByLabel("搜索房间或床位", { exact: true });
+  // Restoring the room status page can already restore this exact filter.
+  if (await field.inputValue() !== search) {
+    const loaded = roomStatusResponse(page, arrivalDate, departureDate, search);
+    await field.fill(search);
+    await loaded;
+  }
+  await expect(field).toHaveValue(search);
   await expect(page.getByTestId("room-status-range-loading")).toBeHidden({ timeout: 30_000 });
   await expect(page.locator(".room-status-stale-notice")).toHaveCount(0, { timeout: 30_000 });
 }
@@ -256,7 +259,25 @@ test.beforeAll(async ({}, workerInfo) => {
 });
 
 test("阶段 8 4.1 从房态页内入住后仍定位并选中完整 Stay", async ({ page }, testInfo) => {
-  test.skip(!isDesktop(testInfo), "desktop Stage 8 room-status restoration coverage");
+  if (isMobile(testInfo)) {
+    await login(page);
+    await showFixtureRange(page);
+    const stay = fixture.restoration;
+    const context = await openMobileOrderContext(page, stay);
+    await context.getByRole("button", { name: "办理入住", exact: true }).click();
+    await confirmFulfillmentDialog(page, "入住");
+    await expectRoomStatusRoot(page);
+    await expect(context).toContainText("在住");
+    await expect(context).toContainText(stay.nickname);
+    await context.getByRole("button", { name: "关闭订单详情", exact: true }).click();
+    const nights = page.locator(".room-status-mobile-occupancies li").filter({ hasText: stay.nickname });
+    await expect(nights).toHaveCount(2);
+    await expect(nights).toContainText([/在住/, /在住/]);
+    await expect(nights.first().getByRole("button", { name: "查看订单信息", exact: true })).toBeFocused();
+    await openOrder(page, stay);
+    await expect(fulfillmentNote(page.getByTestId("check-in-result"))).toHaveText("按计划办理入住");
+    return;
+  }
   await page.setViewportSize({ width: 1440, height: 900 });
   await login(page);
   await showFixtureRange(page);
@@ -270,7 +291,7 @@ test("阶段 8 4.1 从房态页内入住后仍定位并选中完整 Stay", async
       && response.status() === 200
   ), { timeout: 30_000 });
   await cell.click();
-  await selectQuickPopoverOrder(page, fixture.restoration);
+  await expect(page.getByRole("dialog", { name: "订单详情", exact: true })).toBeVisible();
   await selectedOrderResponse;
   const context = page.locator(".room-status-order-context").filter({ hasText: fixture.restoration.nickname });
   await expect(context).toBeVisible({ timeout: 30_000 });
@@ -307,39 +328,40 @@ test("阶段 8 4.1 从房态页内入住后仍定位并选中完整 Stay", async
       && response.status() === 200
   ), { timeout: 30_000 });
   await cell.click();
-  await selectQuickPopoverOrder(page, fixture.restoration);
+  await expect(page.getByRole("dialog", { name: "订单详情", exact: true })).toBeVisible();
   await reopenedOrderResponse;
   await expect(context).toBeVisible();
   await expect(checkInButton).toBeEnabled();
 
-  let delayedPoll = false;
-  let finishDelayedPoll: (() => void) | undefined;
-  const delayedPollFinished = new Promise<void>((resolve) => { finishDelayedPoll = resolve; });
-  await page.route(roomStatusPattern, async (route) => {
-    if (!delayedPoll) {
-      delayedPoll = true;
-      await new Promise((resolve) => setTimeout(resolve, 7_000));
-      try {
-        await route.continue();
-      } finally {
-        finishDelayedPoll?.();
-      }
-      return;
-    }
-    await route.continue();
-  });
+  // Hold one background read during review. A valid preview remains usable
+  // during a slow refresh, while the explicit READ downgrade above blocks it.
+  let release!: () => void;
+  const gate = new Promise<void>(resolve => { release = resolve; });
+  await page.route(roomStatusPattern, async route => {
+    const response = await route.fetch();
+    await gate;
+    await route.fulfill({ response });
+  }, { times: 1 });
   await checkInButton.click();
   await expectRoomStatusRoot(page);
-  await confirmFulfillmentDialog(page, "入住", {
-    beforeConfirm: async (dialog) => {
-      const staleNotice = page.locator(".room-status-stale-notice");
-      await expect(staleNotice).toBeVisible({ timeout: 15_000 });
-      await expect(context).toBeHidden();
-      await expect(checkInButton).toHaveCount(0);
-      await expect(dialog.getByRole("button", { name: "确认办理入住", exact: true })).toBeEnabled();
-    }
-  });
-  if (delayedPoll) await delayedPollFinished;
+  try {
+    await confirmFulfillmentDialog(page, "入住", {
+      beforeConfirm: async dialog => {
+        const refreshing = page.waitForRequest(roomStatusPattern);
+        await page.getByRole("button", { name: "刷新房态", exact: true })
+          .evaluate((element: HTMLButtonElement) => element.click());
+        await refreshing;
+        await expect(context).toBeHidden();
+        await expect(checkInButton).toHaveCount(0);
+        await expect(dialog.getByRole("button", { name: "确认办理入住", exact: true })).toBeEnabled();
+        const refreshed = page.waitForResponse(roomStatusPattern);
+        release();
+        expect((await refreshed).status()).toBe(200);
+      }
+    });
+  } finally {
+    release();
+  }
   await page.unroute(roomStatusPattern);
   await expect(context).toContainText("在住");
   for (const date of [fixture.arrivalDate, addDays(fixture.arrivalDate, 1)]) {
@@ -406,7 +428,7 @@ test("阶段 8 4.1 普通、会员和免费住宿只在计划日期完成中文�
       && response.status() === 200
   ));
   await plannedCheckoutCell.click();
-  await selectQuickPopoverOrder(page, fixture.plannedCheckout);
+  await expect(page.getByRole("dialog", { name: "订单详情", exact: true })).toBeVisible();
   await plannedCheckoutOrder;
   const plannedCheckoutContext = page.locator(".room-status-order-context").filter({ hasText: fixture.plannedCheckout.nickname });
   await expect(plannedCheckoutContext).toBeVisible();
@@ -590,6 +612,8 @@ test("阶段 8 4.1 手机端履约使用相同中文核对和结果", async ({ p
   await freeContextDialog.locator(".modal-footer").getByRole("button", { name: "关闭", exact: true }).click();
   await expect(freeContextDialog).toBeHidden();
 
+  // A stay ending today occupies last night, not tonight.
+  await showRange(page, addDays(fixture.businessDate, -2), addDays(fixture.businessDate, 1));
   const checkoutContext = await openMobileOrderContext(page, fixture.plannedCheckout);
   await checkoutContext.getByRole("button", { name: "办理退房", exact: true }).click();
   await expectRoomStatusRoot(page);

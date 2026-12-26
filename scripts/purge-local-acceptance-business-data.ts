@@ -92,6 +92,21 @@ export const acceptanceBusinessTables = [
   "audit_entries"
 ] as const satisfies readonly AcceptanceBusinessTable[];
 
+// PostgreSQL requires inbound FK tables even when empty. Only the disposable
+// test databases may include these dependencies, and only with zero rows.
+// Never widen the local operator's purge or cascade into history or grants.
+export const isolatedEmptyDependencies = [
+  "standalone_allocation_release_postings",
+  "lodging_payment_match_requests", "lodging_payment_match_shares",
+  "wechat_member_bindings", "wechat_member_booking_requests", "wechat_member_bookings",
+  "wechat_member_expiry_notices", "wechat_member_interactions", "wechat_member_sms_challenges",
+  "pms_release_permissions.confirmations", "pms_release_permissions.grants"
+] as const;
+
+function isolatedDatabase(name: string) {
+  return name === "qintopia_e2e" || /^qintopia_purge_acceptance_[0-9]+$/.test(name);
+}
+
 export interface PurgeArguments {
   execute: boolean;
   confirmedDatabase: string | null;
@@ -300,15 +315,21 @@ export async function withExclusiveAcceptanceWriterGate<T>(
   });
 }
 
-async function acquireAcceptancePurgeLocks(db: Kysely<Database>): Promise<void> {
-  await sql`
-    select pg_advisory_xact_lock(
+async function acquireAcceptancePurgeLocks(db: Kysely<Database>) {
+  const target = await sql<{ name: string }>`
+    select current_database() as name, pg_advisory_xact_lock(
       hashtextextended('qintopia:protocol-epoch', 0::bigint)
     )
   `.execute(db);
 
-  const quotedTables = acceptanceBusinessTables.map((table) => `"${table}"`).join(", ");
-  await sql.raw(`LOCK TABLE ${quotedTables} IN ACCESS EXCLUSIVE MODE`).execute(db);
+  const dependencies = isolatedDatabase(target.rows[0]!.name) ? isolatedEmptyDependencies : [];
+  const tables = sql.join([...acceptanceBusinessTables, ...dependencies].map(name => sql.table(name)));
+  await sql`LOCK TABLE ${tables} IN ACCESS EXCLUSIVE MODE`.execute(db);
+  for (const name of dependencies) {
+    const rows = await sql`select 1 from ${sql.table(name)} limit 1`.execute(db);
+    if (rows.rows.length) throw new Error(`Refusing isolated purge: ${name} is not empty`);
+  }
+  return tables;
 }
 
 async function verifyAcceptanceBusinessDataRemainsEmpty(
@@ -343,11 +364,10 @@ export async function truncateAcceptanceBusinessDataWithinExclusiveGate(
   await assertNoOtherDatabaseSessions(db, options);
   const result = await db.transaction().execute(async (trx) => {
     await assertNoOtherDatabaseSessions(trx, options);
-    await acquireAcceptancePurgeLocks(trx);
+    const tables = await acquireAcceptancePurgeLocks(trx);
     await assertNoOtherDatabaseSessions(trx, options);
     await assertExpectedLocalDatabaseIdentity(trx);
 
-    const quotedTables = acceptanceBusinessTables.map((table) => `"${table}"`).join(", ");
     const baseCountsBefore = await snapshotCounts(trx, preservedBaseTables);
     const businessCountsBefore = await businessTableCounts(trx);
     const revisionBefore = await trx.selectFrom("room_status_revisions")
@@ -355,7 +375,7 @@ export async function truncateAcceptanceBusinessDataWithinExclusiveGate(
       .where("property_id", "=", QINTOPIA_LOCAL_DATABASE.propertyId)
       .executeTakeFirstOrThrow();
 
-    await sql.raw(`TRUNCATE TABLE ${quotedTables}`).execute(trx);
+    await sql`TRUNCATE TABLE ${tables}`.execute(trx);
     const revisionAfter = await trx.updateTable("room_status_revisions")
       .set({
         revision: sql`room_status_revisions.revision + 1`,
@@ -414,8 +434,7 @@ function assertIsolatedAcceptanceTarget(databaseUrl: string): URL {
     throw new Error("Isolated acceptance database URL is invalid");
   }
   const database = databaseName(target);
-  const allowedDatabase = database === "qintopia_e2e"
-    || /^qintopia_purge_acceptance_[0-9]+$/.test(database);
+  const allowedDatabase = isolatedDatabase(database);
   const queryKeys = [...target.searchParams.keys()];
   const allowedQuery = queryKeys.every((key) => key === "application_name")
     && target.searchParams.getAll("application_name").length <= 1;

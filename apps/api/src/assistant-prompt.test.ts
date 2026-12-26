@@ -36,6 +36,7 @@ describe("versioned employee operating knowledge", () => {
   const scenarios = [
     { question: "企微客人昨天提前离店，今天到原退房日才发现仍在住，优惠和余款怎么办？", ids: ["stay-changes"], facts: ["调整退房日期", "已到或超过原退房日也可补办", "原人工优惠不自动沿用", "实际离店日和办理营业日", "登记客户留存"] },
     { question: "会员预订在哪里排房，权益不足扣款吗，如何查通知？", ids:["wechat-member-entitlements"], facts:["权益不足请联系服务号客服","待排房不占房","确认排房后建单并预留权益","设置→会员通知","交互记录","平台受理不能证明送达"] },
+    { question: "只填短信签名，为什么岸岸提醒还缺模板？", ids: ["wechat-member-entitlements"], facts: ["设置→会员通知", "短信签名和模板ID须成对填写或均留空"] },
     { question: "老会员怎样绑定服务号，何时收到到期提醒？", ids: ["wechat-member-entitlements"], facts: ["预留手机号和短信验证码自助绑定", "换绑先解除原微信", "金额和住客资料不展示", "默认60天和30天", "一次性授权对应一条"] },
     { question: "员工能改20夜半年套餐吗，停售影响旧会员吗？", ids: ["membership-catalog"], facts: ["员工不可管理，管理员Token须单独授权", "20夜用了5+3剩12", "DRAFT也已锁定规格", "停售不影响老会员", "补录须选真实历史版本", "未查询不能猜商品或余额"] },
     { question: "会员款已经在企微退了部分，为什么还显示多收？匹配会再退钱或扣掉间夜吗？", ids: ["membership-sale"], facts: ["会员收款和退款登记权限", "匹配退款", "已成功且未占用", "净收扣除已匹配退款", "不再次退款、不改权益或升级规则", "升级转入款不可匹配"] },
@@ -53,6 +54,7 @@ describe("versioned employee operating knowledge", () => {
     { question: "同一订单为什么在业务和财务都出现，两类数量加起来就是总订单数吗，夜审问题都覆盖了吗？", ids: ["workbench-exceptions"], facts: ["同单可出现在两类", "各列本类问题", "每类只计1笔", "角标计待办", "财务计订单和企微待办", "总数为两类相加", "非去重订单数", "尚无完整夜审"] },
     { question: "渠道全退后0元是不是资料缺失，会禁用其他订单吗？", ids: ["room-status", "refunds"], facts: ["完整退款与计价依据可核对", "不因合法全退禁用其他订单", "缺失或矛盾资料仍须核对", "部分退款、全额退款及撤销", "不等于允许普通企微新建或改价填0", "不证明平台实际到账"] },
     { question: "普通企微订单能调成0吗，免费和会员权益现金为0还合法吗？", ids: ["booking"], facts: ["普通非会员 WECOM 新建及更正金额必须大于0", "正式免费住宿、会员权益覆盖的合法零现金除外", "有会员档案不等于使用权益"] },
+    { question: "岸岸看到释放申请和直接释放两个按钮，能替我确认吗？", ids: ["payment-allocation", "assistant-help"], facts: ["本人申请或确认只释放本笔", "申请编号关联登记、冲销回执", "资金尚未释放", "正式提交由本人完成"] },
     { question: "原收款已冲销但流水仍占用，管理员怎么核对？", ids: ["payment-allocation"], facts: ["本物业可写管理员", "须有收款和冲销权限", "可单人纠正本人历史误录", "核对已冲销的企微收款占用", "查看释放影响", "整笔核销回原单须核对全部旧登记及等额冲销", "申请编号关联登记、冲销回执", "资金尚未释放", "确认只释放本笔", "逐笔授权退回原流水", "回执记经办账号", "重试或冲销时已释放均返原回执", "回执及欠款", "勿重复收款"] },
     { question: "把已冲销的房费改配给另一张订单，要查什么？内置助手和只用 Token 的智能体各能办哪一步？", ids: ["payment-allocation", "accounts-tokens"], facts: ["本物业可写管理员须有收款和冲销权限", "管理员Token另授释放权", "流水号、金额、目标订单号可逐笔释放并匹配", "目标单“收款”选同一流水", "刷新核对欠款、可分配余额", "释放和收款回执", "不提交业务"] },
     { question: "两张订单合付款已整笔记在另一单，这单能调0消除欠款吗？", ids: ["payment-allocation"], facts: ["按真实合同金额及份额分配", "串单勿调零或改免费/权益", "历史归属及已退房零价错误交管理员核对", "助手不承诺已修复"] },
@@ -104,6 +106,9 @@ describe("versioned employee operating knowledge", () => {
   scenarios.push({ question: "订单列表怎么切换搜索留存客户？", ids: ["retained-use"], facts: ["资金视图", "客户留存待用", "包含已处理历史"] });
   scenarios.push({ question: "有多单同名，我能让助手猜一个吗？", ids: ["assistant-help"], facts: ["重名请手选"] });
   scenarios.push({ question: "可以选多晚房态、生成维修核对并自动提交吗？", ids: ["assistant-help"], facts: ["选房态日期", "按需进入核对", "预览未生效", "正式提交由本人完成"] });
+  scenarios.push({ question: "岸岸帮我预订时停下了，怎么找缺项并继续？", ids: ["assistant-help"], facts: ["点岸岸头像", "按当前登录账号权限", "中断看对话原因", "点缺项定位", "补齐点“继续帮我”", "员工核对提交"] });
+  scenarios.push({ question: "点名的入口灰了，岸岸会怎么解释？", ids: ["assistant-help"], facts: ["中断看对话原因", "入口限制", "权限不足联系管理员"] });
+  scenarios.push({ question: "员工改会员产品或去服务号设置时权限不够，岸岸可以代办吗？", ids: ["assistant-help"], facts: ["按当前登录账号权限", "权限不足联系管理员"] });
   scenarios.push({ question: "截图能帮我续住吗，怎么中途停？", ids: ["assistant-help"], facts: ["单张原图", "测试识图", "缩略图", "帮我操作", "停止帮我操作", "继续帮我", "员工核对提交"] });
   scenarios.push({ question: "模型还在慢慢回答，超过一分钟会被停止吗？", ids: ["assistant-help"], facts: ["首响等待60秒", "连续60秒无有效进展才超时", "文字、思考、工具增量均可续期", "保活心跳不算", "持续响应无总时限", "停止即取消", "权限失效不触发备用"] });
   scenarios.push({ question: "把备用设为主用会停用旧主、让我重新对话吗？", ids: ["assistant-help"], facts: ["仅已启用的完整连接", "保留双方启用状态", "保留对话与上下文", "当前回答继续", "后续问题按新顺序", "保存连接配置仍使旧对话失效"] });
@@ -113,6 +118,10 @@ describe("versioned employee operating knowledge", () => {
   scenarios.push({ question: "AI 设置勾选就生效吗，刷新会丢掉修改吗？", ids: ["assistant-help"], facts: ["全局启停立即生效", "供应商勾选须保存", "刷新先确认放弃草稿/测试结果"] });
   scenarios.push({ question: "员工的停用入口在哪里，访问密钥复制失败怎么办？", ids: ["accounts-tokens"], facts: ["行内“更多”", "复制失败手动保存", "权限与轮换详情可展开"] });
   scenarios.push(
+    { question: "登记退款时订单刷新失败，要关闭重填吗？", ids: ["refunds"],
+      facts: ["临时读取失败，保留草稿", "等恢复再核对", "勿重复登记"] },
+    { question: "同事更正了住宿人，我刚才填的内容还能提交吗？", ids: ["historical-corrections"],
+      facts: ["旧草稿不能提交", "重新打开表单核对最新资料"] },
     { question: "网页能办理，为什么岸岸还提示缺权限？它可以自己开通吗？", ids: ["accounts-tokens"],
       facts: ["同角色网页和API共用业务规则", "能在网页办不代表Token已获授权", "岸岸按普通员工权限办理", "旧Token也不能管理密钥", "设置→智能体与外部访问"] },
     { question: "普通员工能核销整笔流水吗？用 API 办还要什么权限？", ids: ["payment-allocation"],

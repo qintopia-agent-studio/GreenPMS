@@ -773,14 +773,14 @@ export function MembershipRepairDialog({ view, summary, stays, loading, loadErro
         <div className="span-two"><strong>{view.member.full_name} · {card.product_name}</strong>
           <p className="muted compact">有效收款 {formatMinor(summary.paymentTotalMinor, card.currency)}，与成交价相差 {formatMinor(gap, card.currency)}。</p>
         </div>
-        <label className="span-two">原住宿订单<select data-copilot="draft" data-testid="membership-repair-stay" required value={selected?.order.id ?? ""} disabled={loading || reading || !candidates.length}
+        <label className="span-two">原住宿订单<select data-copilot="draft" data-testid="membership-repair-stay" aria-busy={loading || reading} required value={selected?.order.id ?? ""} disabled={loading || reading || !candidates.length}
           onChange={event => { setOrderId(event.target.value); setError(undefined); }}>
           <option value="">{loading ? "正在载入已退房住宿" : candidates.length ? "请选择要转入的原住宿" : "暂无匹配住宿"}</option>
           {candidates.map(item => <option key={item.order.id} value={item.order.id}>{stayOrderOptionLabel(item)} · {formatMinor(gap, card.currency)}</option>)}
         </select></label>
         <div className="span-two" aria-live="polite">
           {!!loadError && <InlineError context="read" error={loadError} title="历史住宿未能完整载入" />}
-          {!loading && !loadError && !candidates.length ? <p className="muted compact">当前未找到手机号、房型和金额匹配的已退房企微住宿。请核对原订单和主住人资料。</p> : null}
+          {!loading && !loadError && !candidates.length ? <p className="muted compact" data-copilot-blocker>当前未找到手机号、房型和金额匹配的已退房企微住宿。请核对原订单和主住人资料。</p> : null}
           {hasMore || loadError ? <button data-copilot="open" type="button" className="button button-secondary button-small" disabled={loading || reading} onClick={loadMore}>{loadError ? "重试载入住宿" : "载入更多历史住宿"}</button> : null}
           <InlineError context="read" error={error} title="暂时无法补办" />
         </div>
@@ -997,7 +997,7 @@ export function MemberCorrectionDialog({ propertyId, view, availableCommands, st
           <label className="span-two">错误会员订单<select data-copilot="draft" value={selectedErroneousMembershipOrderId} onChange={(event) => setErroneousMembershipOrderId(event.target.value)} required data-testid="erroneous-membership-order">
             {!activeOrders.length ? <option value="">没有可选择的有效会员订单</option> : activeOrders.map((summary) => <option key={summary.order.id} value={summary.order.id}>{membershipOrderOptionLabel(summary)}</option>)}
           </select></label>
-          <label className="span-two">对应历史住宿<select data-copilot="draft" value={selectedSourceStayOrderId} onChange={(event) => setSourceStayOrderId(event.target.value)} required disabled={stayOrdersLoading} data-testid="membership-reconversion-source-stay">
+          <label className="span-two">对应历史住宿<select data-copilot="draft" value={selectedSourceStayOrderId} onChange={(event) => setSourceStayOrderId(event.target.value)} required disabled={stayOrdersLoading} aria-busy={stayOrdersLoading} aria-invalid={sourceStayNotLoaded || undefined} data-testid="membership-reconversion-source-stay">
             {sourceStayNotLoaded ? <option value={selectedSourceStayOrderId}>原选住宿尚未载入，请载入更多或重新选择</option> : null}
             {!eligibleStays.length && stayOrdersLoading ? <option value="">正在载入已完成住宿</option> : !eligibleStays.length ? <option value="">{stayOrdersError ? "住宿尚未载入，请重试" : "没有身份一致的已完成企微住宿"}</option> : eligibleStays.map((candidate) => <option key={candidate.order.id} value={candidate.order.id}>{stayOrderOptionLabel(candidate)}</option>)}
           </select></label>
@@ -1480,6 +1480,8 @@ export function MembersPage() {
 
   function search(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    // Keep the button focusable during the lookup, but ignore clicks and Enter.
+    if (loadingList) return;
     setSelectedMemberId("");
     setTargetContractId(undefined);
     setTargetMembershipOrderId(undefined);
@@ -1678,7 +1680,7 @@ export function MembersPage() {
 
     <form className="member-search" role="search" aria-label="搜索会员" onSubmit={search}>
       <label htmlFor="member-search-query">搜索会员<input data-copilot="draft" id="member-search-query" value={searchInput} onChange={(event) => setSearchInput(event.target.value)} placeholder="昵称、姓名、手机号或微信号" data-testid="member-search-query" /></label>
-      <button data-copilot="search" className="button button-secondary" type="submit" disabled={loadingList}><Search aria-hidden="true" size={17} />搜索</button>
+      <button data-copilot="search" className="button button-secondary" type="submit" aria-disabled={loadingList}><Search aria-hidden="true" size={17} />搜索</button>
       {searchQuery ? <button data-copilot="open" className="button button-secondary" type="button" onClick={() => { setSearchInput(""); setSearchQuery(""); setSelectedMemberId(""); setTargetContractId(undefined); setTargetMembershipOrderId(undefined); }}>清除</button> : null}
     </form>
 

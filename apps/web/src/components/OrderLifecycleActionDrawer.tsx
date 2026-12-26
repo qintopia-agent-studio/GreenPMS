@@ -117,7 +117,7 @@ export function OrderLifecycleActionDrawer({
       {action === "REVOKE_CHECK_IN" ? <label className="lifecycle-unused-confirmation">
         <input
           type="checkbox"
-          checked={unusedRoomConfirmed}
+          aria-required="true" checked={unusedRoomConfirmed}
           onChange={(event) => { setUnusedRoomConfirmed(event.target.checked); setValidationError(undefined); }}
           disabled={writeBlocked}
           data-testid="unused-room-confirmed"

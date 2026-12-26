@@ -64,7 +64,8 @@ a {
   cursor: pointer;
 }
 
-button:disabled {
+button:disabled,
+button[aria-disabled="true"] {
   cursor: not-allowed;
   opacity: 0.52;
 }
@@ -220,7 +221,7 @@ textarea:focus-visible {
   color: var(--text);
 }
 
-.button-secondary:hover:not(:disabled) {
+.button-secondary:hover:not(:disabled, [aria-disabled="true"]) {
   background: var(--surface-muted);
   border-color: #929f96;
 }
@@ -2597,6 +2598,15 @@ thead .sticky-column {
   box-shadow: 0 -1px 0 var(--border);
 }
 
+/* Keep unfinished fields accessible. Pin the review action only once usable. */
+.room-status-write-drawer .guest-section > .full-width:disabled {
+  position: static;
+}
+
+.room-status-write-drawer .guest-section :is(input, select, textarea) {
+  scroll-margin-block-end: 64px;
+}
+
 body:has(.modal-mobile-fullscreen[open]) {
   overflow: hidden;
 }
@@ -4503,6 +4513,27 @@ pre {
 
   .page-heading-buttons .button {
     min-width: 44px;
+  }
+
+  .members-page > .page-heading-actions {
+    flex-wrap: wrap;
+    gap: 12px;
+  }
+
+  .members-page .page-heading-buttons {
+    max-width: 100%;
+    margin-inline-start: auto;
+  }
+
+  .members-page .page-heading-buttons .button {
+    flex-shrink: 0;
+    padding-inline: 8px;
+  }
+
+  .members-page .page-heading-buttons a.button {
+    flex-shrink: 1;
+    white-space: normal;
+    text-align: center;
   }
 
   .page-heading-actions > .button {

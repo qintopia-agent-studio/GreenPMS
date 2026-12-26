@@ -1,3 +1,4 @@
+import { paidQuotePolicyId } from "./quote-policy";
 import { expect, test, type APIRequestContext } from "@playwright/test";
 import { createDatabase } from "../../packages/db/src/database.ts";
 
@@ -42,7 +43,7 @@ test("cross-room upgrade retains the guest room and presents explicit consent, r
   const member = await command(page.request, "CREATE_MEMBER", { fullName: "跨房型升级合成客人", nickname: `跨房型-${testInfo.project.name}`, phone, wechat: "synthetic-cross-room" });
   const quoteResponse = await page.request.post("/api/v1/quotes", {
     headers: { "idempotency-key": crypto.randomUUID(), "x-correlation-id": crypto.randomUUID() },
-    data: { propertyId, inventoryUnitId: unit.id, stayType: "CUSTOM", arrivalDate: dateShift(-6), departureDate: dateShift(1), pricingPolicyVersionId: "policy_qintopia_public_2026_rev561_v1" }
+    data: { propertyId, inventoryUnitId: unit.id, stayType: "CUSTOM", arrivalDate: dateShift(-6), departureDate: dateShift(1), pricingPolicyVersionId: await paidQuotePolicyId(page.request, propertyId, dateShift(-6)) }
   });
   expect(quoteResponse.status(), await quoteResponse.text()).toBe(200);
   const { quote } = await quoteResponse.json();

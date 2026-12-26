@@ -101,6 +101,13 @@ export function OrderOccupantCorrectionDialog({
   phoneRequiredForStayMembershipUpgrade = false
 }: OrderOccupantCorrectionDialogProps) {
   const [baselineOccupant] = useState(() => occupant);
+  // A board revision can belong to another stay. Compare only the original
+  // occupant facts checked by the server, including a draft returned from review.
+  const prior = draft?.input.expectedPriorSnapshot;
+  const baseline = prior && typeof prior === "object" ? prior as Record<string, unknown> : baselineOccupant;
+  const changed = occupant.id !== baselineOccupant.id || occupant.nickname !== baseline.nickname
+    || occupant.fullName !== baseline.fullName || occupant.phone !== baseline.phone
+    || occupant.documentNumber !== baseline.documentNumber;
   const corrected = draft?.input.correctedSnapshot && typeof draft.input.correctedSnapshot === "object"
     ? draft.input.correctedSnapshot as Record<string, unknown>
     : undefined;
@@ -113,6 +120,7 @@ export function OrderOccupantCorrectionDialog({
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (changed) return;
     setValidationError(undefined);
     try {
       onSubmit(buildOrderOccupantCorrectionRequest(view, baselineOccupant, {
@@ -130,6 +138,7 @@ export function OrderOccupantCorrectionDialog({
   return (
     <Modal title="更正住宿人资料" onClose={onClose} footer={null}>
       <form data-copilot="review" className="modal-form" onSubmit={submit}>
+        {changed ? <p role="alert">住宿人资料已被其他人更正。草稿已保留，请核对最新资料后重新打开表单。</p> : null}
         <InlineError error={validationError} title="无法继续" />
         <div className="form-grid form-grid-two">
           <label>昵称<input data-copilot="draft" value={nickname} onChange={(event) => setNickname(event.target.value)} required maxLength={200} data-testid="occupant-correction-nickname" /></label>
@@ -141,7 +150,7 @@ export function OrderOccupantCorrectionDialog({
         </div>
         <div className="form-actions">
           <button type="button" className="button button-secondary" onClick={onClose}>取消</button>
-          <button data-copilot="review" type="submit" className="button button-primary">继续核对更正</button>
+          <button data-copilot="review" type="submit" className="button button-primary" disabled={changed}>继续核对更正</button>
         </div>
       </form>
     </Modal>

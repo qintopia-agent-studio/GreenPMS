@@ -1,20 +1,16 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
-import { execFile } from "node:child_process";
-import { promisify } from "node:util";
-import type { Stage7AcceptanceFixture } from "./setup-stage7-acceptance";
+import { prepareStage7Acceptance, type Stage7AcceptanceFixture } from "./setup-stage7-acceptance.ts";
 import { openQuickPopoverOrderDrawer } from "./quick-popover-helpers";
+
 const propertyId = "prop_qintopia_demo";
 let fixture: Stage7AcceptanceFixture;
-// Run domain fixture creation under tsx; Playwright's CommonJS loader cannot
-// execute the catalog's dynamic ESM imports used by the quote service.
+
 test.beforeAll(async ({}, workerInfo) => {
   if (workerInfo.project.name === "mobile") return;
-  const { stdout } = await promisify(execFile)(process.execPath, ["--import", "tsx", "--input-type=module", "-e", `
-    import fixtureModule from './tests/e2e/setup-stage7-acceptance.ts';
-    const fixture = await fixtureModule.prepareStage7Acceptance(process.env.E2E_DATABASE_URL ?? 'postgres://qintopia:qintopia@127.0.0.1:55432/qintopia_e2e', {reset: false, dayOffset: 1460});
-    process.stdout.write(JSON.stringify(fixture));
-  `], { cwd: process.cwd(), env: process.env, timeout: 120_000, maxBuffer: 10 * 1024 * 1024 });
-  fixture = JSON.parse(stdout);
+  fixture = await prepareStage7Acceptance(
+    process.env.E2E_DATABASE_URL ?? "postgres://qintopia:qintopia@127.0.0.1:55432/qintopia_e2e",
+    { reset: false, dayOffset: 1460 }
+  );
 });
 
 function roomStatusResponse(page: Page) {

@@ -655,10 +655,12 @@ test("a maintenance draft survives stale query conditions at 320px and resumes a
   try {
     await page.context().setOffline(true);
     await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
-    await expect(dialog.getByRole("alert").filter({ hasText: "草稿已保留，写入已暂停" })).toBeVisible();
-    await expect(dialog.getByText("日期和原因草稿仍保留", { exact: false })).toBeVisible();
+    const notice = dialog.getByTestId("room-status-stale-notice");
+    await expect(notice).toContainText("房态暂时未更新");
+    await expect(notice).toContainText("办理时会重新核对");
     await expect(reason).toHaveValue(businessReason);
-    await expect(submit).toBeDisabled();
+    await expect(submit).toBeEnabled();
+    await expect(page.getByTestId("confirm-command")).toHaveCount(0);
     await page.screenshot({ path: testInfo.outputPath("draft-preserved-stale-at-320px.png") });
 
     const cancel = dialog.getByRole("button", { name: "取消", exact: true });
@@ -681,10 +683,11 @@ test("a maintenance draft survives stale query conditions at 320px and resumes a
     await page.screenshot({ path: testInfo.outputPath("draft-preserved-stale-actions-at-320px.png") });
 
     await page.context().setOffline(false);
-    const recoveredPromise = roomStatusResponse(page);
-    await dialog.getByRole("button", { name: "重试刷新", exact: true }).click();
-    await recoveredPromise;
-    await expect(dialog.getByRole("alert").filter({ hasText: "草稿已保留，写入已暂停" })).toBeHidden();
+    const recovered = page.waitForResponse(response =>
+      new URL(response.url()).pathname.endsWith("/room-status/sync") && response.ok());
+    await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+    await recovered;
+    await expect(notice).toBeHidden();
     await expect(reason).toHaveValue(businessReason);
     await expect(submit).toBeEnabled();
 

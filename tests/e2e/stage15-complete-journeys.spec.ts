@@ -153,14 +153,17 @@ async function recordReferencedWecomRefund(
   await expect(form).toContainText("企业微信原路退回");
   await expect(form.getByTestId("transaction-reference")).toHaveCount(0);
   await form.getByTestId("fact-amount-yuan").fill(amountYuan);
+  const refundReference = transactionReference.replace("COLLECTION", "REFUND");
+  await form.getByRole("textbox", { name: "企业微信退款单号", exact: true }).fill(refundReference);
   await form.getByTestId("refund-reason").fill(`阶段 15 逐笔退回 ${transactionReference}`);
   await assertDraftSurvivesReadFailure(page, form, "refund-reason");
   await form.getByRole("button", { name: "下一步", exact: true }).click();
 
   const effect = page.getByTestId("command-effect");
   await expect(effect).toBeVisible({ timeout: 30_000 });
-  await expect(effect).toContainText("原路退回，沿用原收款交易单号");
-  await expect(effect).toContainText("已选择同订单原收款");
+  await expect(effect).toContainText("企业微信退款单号");
+  await expect(effect).toContainText(refundReference);
+  await expect(effect).toContainText("已关联本订单原始记录");
   await expect(effect).not.toContainText(forbiddenProtocol);
   await page.getByTestId("confirm-command").click();
   const receipt = page.getByTestId("command-receipt");
@@ -378,10 +381,12 @@ test("6.2 desktop ordinary WeCom order composes collections, in-house changes, r
   expect(secondCollection).toMatchObject({ amountMinor: secondCollectionMinor, method: "WECOM" });
   expect(refunds.find((refund) => refund.referencesFactId === firstCollection?.factId)).toMatchObject({
     amountMinor: firstRefundMinor,
+    refundReference: firstReference.replace("COLLECTION", "REFUND"),
     netEffectMinor: -firstRefundMinor
   });
   expect(refunds.find((refund) => refund.referencesFactId === secondCollection?.factId)).toMatchObject({
     amountMinor: secondRefundMinor,
+    refundReference: secondReference.replace("COLLECTION", "REFUND"),
     netEffectMinor: -secondRefundMinor
   });
   expect(refunds.every((refund) => refund.method === "WECOM" && refund.transactionReference === null)).toBe(true);

@@ -215,7 +215,7 @@ export function InlineError({ error, title = "操作未完成", hideTechnicalDet
     ? errorMessage(error)
     : businessErrorMessage(error);
   return (
-    <div className="inline-error" role="alert" tabIndex={-1}>
+    <div className="inline-error" role="alert" tabIndex={-1} data-copilot-error={!!apiError || error instanceof TypeError || undefined}>
       <AlertCircle aria-hidden="true" size={18} />
       <div>
         <strong>{title}</strong>
@@ -230,9 +230,9 @@ export function InlineError({ error, title = "操作未完成", hideTechnicalDet
   );
 }
 
-export function EmptyState({ title, detail }: { title: string; detail: string }) {
+export function EmptyState({ title, detail, restricted }: { title: string; detail: string; restricted?: boolean }) {
   return (
-    <div className="empty-state">
+    <div className="empty-state" data-copilot-restriction={restricted || undefined}>
       <strong>{title}</strong>
       <p>{detail}</p>
     </div>
@@ -248,12 +248,15 @@ export function LoadingBlock({ label = "正在加载" }: { label?: string }) {
   );
 }
 
-export function CommandResultNotice({ message, onDismiss }: { message: string | undefined; onDismiss: () => void }) {
+export function CommandResultNotice({ message, onDismiss, phase }: {
+  message: string | undefined; onDismiss: () => void; phase?: "loading" | "blocked" | undefined
+}) {
   if (!message) return null;
-  const warning = message.includes("未写入") || message.includes("未执行") || message.includes("刷新失败");
+  const warning = phase === "blocked" || message.includes("未写入") || message.includes("未执行") || message.includes("刷新失败");
   return (
-    <div className={`command-result-notice${warning ? " is-warning" : ""}`} role="status" aria-live="polite" tabIndex={-1} data-testid="command-result-notice">
-      {warning ? <AlertCircle aria-hidden="true" size={18} /> : <Check aria-hidden="true" size={18} />}
+    <div className={`command-result-notice${warning ? " is-warning" : ""}`} role={phase === "blocked" ? "alert" : "status"}
+      aria-live="polite" aria-busy={phase === "loading"} tabIndex={-1} data-testid="command-result-notice">
+      {phase === "loading" ? <LoaderCircle className="spin" aria-hidden="true" size={18} /> : warning ? <AlertCircle aria-hidden="true" size={18} /> : <Check aria-hidden="true" size={18} />}
       <span>{message}</span>
       <button type="button" className="icon-button" onClick={onDismiss} aria-label="关闭操作结果提示" title="关闭">
         <X aria-hidden="true" size={16} />
@@ -345,6 +348,9 @@ export function Modal({ title, onClose, children, footer, size = "default", clos
       });
     }
     return () => {
+      // Layout cleanup runs before removal. Release the native modal first,
+      // otherwise the previous dialog (and its trigger) is still inert.
+      if (dialog?.open && modal) dialog.close();
       if (previousFocus?.isConnected) previousFocus.focus();
       else {
         const fallback = document.querySelector<HTMLElement>("[data-testid='command-result-notice'], main h1, h1");

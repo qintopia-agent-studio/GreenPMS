@@ -28,7 +28,9 @@ for (const delay of [2_000, 4_500, 8_000]) {
     await expect.poll(() => completed, { timeout: 20_000 }).toBeGreaterThanOrEqual(2);
     expect(maximum).toBe(1);
     await page.getByRole("link", { name: "返回订单", exact: true }).click();
-    await expect(page).toHaveURL(/\/orders$/);
+    // OrdersPage normalizes the initially bare route to the active property.
+    await expect(page).toHaveURL("/orders?propertyId=prop_qintopia_demo");
+    await expect(page.getByRole("heading", { name: "订单", level: 1, exact: true })).toBeVisible();
     await expect(page.getByRole("heading", { name: fixture.conversion.nickname, exact: true })).toHaveCount(0);
   });
 }
@@ -117,12 +119,12 @@ test("F05: 403 and 503 are distinct from expiry and an empty list", async ({ pag
   let status = 403;
   await page.route("**/api/v1/orders?*", (route) => route.fulfill({ status, json: { code: "READ_FAILED", message: "读取暂时失败" } }));
   await page.getByRole("link", { name: "返回订单", exact: true }).click();
-  await expect(page.getByText("当前账号权限不足，无法访问此内容或执行此操作", { exact: true })).toBeVisible();
+  await expect(page.getByText("当前账号没有查看权限，请联系管理员核对权限。", { exact: true })).toBeVisible();
   await expect(page.getByText("没有匹配订单", { exact: true })).toHaveCount(0);
   await expect(page.getByTestId("login-submit")).toHaveCount(0);
   status = 503;
   await page.getByRole("button", { name: "刷新", exact: true }).click();
-  await expect(page.getByText("读取暂时失败", { exact: true })).toBeVisible();
+  await expect(page.getByText("暂时无法读取数据，请稍后刷新重试。", { exact: true })).toBeVisible();
   await expect(page.getByText("READ_FAILED: 读取暂时失败", { exact: true })).toHaveCount(0);
   await expect(page.getByText("没有匹配订单", { exact: true })).toHaveCount(0);
 });
@@ -197,62 +199,110 @@ test("F04: corrected nickname, name and phone find the same order across detail,
   await expect(page.locator(".queue-row").filter({ hasText: "更正后的旅人" })).toHaveCount(1);
 });
 
+const fullBoard = "**/api/v1/properties/*/room-status?*";
+const lightCheck = "**/api/v1/properties/*/room-status/sync";
+
+async function checkForChanges(page: Page, status = 200) {
+  const response = page.waitForResponse(lightCheck);
+  await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+  expect((await response).status()).toBe(status);
+}
+
+// Advance only the version hint so the client requests the actual board again.
+async function signalNewRevision(page: Page) {
+  await page.route(lightCheck, async route => {
+    const response = await route.fetch();
+    const sync = await response.json();
+    await route.fulfill({ response, json: { ...sync, revision: String(BigInt(sync.revision) + 1n) } });
+  }, { times: 1 });
+  await checkForChanges(page);
+}
+
 for (const delay of [2_100, 8_000]) {
-  test(`F02: ${delay}ms room status remains visible with timestamp, bounded retries and closed writes, then recovers`, async ({ page }, testInfo) => {
+  test(`F02: ${delay}ms room status stays usable; incomplete data blocks writes until a valid retry`, async ({ page }, testInfo) => {
+    const mobile = testInfo.project.name === "mobile";
+    const create = page.getByRole("button", { name: mobile ? "新建住宿或锁房" : "新建住宿", exact: true });
     await page.request.post("/api/v1/auth/login", { data: fixture.operator });
-    let slow = true; let calls = 0; let active = 0; let maximum = 0;
-    await page.route("**/api/v1/properties/*/room-status?*", async (route) => {
-      calls += 1; active += 1; maximum = Math.max(maximum, active);
+    let calls = 0, active = 0, maximum = 0;
+    await page.route(fullBoard, async route => {
+      const call = ++calls;
+      maximum = Math.max(maximum, ++active);
       try {
         const response = await route.fetch();
-        if (slow) await new Promise((resolve) => setTimeout(resolve, delay));
-        await route.fulfill({ response });
+        if (call <= 2) await new Promise(resolve => setTimeout(resolve, delay));
+        if (call === 2) {
+          await route.fulfill({ response, json: { ...await response.json(), projectionState: "PARTIAL" } });
+        } else {
+          await route.fulfill({ response });
+        }
       } finally { active -= 1; }
     });
     await page.goto("/");
     const notice = page.getByTestId("room-status-stale-notice");
-    await expect(notice).toContainText("仅供查看", { timeout: 30_000 });
+    const board = page.locator(mobile ? ".room-status-mobile" : "[data-room-status-cell]");
+    await expect(board.first()).toBeVisible({ timeout: 30_000 });
+    await expect(create).toBeEnabled();
+    await expect(notice).toBeHidden();
+    await checkForChanges(page);
+    expect(calls).toBe(1);
+
+    await signalNewRevision(page);
+    await expect(notice).toContainText("部分房态资料待核对", { timeout: 30_000 });
     await expect(notice.locator("time")).toHaveAttribute("datetime", /T/);
-    if (testInfo.project.name === "mobile") await expect(page.locator(".room-status-mobile")).toBeVisible();
-    else expect(await page.locator("[data-room-status-cell]").count()).toBeGreaterThan(0);
-    if (testInfo.project.name === "mobile") await expect(page.getByRole("button", { name: "新建住宿或锁房" })).toHaveCount(0);
-    await expect(notice.getByRole("button", { name: "重试刷新", exact: true })).toBeVisible({ timeout: 40_000 });
-    expect(calls).toBe(3); expect(maximum).toBe(1);
-    await page.waitForTimeout(4_500);
-    expect(calls).toBe(3);
-    slow = false;
-    await notice.getByRole("button", { name: "重试刷新", exact: true }).click();
+    await expect(board.first()).toBeVisible();
+    if (mobile) await expect(create).toHaveCount(0);
+    else await expect(create).toBeDisabled();
+    expect(calls).toBe(2);
+    await notice.getByRole("button", { name: "立即重试房态", exact: true }).click();
     await expect(notice).toBeHidden({ timeout: 15_000 });
-    if (testInfo.project.name === "mobile") await expect(page.locator(".room-status-mobile")).toBeVisible();
-    else expect(await page.locator("[data-room-status-cell]").count()).toBeGreaterThan(0);
-    if (testInfo.project.name === "mobile") await expect(page.getByRole("button", { name: "新建住宿或锁房" })).toBeVisible();
+    await expect(board.first()).toBeVisible();
+    await expect(create).toBeEnabled();
+    expect(calls).toBe(3);
+    expect(maximum).toBe(1);
   });
 }
 
-test("F02: repeated read failures preserve the board; recovery reopens writes and permission denial clears it", async ({ page }, testInfo) => {
+test("F02: repeated read failures preserve the board, retries stop, and permission denial clears it", async ({ page }, testInfo) => {
   await page.request.post("/api/v1/auth/login", { data: fixture.operator });
+  await page.clock.install();
   await page.goto("/");
-  const displayedBoard = page.locator(testInfo.project.name === "mobile" ? ".room-status-mobile" : "[data-room-status-cell]");
-  await expect.poll(() => displayedBoard.count(), { timeout: 30_000 }).toBeGreaterThan(0);
-  let status = 503;
-  await page.route("**/api/v1/properties/*/room-status?*", async (route) => {
-    if (status === 200) return route.continue();
-    return route.fulfill({ status, json: { code: "READ_FAILURE", message: "房态读取失败" } });
+  const mobile = testInfo.project.name === "mobile";
+  const board = page.locator(mobile ? ".room-status-mobile" : "[data-room-status-cell]");
+  const create = page.getByRole("button", { name: mobile ? "新建住宿或锁房" : "新建住宿", exact: true });
+  await expect(board.first()).toBeVisible({ timeout: 30_000 });
+  const cells = await board.count();
+  let failures = 0;
+  await page.route(fullBoard, route => {
+    failures += 1;
+    return route.fulfill({ status: 503, json: { code: "UNAVAILABLE", message: "房态读取失败" } });
   });
+  await signalNewRevision(page);
   const notice = page.getByTestId("room-status-stale-notice");
-  await expect(notice.getByRole("button", { name: "重试刷新", exact: true })).toBeVisible({ timeout: 10_000 });
-  const cells = await displayedBoard.count();
-  for (let attempt = 0; attempt < 2; attempt += 1) {
-    const response = page.waitForResponse((response) => response.url().includes("/room-status?") && response.status() === 503);
-    await notice.getByRole("button", { name: "重试刷新", exact: true }).click();
-    await response;
-    expect(await displayedBoard.count()).toBe(cells);
+  await expect(notice).toContainText("可以继续查看和填写");
+  await expect(notice.locator("time")).toHaveAttribute("datetime", /T/);
+  // One failed request and three automatic retries. Keep periodic checks
+  // offline too, so no successful sync can clear the failure early.
+  await page.route(lightCheck, route => route.fulfill({ status: 503, json: { code: "UNAVAILABLE" } }));
+  for (const [index, delay] of [1_000, 2_000, 4_000].entries()) {
+    const retry = page.waitForResponse(fullBoard);
+    await page.clock.fastForward(delay + 50);
+    expect((await retry).status()).toBe(503);
+    await expect(notice).toContainText("可以继续查看和填写");
+    await expect(board).toHaveCount(cells);
+    expect(failures).toBe(index + 2);
   }
-  status = 200;
-  await notice.getByRole("button", { name: "重试刷新", exact: true }).click();
-  await expect(notice).toBeHidden({ timeout: 15_000 });
-  status = 403;
-  await expect(page.getByText("无权查看当前物业房态", { exact: true })).toBeVisible({ timeout: 10_000 });
-  await expect(page.locator("[data-room-status-cell]")).toHaveCount(0);
-  await expect(page.getByRole("button", { name: "新建住宿或锁房" })).toHaveCount(0);
+  await page.clock.fastForward(8_500);
+  await expect(create).toBeEnabled();
+  expect(failures).toBe(4);
+
+  await page.unroute(lightCheck);
+  await checkForChanges(page);
+  await expect(notice).toBeHidden();
+  await expect(board).toHaveCount(cells);
+  await expect(create).toBeEnabled();
+  await page.route(lightCheck, route => route.fulfill({ status: 403, json: { code: "FORBIDDEN" } }));
+  await checkForChanges(page, 403);
+  await expect(page.getByText("无权查看当前物业房态", { exact: true })).toBeVisible();
+  await expect(board).toHaveCount(0);
+  await expect(create).toHaveCount(0);
 });

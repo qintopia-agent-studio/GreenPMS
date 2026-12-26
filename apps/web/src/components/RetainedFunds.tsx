@@ -11,7 +11,7 @@ import { ExternalPaymentPicker } from './ExternalPaymentPicker';
 const titles: Record<RetainedFundsCommandType, string> = {
   RETAIN_ORDER_FUNDS: '登记客户留存', APPLY_RETAINED_FUNDS: '使用客户留存款', RELEASE_RETAINED_FUNDS: '解除留存', REFUND_RETAINED_FUNDS: '登记留存款实际退款'
 };
-export function RetainedFundsList({propertyId, onChoose, orderId, refreshKey, toolbarEnd}: {propertyId: string; onChoose?: (item: RetainedFundItem) => void; orderId?: string; refreshKey?: unknown; toolbarEnd?: ReactNode}) {
+export function RetainedFundsList({propertyId, onChoose, orderId, refreshKey, toolbarEnd, needsChoice}: {propertyId: string; needsChoice?: boolean; onChoose?: (item: RetainedFundItem) => void; orderId?: string; refreshKey?: unknown; toolbarEnd?: ReactNode}) {
   const [query, setQuery] = useState('');
   const [all, setAll] = useState(false);
   const [cursor, setCursor] = useState('');
@@ -37,7 +37,7 @@ export function RetainedFundsList({propertyId, onChoose, orderId, refreshKey, to
     <div className={toolbarEnd ? "list-toolbar orders-filter-toolbar retained-funds-toolbar" : undefined}>
       <label className={toolbarEnd ? "search-control" : "retained-funds-search"}>
         {toolbarEnd ? <span className="sr-only">搜索客户 / 联系方式 / 来源订单</span> : '搜索客户 / 联系方式 / 来源订单'}
-        <input data-copilot="draft" type="search" value={query} onChange={e => {setQuery(e.target.value); setCursor('');}} maxLength={200} placeholder={toolbarEnd ? "客户、联系方式或来源订单" : undefined}/>
+        <input data-copilot="draft" data-copilot-missing={needsChoice ? "用于本单的客户留存款" : undefined} type="search" value={query} onChange={e => {setQuery(e.target.value); setCursor('');}} maxLength={200} placeholder={toolbarEnd ? "客户、联系方式或来源订单" : undefined}/>
       </label>
       {toolbarEnd}
     </div>
@@ -98,13 +98,13 @@ function RetainedFundsDialog({action, view, retained, item, blocked, onClose, on
       ...(action === 'APPLY_RETAINED_FUNDS' ? {authorizationNote:note.trim()} : action === 'RETAIN_ORDER_FUNDS' ? {} : {note:note.trim()}),
       ...(action === 'REFUND_RETAINED_FUNDS' ? {externalPaymentBillId:billId,refundReference:reference} : {})}, initialReason:{code:action,note:note.trim()}});
   }}><InlineError error={error}/>
-    {action === 'APPLY_RETAINED_FUNDS' ? <RetainedFundsList propertyId={view.order.property_id} onChoose={f => {setChosen(f); setAmount(collectionAmountMinorToYuanInput(f.remainingMinor)); setVerified(false);}}/> : null}
+    {action === 'APPLY_RETAINED_FUNDS' ? <RetainedFundsList propertyId={view.order.property_id} needsChoice={!chosen} onChoose={f => {setChosen(f); setAmount(collectionAmountMinorToYuanInput(f.remainingMinor)); setVerified(false);}}/> : null}
     {chosen ? <p>归属客户：{chosen.ownerName} · {chosen.ownerContact} · 来源订单 {chosen.sourceOrderId}</p> : null}
-    {action === 'RETAIN_ORDER_FUNDS' ? <><label>可留存原资金<select data-copilot="draft" value={factId} onChange={e => {setFactId(e.target.value);setAmount('');}}>{sources.map(f => <option key={f.fact_id} value={f.fact_id}>{f.transaction_reference ?? f.fact_id} · 可用 {formatMinor(unreservedSourceMinor(view.collectionFacts,f,retained),'CNY')}</option>)}</select></label><label>款项归属客户<input data-copilot="draft" value={name} onChange={e=>setName(e.target.value)} maxLength={100}/></label><label>联系方式 / 核验依据<input data-copilot="draft" value={contact} onChange={e=>setContact(e.target.value)} maxLength={200}/></label></> : null}
+    {action === 'RETAIN_ORDER_FUNDS' ? <><label>可留存原资金<select data-copilot="draft" aria-required="true" value={factId} onChange={e => {setFactId(e.target.value);setAmount('');}}>{sources.map(f => <option key={f.fact_id} value={f.fact_id}>{f.transaction_reference ?? f.fact_id} · 可用 {formatMinor(unreservedSourceMinor(view.collectionFacts,f,retained),'CNY')}</option>)}</select></label><label>款项归属客户<input data-copilot="draft" aria-required="true" value={name} onChange={e=>setName(e.target.value)} maxLength={100}/></label><label>联系方式 / 核验依据<input data-copilot="draft" aria-required="true" value={contact} onChange={e=>setContact(e.target.value)} maxLength={200}/></label></> : null}
     {action === 'REFUND_RETAINED_FUNDS' && chosen ? <ExternalPaymentPicker allocationMode propertyId={view.order.property_id} kind="REFUND" originalCollectionFactId={chosen.sourceFactId} value={reference} onChange={(r,f)=>{setReference(r);setBillId(f?.id ?? '');setRefundAvailable(f && 'remainingMinor' in f ? f.remainingMinor : 0);}}/> : null}
-    <label>本次金额（元）<input data-copilot="draft" inputMode="decimal" value={amount} onChange={e=>setAmount(e.target.value)}/></label><small>本次上限 {formatMinor(maximum,'CNY')}；确认时重新校验。</small>
-    <label>{action === 'APPLY_RETAINED_FUNDS' ? '使用授权说明（代订须记录款项归属人授权）' : '客户确认说明 / 处理原因'}<textarea data-copilot="draft" value={note} onChange={e=>setNote(e.target.value)} maxLength={1000}/></label>
-    <label className="retained-funds-check"><input type="checkbox" checked={verified} onChange={e=>setVerified(e.target.checked)}/>已核实款项归属及客户意向，不以姓名或付款昵称自动认定</label>
+    <label>本次金额（元）<input data-copilot="draft" inputMode="decimal" aria-required="true" value={amount} onChange={e=>setAmount(e.target.value)}/></label><small>本次上限 {formatMinor(maximum,'CNY')}；确认时重新校验。</small>
+    <label>{action === 'APPLY_RETAINED_FUNDS' ? '使用授权说明（代订须记录款项归属人授权）' : '客户确认说明 / 处理原因'}<textarea data-copilot="draft" aria-required="true" value={note} onChange={e=>setNote(e.target.value)} maxLength={1000}/></label>
+    <label className="retained-funds-check"><input type="checkbox" aria-required="true" checked={verified} onChange={e=>setVerified(e.target.checked)}/>已核实款项归属及客户意向，不以姓名或付款昵称自动认定</label>
     <div className="form-actions"><button type="button" onClick={onClose}>取消</button><button data-copilot="review" className="button button-primary" disabled={blocked} type="submit">继续核对</button></div>
   </form></Modal>;
 }

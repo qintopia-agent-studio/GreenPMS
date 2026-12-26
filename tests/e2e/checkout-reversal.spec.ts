@@ -1,3 +1,5 @@
+import { paidQuotePolicyId } from "./quote-policy";
+import type { RoomStatusBoardDto } from "@qintopia/contracts";
 import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
 
 const propertyId = "prop_qintopia_demo";
@@ -30,9 +32,27 @@ async function command(request: APIRequestContext, commandType: string, input: R
   expect(receipt.businessCommitted, JSON.stringify(receipt)).toBe(true);
   return receipt.result as Record<string, unknown>;
 }
-async function setupOrder(request: APIRequestContext, inventoryUnitId: string, conversionPhone?: string) {
+async function setupOrder(request: APIRequestContext, preferredUnitId: string, conversionPhone?: string) {
+  // Released nights can be bookable today but still have completed history.
+  // A backfill needs a room free of both historical and current stays.
+  const arrivalDate = shiftDate(-2), departureDate = shiftDate(4);
+  const query = new URLSearchParams({ arrivalDate, departureDate, unitKind: "ROOM", pageSize: "200" });
+  const responseBoard = await request.get(`/api/v1/properties/${propertyId}/room-status?${query}`);
+  expect(responseBoard.status(), await responseBoard.text()).toBe(200);
+  const { rooms, dates, page, businessDate } = await responseBoard.json() as RoomStatusBoardDto;
+  expect(page.totalPages, "all synthetic rooms fit on one page").toBe(1);
+  const preferred = rooms.find(unit => unit.id === preferredUnitId);
+  const empty = rooms.filter(unit => unit.active && unit.days.length === dates.length
+    && unit.days.every(day => day.serviceDate < businessDate
+      ? day.status === "AVAILABLE" && !day.intervalIds.length && !day.conflicts.length
+      : day.available));
+  const room = empty.find(unit => unit.id === preferredUnitId)
+    ?? empty.find(unit => unit.roomTypeCode === preferred?.roomTypeCode)
+    ?? (!conversionPhone ? empty[0] : undefined);
+  expect(room, "available room eligible for the complete restored stay").toBeDefined();
+  const inventoryUnitId = room!.id;
   const response = await request.post("/api/v1/quotes", { headers: { "idempotency-key": crypto.randomUUID(), "x-correlation-id": crypto.randomUUID() }, data: { propertyId, inventoryUnitId, stayType: "TRANSIENT",
-    arrivalDate: shiftDate(-2), departureDate: shiftDate(4), pricingPolicyVersionId: "policy_qintopia_public_2026_rev561_v1" } });
+    arrivalDate, departureDate, pricingPolicyVersionId: await paidQuotePolicyId(request, propertyId, arrivalDate) } });
   expect(response.status(), await response.text()).toBe(200);
   const { quote } = await response.json();
   const created = await command(request, "CREATE_ORDER", { quoteId: quote.quoteId,

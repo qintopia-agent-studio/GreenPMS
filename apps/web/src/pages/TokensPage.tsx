@@ -390,7 +390,7 @@ function TokenSecretDialog({ operation, token, accessGrant, targets, callerAllow
           <SecretValue value={secret} />
           <label className="token-saved-confirmation"><input type="checkbox" checked={saved} onChange={(event) => setSaved(event.target.checked)} required /><span>我已安全保存一次性访问密钥；关闭后服务端无法找回。</span></label>
         </div>
-        <div className="form-actions"><button type="button" className="button button-secondary" onClick={onClose}>取消</button><button type="submit" className="button button-primary" disabled={!saved}>下一步</button></div>
+        <div className="form-actions"><button type="button" className="button button-secondary" onClick={onClose}>取消</button><button type="submit" data-copilot-human className="button button-primary" disabled={!saved}>下一步</button></div>
       </form>
     </Modal>
   );
@@ -611,7 +611,7 @@ export function TokensPage() {
       </section> : null}
       {retainedTokenSecret && !command ? <RetainedSecretPanel secret={retainedTokenSecret} onClear={() => setRetainedTokenSecret(undefined)} {...(retainedRecoverable ? { onRecover: recoverRetainedSecret } : {})} /> : null}
       {pendingTokenCommand && !command ? <PendingTokenCommandPanel pending={pendingTokenCommand} {...(pendingRecoverable ? { onRecover: recoverPendingTokenCommand } : {})} onClear={() => setPendingTokenCommand(undefined)} /> : null}
-      {!canManage ? <div className="token-readonly-notice"><ShieldOff aria-hidden="true" size={18} /><p>当前账号没有管理本物业访问密钥的权限，请联系管理员。</p></div> : null}
+      {!canManage ? <div className="token-readonly-notice" data-copilot-restriction><ShieldOff aria-hidden="true" size={18} /><p>当前账号没有管理本物业访问密钥的权限，请联系管理员。</p></div> : null}
 
       <section className="token-principal-band" aria-label="访问密钥与权限汇总">
         <div><span>当前工作人员</span><strong>{principal.displayName}</strong></div>

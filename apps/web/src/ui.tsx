@@ -7427,7 +7427,7 @@ export function CommandDialog({
           {["MANAGE_ROOM_CATALOG", "MANAGE_MEMBERSHIP_CATALOG"].includes(request.commandType) ? <section className="reason-section" aria-labelledby="catalog-reason-heading">
             <h3 id="catalog-reason-heading">修改原因</h3>
             <label>填写后保留在修改记录中
-              <textarea data-copilot="draft" value={reasonNote} onChange={(event) => setReasonNote(event.target.value)} required maxLength={500} rows={2} data-testid="reason-note" />
+              <textarea aria-label="修改原因" data-copilot="draft" value={reasonNote} onChange={(event) => setReasonNote(event.target.value)} required maxLength={500} rows={2} data-testid="reason-note" />
             </label>
           </section> : null}
           {!businessFacing ? <section className="reason-section" aria-labelledby="reason-heading">
@@ -7441,7 +7441,7 @@ export function CommandDialog({
             <h3 id="fulfillment-reason-heading">{lodgingFulfillment ? "办理备注" : "办理原因"}</h3>
             <div className="form-grid">
               <label className="span-two">{lodgingFulfillment ? "办理备注（选填）" : "填写后会记录在本次变更历史中"}
-                <textarea data-copilot="draft" value={reasonNote} onChange={(event) => setReasonNote(event.target.value)} required={!lodgingFulfillment} maxLength={1000} rows={2} placeholder={lodgingFulfillment ? "可补充本次办理情况" : "记录本次人工确认依据"} data-testid="reason-note" />
+                <textarea aria-label={lodgingFulfillment ? "办理备注（选填）" : "办理原因"} data-copilot="draft" value={reasonNote} onChange={(event) => setReasonNote(event.target.value)} required={!lodgingFulfillment} maxLength={1000} rows={2} placeholder={lodgingFulfillment ? "可补充本次办理情况" : "记录本次人工确认依据"} data-testid="reason-note" />
               </label>
             </div>
           </section> : null}

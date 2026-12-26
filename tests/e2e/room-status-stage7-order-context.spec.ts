@@ -129,13 +129,24 @@ async function showFixtureRange(page: Page, options: { clipped?: boolean; nights
   if (mobile) {
     await expect(mobileRangeToggle).toBeVisible();
     await mobileRangeToggle.click();
-    const departureResponse = roomStatusResponse(page);
-    await page.getByTestId("departure-date").fill(rangeEnd);
-    await departureResponse;
   }
-  const arrivalResponse = roomStatusResponse(page);
-  await page.getByTestId("arrival-date").fill(rangeStart);
-  await arrivalResponse;
+  // Changing the mobile start shifts the end by the current number of nights.
+  // Moving the end first would temporarily request a range spanning years.
+  const arrival = page.getByTestId("arrival-date");
+  if (await arrival.inputValue() !== rangeStart) {
+    const arrivalResponse = roomStatusResponse(page);
+    await arrival.fill(rangeStart);
+    await arrivalResponse;
+  }
+  if (mobile) {
+    const departure = page.getByTestId("departure-date");
+    if (await departure.inputValue() !== rangeEnd) {
+      const departureResponse = roomStatusResponse(page);
+      await departure.fill(rangeEnd);
+      await departureResponse;
+    }
+    await expect(departure).toHaveValue(rangeEnd);
+  }
   const boardRange = page.getByTestId("room-status-board-range");
   if (await boardRange.count()) {
     await expect(boardRange).toHaveAttribute("data-range-arrival", rangeStart);
@@ -189,7 +200,26 @@ test.beforeAll(async ({}, workerInfo) => {
 });
 
 test("whole-room cells open the exact order and adjacent same-nickname orders never merge", async ({ page }, testInfo) => {
-  test.skip(!isDesktopProject(testInfo), "desktop-only Stage 7 order context coverage");
+  if (isMobileProject(testInfo)) {
+    await loginMobile(page);
+    await showFixtureRange(page);
+    for (const stay of [fixture.wholeRoom, ...fixture.adjacentSameNickname]) {
+      const rows = page.locator(".room-status-mobile-occupancies li")
+        .filter({ has: page.getByText(stay.room, { exact: true }) });
+      const guests = "nicknames" in stay ? stay.nicknames : [stay.nickname];
+      for (const guest of guests) await expect(rows.first()).toContainText(guest);
+      const read = orderResponse(page, stay.orderId);
+      await rows.first().getByRole("button", { name: "查看订单信息", exact: true }).click();
+      const order = await (await read).json();
+      expect(order.order.id).toBe(stay.orderId);
+      const context = orderContext(page, stay.orderId);
+      await expect(page.locator(".room-status-order-context:visible")).toHaveCount(1);
+      for (const guest of guests) await expect(context).toContainText(guest);
+      await expect(context).not.toContainText(stay.orderId);
+      await closeOrderContext(context);
+    }
+    return;
+  }
   await page.setViewportSize({ width: 1440, height: 900 });
   await login(page);
   await showFixtureRange(page);
@@ -375,11 +405,13 @@ test("moving the selected Stay in room status restores it on the latest room", a
   await expect(roomCell(page, fixture.movedStay.toRoomId, selectedDate)).not.toHaveClass(/is-stay-selected/);
   await expect(roomCell(page, fixture.movedStay.fromRoomId, fixture.dates.arrivalDate)).toHaveClass(/is-stay-selected/);
   await expect(roomCell(page, fixture.movedStay.fromRoomId, selectedDate)).toHaveClass(/is-stay-selected/);
-  await expect(roomCell(page, fixture.movedStay.fromRoomId, selectedDate)).toBeFocused();
+
   for (const otherOrder of fixture.adjacentSameNickname) {
     await expect(roomCell(page, otherOrder.roomId, fixture.dates.arrivalDate)).not.toHaveClass(/is-stay-selected/);
     await expect(restoredContext).not.toContainText(otherOrder.orderId);
   }
+  await closeOrderContext(restoredContext);
+  await expect(roomCell(page, fixture.movedStay.fromRoomId, selectedDate)).toBeFocused();
 });
 
 test("READ order context keeps navigation but exposes no business write entry", async ({ page }, testInfo) => {
@@ -623,8 +655,15 @@ test("an external occupant correction refreshes the open context and remains vis
   await Promise.all([refreshedBoard, refreshedOrder]);
   await expect(context).toContainText("秋实");
   await expect(roomCell(page, fixture.splitBed.bedBId, fixture.dates.arrivalDate)).toHaveAccessibleName(/秋实/);
+  await expect(staleDialog.getByRole("alert")).toContainText("住宿人资料已被其他人更正");
+  await expect(page.getByTestId("occupant-correction-nickname")).toHaveValue("旧表单昵称");
+  await expect(staleDialog.getByRole("button", { name: "继续核对更正" })).toBeDisabled();
+  await staleDialog.getByRole("button", { name: "取消", exact: true }).click();
   await expect(staleDialog).toBeHidden();
-  await expect(page.getByRole("alert").filter({ hasText: "原更正表单已关闭" })).toBeVisible();
+  await context.getByRole("button", { name: "更正资料", exact: true }).click();
+  await expect(page.getByTestId("occupant-correction-nickname")).toHaveValue("秋实");
+  await expect(staleDialog.getByRole("button", { name: "继续核对更正" })).toBeEnabled();
+  await staleDialog.getByRole("button", { name: "取消", exact: true }).click();
 
   const correctionAmendment = context.getByRole("region", { name: "资料更正记录", exact: true }).getByRole("listitem")
     .filter({ hasText: "另一位操作员核对后更正" });
@@ -688,10 +727,8 @@ test("desktop drawer geometry, explicit-close focus, and full-order return prese
       fixture.dates.arrivalDate,
       fixture.wholeRoom.orderId
     );
-    const workspaceWidth = await page.locator(".room-status-workspace").evaluate((element) => element.getBoundingClientRect().width);
-    const drawer = page.locator("dialog.modal-drawer");
-    if (viewport.width <= 1366 || workspaceWidth < 1240) await expect(drawer).toBeVisible();
-    else await expect(drawer).toHaveCount(0);
+    const drawer = orderDrawer(page);
+    await expect(drawer).toBeVisible();
 
     const geometry = await page.evaluate(() => {
       const scroll = document.querySelector<HTMLElement>(".room-status-grid-scroll");
@@ -715,33 +752,30 @@ test("desktop drawer geometry, explicit-close focus, and full-order return prese
     expect(geometry!.scrollWidth).toBeLessThanOrEqual(geometry!.clientWidth + 1);
     expect(geometry!.visibleRows).toBeGreaterThanOrEqual(4);
 
-    if (await drawer.count()) {
-      expect(geometry!.drawerBox).not.toBeNull();
-      expect(geometry!.drawerBox!.top).toBeCloseTo(0, 0);
-      expect(geometry!.drawerBox!.right).toBeCloseTo(geometry!.clientWidth, 0);
-      expect(geometry!.drawerBox!.bottom).toBeCloseTo(geometry!.clientHeight, 0);
-      if (!scrollRefreshChecked) {
-        scrollRefreshChecked = true;
-        const drawerBody = drawer.locator(".modal-body");
-        const scrollBeforeRefresh = await drawerBody.evaluate((element) => {
-          element.scrollTop = element.scrollHeight;
-          return element.scrollTop;
-        });
-        expect(scrollBeforeRefresh).toBeGreaterThan(0);
-        const refreshedBoard = roomStatusResponse(page);
-        await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
-        await refreshedBoard;
-        await expect(context).toBeVisible();
-        expect(await drawerBody.evaluate((element) => element.scrollTop)).toBe(scrollBeforeRefresh);
-      }
-      await page.keyboard.press("Escape");
-      await expect(drawer).toBeVisible();
-      await drawer.getByRole("button", { name: "关闭", exact: true }).click();
-      await expect(drawer).toBeHidden();
-      await expect(trigger).toBeFocused();
-    } else {
-      await closeOrderContext(context);
+    expect(geometry!.drawerBox).not.toBeNull();
+    expect(geometry!.drawerBox!.top).toBeCloseTo(0, 0);
+    expect(geometry!.drawerBox!.right).toBeCloseTo(geometry!.clientWidth, 0);
+    expect(geometry!.drawerBox!.bottom).toBeCloseTo(geometry!.clientHeight, 0);
+    if (!scrollRefreshChecked) {
+      scrollRefreshChecked = true;
+      const drawerBody = drawer.locator(".modal-body");
+      const scrollBeforeRefresh = await drawerBody.evaluate((element) => {
+        element.scrollTop = element.scrollHeight;
+        return element.scrollTop;
+      });
+      expect(scrollBeforeRefresh).toBeGreaterThan(0);
+      const sync = page.waitForResponse(response =>
+        new URL(response.url()).pathname.endsWith("/room-status/sync") && response.ok());
+      await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+      await sync;
+      await expect(context).toBeVisible();
+      expect(await drawerBody.evaluate((element) => element.scrollTop)).toBe(scrollBeforeRefresh);
     }
+    const close = drawer.locator(".modal-footer").getByRole("button", { name: "关闭", exact: true });
+    if (viewport === viewports[0]) await close.press("Escape");
+    else await close.click();
+    await expect(drawer).toBeHidden();
+    await expect(trigger).toBeFocused();
   }
 
   const expandButton = roomRow(page, fixture.splitBed.roomId).getByRole("button", { name: /^展开.*床位$/ });
@@ -765,8 +799,10 @@ test("desktop drawer geometry, explicit-close focus, and full-order return prese
   await expect(roomRow(page, fixture.splitBed.bedAId)).toBeVisible();
   await expect(roomRow(page, fixture.splitBed.roomId).getByRole("button", { name: /^收起.*床位$/ })).toBeVisible();
   await expect(bedCell).toHaveClass(/is-stay-selected/);
+  const restored = orderContext(page, fixture.splitBed.bedAOrderId);
+  await expect(restored).toBeVisible();
+  await closeOrderContext(restored);
   await expect(bedCell).toBeFocused();
-  await expect(orderContext(page, fixture.splitBed.bedAOrderId)).toBeVisible();
 });
 
 test("desktop order drawer keeps wheel scrolling inside the drawer at its middle and bottom", async ({ page }, testInfo) => {

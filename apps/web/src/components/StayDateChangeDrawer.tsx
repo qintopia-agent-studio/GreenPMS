@@ -496,7 +496,7 @@ export function StayDateChangeDrawer({
         <p>旧金额不会自动继承。请按本次渠道合同重新填写，系统将在核对时与政策基础金额比较。</p>
         <div className="form-grid">
           <label>本单渠道应结金额（元）<input data-copilot="draft" type="number" min="0" max={maxWholeYuan} step="0.01" inputMode="decimal" value={draft.targetContractYuan} onChange={(event) => update({ targetContractYuan: event.target.value })} required data-testid="stay-date-channel-amount" /></label>
-          <label>渠道价格差异说明<textarea data-copilot="draft" ref={channelReasonRef} value={draft.channelPriceDifferenceReason} onChange={(event) => update({ channelPriceDifferenceReason: event.target.value })} maxLength={1000} rows={2} aria-invalid={missingChannelReason || undefined} aria-describedby={missingChannelReason ? "channel-difference-hint channel-difference-error" : "channel-difference-hint"} data-testid="stay-date-channel-reason" /></label>
+          <label>渠道价格差异说明<textarea data-copilot="draft" ref={channelReasonRef} value={draft.channelPriceDifferenceReason} onChange={(event) => update({ channelPriceDifferenceReason: event.target.value })} maxLength={1000} rows={2} aria-required={missingChannelReason} aria-invalid={missingChannelReason || undefined} aria-describedby={missingChannelReason ? "channel-difference-hint channel-difference-error" : "channel-difference-hint"} data-testid="stay-date-channel-reason" /></label>
           {missingChannelReason ? <small id="channel-difference-error" className="stay-date-channel-error">本次金额差异超过 15%，请补填渠道价格差异说明。</small> : null}
           <small id="channel-difference-hint">与政策基础金额差异超过 15% 时必须填写；核对页会显示比较结果。</small>
         </div>
@@ -516,7 +516,7 @@ export function StayDateChangeDrawer({
         <h3 id="stay-date-price-result-heading">金额核对</h3>
         <InlineError error={!dateConstraintError && actionState?.enabled ? previewDraft.error : undefined} title="请检查填写内容" />
         {pricePreview.status === "EMPTY" && !previewDraft.error ? <p data-testid="stay-date-price-empty">填写有效的新日期和所需金额后，系统会在这里显示调整结果。</p> : null}
-        {pricePreview.status === "LOADING" || staleReadyPreview ? <div className="stay-date-price-loading" role="status" data-testid="stay-date-price-loading"><LoaderCircle className="spin" aria-hidden="true" size={17} /><span>正在计算调整后订单金额</span></div> : null}
+        {pricePreview.status === "LOADING" || staleReadyPreview ? <div className="stay-date-price-loading" role="status" aria-busy="true" data-testid="stay-date-price-loading"><LoaderCircle className="spin" aria-hidden="true" size={17} /><span>正在计算调整后订单金额</span></div> : null}
         {pricePreview.status === "ERROR" ? <>
           <InlineError error={pricePreview.error} title={missingChannelReason ? "缺少渠道价格差异说明" : "暂时无法核对新金额"} hideTechnicalDetails />
           {missingChannelReason ? <button data-copilot="open" type="button" className="button button-secondary" onClick={() => channelReasonRef.current?.focus()}>去填写差异说明</button> : null}

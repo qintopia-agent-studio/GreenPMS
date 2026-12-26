@@ -53,6 +53,7 @@ export interface Stage15JourneyEvidence {
     netEffectMinor: number;
     method: string;
     transactionReference: string | null;
+    refundReference: string | null;
     referencesFactId: string | null;
   }>;
   activeClaims: Array<{
@@ -234,6 +235,7 @@ export async function inspectStage15CompleteJourney(
         netEffectMinor: fact.net_effect_minor,
         method: fact.method,
         transactionReference: fact.transaction_reference,
+        refundReference: fact.refund_reference ?? null,
         referencesFactId: fact.references_fact_id
       })),
       activeClaims: activeClaims.map((claim) => ({

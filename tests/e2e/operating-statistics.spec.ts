@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { expect, test, type Page } from "@playwright/test";
-import type { MetaDto } from "../../apps/web/src/types";
+import { paidQuotePolicyId } from "./quote-policy";
 import type { CommandType, ReceiptDto, RoomCatalogView, RoomStatusBoardDto } from "@qintopia/contracts";
 
 const propertyId = "prop_qintopia_demo";
@@ -75,19 +75,9 @@ test("桌面管理员单房下拉直接保存：无需理由、可读回、房�
   expect(rooms.every(room => room.includedInOperatingStatistics)).toBe(true);
   const arrivalDate = "2034-06-10";
   const departureDate = nextDate(arrivalDate);
-  const metaResponse = await page.request.get("/api/v1/meta");
-  expect(metaResponse.ok()).toBe(true);
-  const meta = await metaResponse.json() as MetaDto;
-  const policy = meta.pricingPolicyVersions.filter(policy => policy.property_id === propertyId
-    && policy.calculation_kind === "DURATION_BAND_TOTAL" && policy.stay_type === null
-    && policy.effective_from !== null && policy.effective_from <= arrivalDate
-    && (policy.effective_until === null || arrivalDate < policy.effective_until))
-    .sort((a, b) => (b.effective_from ?? "").localeCompare(a.effective_from ?? "")
-      || Number(b.code === "MANAGED_ROOM_PRICES") - Number(a.code === "MANAGED_ROOM_PRICES") || b.version - a.version)[0];
-  expect(policy).toBeDefined();
   const quoteResponse = await page.request.post("/api/v1/quotes", { headers: headers(), data: {
     propertyId, inventoryUnitId: occupied.unitId, arrivalDate, departureDate,
-    pricingPolicyVersionId: policy!.id
+    pricingPolicyVersionId: await paidQuotePolicyId(page.request, propertyId, arrivalDate)
   } });
   expect(quoteResponse.ok(), await quoteResponse.text()).toBe(true);
   const { quote } = await quoteResponse.json();

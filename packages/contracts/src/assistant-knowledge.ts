@@ -13,13 +13,13 @@ export interface AssistantKnowledgeTopic {
   sources: readonly string[];
   content: string;
 }
-export const assistantKnowledgeRevision = "2026-12-26.3";
+export const assistantKnowledgeRevision = "2026-12-26.8";
 export const assistantKnowledgeBaseline = "1.9.1";
 
 export const assistantKnowledgeTopics: readonly AssistantKnowledgeTopic[] = [
   { id: "wechat-member-entitlements", title: "服务号", commands: ["MANAGE_WECHAT_BOOKINGS", "MANAGE_WECHAT_BINDINGS", "MANAGE_MEMBER_NOTIFICATIONS"],
-    sources: ["docs/implementation/spec-role-business-parity.md", "docs/implementation/spec-wechat-member-entitlements.md", "apps/web/src/pages/WechatBookingOperations.tsx"],
-    content: `服务号API：预订另需建单权，绑定另需建会员权。服务号「我的权益」用办卡预留手机号和短信验证码自助绑定。旧号停用找门店核实更正。换绑先解除原微信。只查本人间夜、床夜及预留、核销、返还。金额和住客资料不展示。随时可预订住宿。权益不足请联系服务号客服。待排房不占房，会员→服务号预订与交互确认排房后建单并预留权益。我的预订查结果。管理员在设置→会员通知定提前天数（默认60天和30天）和已审核模板。一次性授权对应一条。交互记录可查发送内容和未发原因，平台受理不能证明送达。`
+    sources: ["docs/implementation/spec-role-business-parity.md", "docs/implementation/spec-wechat-member-entitlements.md", "apps/web/src/pages/WechatBookingOperations.tsx", "apps/web/src/pages/WechatNotificationSettings.tsx", "apps/api/src/wechat-member-operations.ts"],
+    content: `服务号API：预订另需建单权，绑定另需建会员权。服务号「我的权益」用办卡预留手机号和短信验证码自助绑定。旧号停用找门店核实更正。换绑先解除原微信。只查本人间夜、床夜及预留、核销、返还。金额和住客资料不展示。随时可预订住宿。权益不足请联系服务号客服。待排房不占房，会员→服务号预订与交互确认排房后建单并预留权益。我的预订查结果。管理员在设置→会员通知定提前天数（默认60天和30天）和已审核模板。短信签名和模板ID须成对填写或均留空。一次性授权对应一条。交互记录可查发送内容和未发原因，平台受理不能证明送达。`
   },
   { id: "membership-catalog", title: "会员产品", commands: ["MANAGE_MEMBERSHIP_CATALOG"],
     sources: ["docs/implementation/spec-membership-product-management.md", "apps/web/src/pages/MembershipCatalogPage.tsx"],
@@ -69,7 +69,7 @@ export const assistantKnowledgeTopics: readonly AssistantKnowledgeTopic[] = [
   {
     id: "booking", title: "预订与报价", commands: ["CREATE_ORDER"],
     sources: ["docs/implementation/spec-reversed-allocation-reconciliation.md", "docs/implementation/spec-historical-payment-reconciliation.md", "docs/implementation/direct-stay-amount-precision.md", "docs/implementation/channel-amount-precision.md", "apps/web/src/pages/InventoryPage.tsx", "apps/web/src/ui.tsx", "待开发项/QinTopia-PMS-在住升级会员与历史补录-实施规格.md"],
-    content: `从房态空闲位置或页面新建入口开始，核对房间/床位、入住与离店日期、住宿人及住宿类型。普通住宿的手工本单金额支持最多两位小数，包括企微直订及住宿补录，例如387.50元；本单金额与实际收款是两个字段，都需按真实金额填写，不要取整或改渠道绕过。政策基础价仍按原规则计算，人工调价原因仍必填；会员卡价格及免费零价规则保持不变。普通住宿按表单选择渠道并填写所需渠道订单号；渠道是订单来源，不等于收款方式。游牧岛、携程、美团的“本单渠道应结金额”按平台应结给物业的金额填写，支持最多两位小数，例如277.20元；新建、改期、续住、缩短、换房和金额更正均保留角分，不要自行取整。金额更正需填写原因；已退房的外部渠道订单可追加应结金额更正，不改变退房、库存或历史收退款。已取消、未到及撤销入住订单仍不能用金额更正恢复应结金额；不能把更正金额或取消订单当作平台已退款的证明。会员住宿通过选择会员计算覆盖，不把它伪装成渠道订单。
+    content: `房态空格或新建入口核对房间/床位、住期、住宿人和类型。手填本单金额最多两位小数，包括企微直订及住宿补录，例如387.50元；本单金额与实际收款是两个字段，都需按真实金额填写，不要取整或改渠道绕过。政策基础价仍按原规则计算，人工调价原因仍必填；会员卡价格及免费零价规则保持不变。普通住宿选订单来源渠道，按需填渠道订单号。渠道不等于收款方式。游牧岛、携程、美团的“本单渠道应结金额”填平台应结给物业的金额，最多两位小数，如277.20元。新建、改期、续住、缩短、换房和更正均保留角分。金额更正需填写原因；已退房的外部渠道订单可追加应结金额更正，不改变退房、库存或历史收退款。取消、未到及撤销入住后不能用更正恢复应结。更正或取消不证明平台已退款。会员住宿选会员算覆盖，勿伪装渠道单。
 报价后核对金额、住宿范围和规则，再提交预订；报价、预订、办理入住是不同步骤。价格以当前表单和服务端报价为准，不能由助手凭记忆计算或承诺。
 普通非会员 WECOM 新建及更正金额必须大于0；正式免费住宿、会员权益覆盖的合法零现金除外，有会员档案不等于使用权益。免费住宿按正式免费住宿入口填写依据，不伪造一笔现金或企微收款；渠道差额按页面说明处理，不用改订单金额或重复记收款来消除未知差额。`
   },
@@ -119,9 +119,9 @@ export const assistantKnowledgeTopics: readonly AssistantKnowledgeTopic[] = [
   },
   {
     id: "payment-allocation", title: "房费分配", commands: ["RECORD_COLLECTION", "RELEASE_REVERSED_LODGING_ALLOCATION", "RECONCILE_ORIGINAL_BILL"],
-    sources: ["docs/implementation/spec-role-business-parity.md", "docs/operations/lodging-payment-release-and-match.md", "docs/implementation/spec-reversed-allocation-reconciliation.md", "docs/implementation/spec-historical-payment-reconciliation.md", "docs/implementation/spec-payment-allocation-retained-funds.md", "apps/web/src/components/OrderFundsFormDialog.tsx", "apps/web/src/components/ExternalPaymentPicker.tsx"],
+    sources: ["docs/implementation/spec-role-business-parity.md", "docs/operations/lodging-payment-release-and-match.md", "docs/implementation/spec-reversed-allocation-reconciliation.md", "docs/implementation/spec-historical-payment-reconciliation.md", "docs/implementation/spec-payment-allocation-retained-funds.md", "apps/web/src/components/OrderFundsFormDialog.tsx", "apps/web/src/components/ExternalPaymentPicker.tsx", "apps/web/src/components/UnreleasedReversalReview.tsx"],
     content: `同店企微直订启用来源、分配后逐单预览确认。会员收款整笔独占。
-本物业可写管理员须有收款和冲销权限，可单人纠正本人历史误录。原单“核对已冲销的企微收款占用”→查看释放影响→“确认只释放本笔”。申请编号关联登记、冲销回执，资金尚未释放。逐笔授权退回原流水，回执记经办账号。重试或冲销时已释放均返原回执。
+本物业可写管理员须有收款和冲销权限，可单人纠正本人历史误录。原单“核对已冲销的企微收款占用”→查看释放影响→本人申请或确认只释放本笔。申请编号关联登记、冲销回执，资金尚未释放。逐笔授权退回原流水，回执记经办账号。重试或冲销时已释放均返原回执。
 目标单“收款”选同一流水。刷新核对欠款、可分配余额，给释放和收款回执。管理员Token另授释放权，凭流水号、金额、目标订单号可逐笔释放并匹配。整笔核销需收款权，Token另授核销权。管理员可办理或指派，普通员工仅限被指派的独立复核人。整笔核销回原单须核对全部旧登记及等额冲销，再查回执及欠款，勿重复收款。
 按真实合同金额及份额分配，串单勿调零或改免费/权益。历史归属及已退房零价错误交管理员核对，助手不承诺已修复。同流水A单400、B单600元，多单同理。现金、银行凭据登记，核实同名。`
   },
@@ -133,9 +133,9 @@ export const assistantKnowledgeTopics: readonly AssistantKnowledgeTopic[] = [
   },
   {
     id: "refunds", title: "退款登记", commands: ["RECORD_REFUND"],
-    sources: ["docs/implementation/channel-refund-readback.md", "docs/implementation/october-sales-recognition.md", "apps/web/src/components/ChannelRefundForm.tsx", "docs/implementation/spec-payment-allocation-retained-funds.md", "apps/web/src/components/OrderFundsFormDialog.tsx"],
+    sources: ["docs/implementation/channel-refund-readback.md", "docs/implementation/october-sales-recognition.md", "apps/web/src/components/ChannelRefundForm.tsx", "docs/implementation/spec-payment-allocation-retained-funds.md", "apps/web/src/components/OrderFundsFormDialog.tsx", "apps/web/src/pages/OrderDetailPage.tsx"],
     content: `渠道使用原订单的退款入口，填写真实平台退款单号、本次应结减少金额、退款业务日期和说明；日期默认门店今天，已封账月份不能重复补登记。即使订单取消后合同为0，原成交有可退余额仍可登记退款；不发起平台退款，不改变住宿或库存。误录可撤销并填原因，有后续金额变化先核对；保留原成交、退款和计价历史。部分退款、全额退款及撤销均可追溯；退款形成零应结不等于允许普通企微新建或改价填0，也不证明平台实际到账。
-直订在原订单记录退款，选择本单可退原收款份额及实际成功退款流水，核对方式、金额、原因后确认。企微须关联正确原交易与独立退款号；先外部实际退款，再登记PMS。分配启用后可按各单份额登记合并退款，不能超过退款流水剩余额度或原款可退额。退款不恢复原收款可分配余额。例如原款1000分A400+B600，B取消实际退600并登记，A仍400，现金净额400元，不能再拿600元给C。未归属成功退款冻结来源普通新增使用与释放，不能冲销绕过；已留存部分走留存退款入口。`
+订单详情登记收退款遇临时读取失败，保留草稿，等恢复再核对，勿重复登记。直订在原订单记录退款，选择本单可退原收款份额及实际成功退款流水，核对方式、金额、原因后确认。企微须关联正确原交易与独立退款号；先外部实际退款，再登记PMS。分配启用后可按各单份额登记合并退款，不能超过退款流水剩余额度或原款可退额。退款不恢复原收款可分配余额。例如原款1000分A400+B600，B取消实际退600并登记，A仍400，现金净额400元，不能再拿600元给C。未归属成功退款冻结来源普通新增使用与释放，不能冲销绕过；已留存部分走留存退款入口。`
   },
   {
     id: "retained-create", title: "登记留存", commands: ["RETAIN_ORDER_FUNDS"],
@@ -199,10 +199,10 @@ C以后取消，不会自动恢复B已用的400元；应在C按符合条件的�
   },
   {
     id: "historical-corrections", title: "补录与纠错", commands: ["CORRECT_ORDER_OCCUPANT", "CORRECT_HISTORICAL_STAY_ARRANGEMENTS", "CORRECT_MEMBERSHIP_EFFECTIVE_DATE", "BACKFILL_HISTORICAL_MEMBERSHIP", "VOID_ERRONEOUS_MEMBERSHIP_AND_RECONVERT_STAY"],
-    sources: ["docs/implementation/spec-step-2b-membership-orders.md", "docs/implementation/spec-private-bath-shared-membership.md", "待开发项/QinTopia-PMS-在住升级会员与历史补录-实施规格.md", "待开发项/QinTopia-PMS-运营主管受控纠错与房态异常修复-实施规格.md", "apps/web/src/pages/MembersPage.tsx", "apps/web/src/pages/OrdersPage.tsx"],
-    content: `补录用于补进真实漏记业务，不是改写已有订单。已完成住宿与当前在住住宿按房态页提供的“补录住宿”入口办理，录入真实历史日期并核对价格、权益及资金依据。已完成补录不再补办入住/退房、不算当前在住；跨今天的在住补录直接形成实际在住记录。已有订单漏记收款在原订单补记，不重复建单。确实漏记退房的逾期在住订单按页面补记退房；错误预订的完成住宿需填写真实依据、核对完整履约与权益影响，不能对所有历史订单普遍补办入住/退房。
-更正住客、历史住宿安排、会员生效日期、补录会员或误办会员转回住宿，用有权限的“修改会员记录”或订单更正入口，填原因、核对影响后确认。无入口不能用新建代替纠错。
-本版保留审计和关联关系，不指导SQL改数、删除原始事实或绕过库存/权益检查；未来计划或关闭的入口不当成当前功能。`
+    sources: ["docs/implementation/spec-step-2b-membership-orders.md", "docs/implementation/spec-private-bath-shared-membership.md", "待开发项/QinTopia-PMS-在住升级会员与历史补录-实施规格.md", "待开发项/QinTopia-PMS-运营主管受控纠错与房态异常修复-实施规格.md", "apps/web/src/pages/MembersPage.tsx", "apps/web/src/pages/OrdersPage.tsx", "apps/web/src/components/OrderOccupantCorrectionDialog.tsx"],
+    content: `补录用于补进真实漏记业务，不是改写已有订单。房态→补录住宿，录入真实历史日期并核对价格、权益、资金依据。已完成补录无需再办入住/退房，不计当前在住。跨今天的在住补录直接记为在住。漏记收款在原单补记，勿重复建单。逾期在住确已退房可按页面补记。错误预订的完成住宿需填写真实依据、核对完整履约与权益影响，不能对所有历史订单普遍补办入住/退房。
+更正住客、历史住宿安排、会员生效日、补录会员或误办会员转回住宿，按权限从“修改会员记录”或订单更正，填原因、核对后确认。勿新建代替纠错。住宿人资料已变，旧草稿不能提交，重新打开表单核对最新资料。
+保留审计和关联，禁止指导SQL改数、删原始事实或绕过库存/权益检查。规划中或已关闭的入口不可用。`
   },
   {
     id: "maintenance", title: "维修与尚未启用的功能", commands: ["LOCK_MAINTENANCE", "RELEASE_MAINTENANCE", "COMPLETE_CLEANING"],
@@ -222,12 +222,12 @@ C以后取消，不会自动恢复B已用的400元；应在C按符合条件的�
     accountActions: ["CREATE_STAFF", "RESET_PASSWORD", "CHANGE_PASSWORD", "DISABLE_STAFF", "ENABLE_STAFF", "REVOKE_SESSIONS", "DELETE_STAFF"],
     sources: ["docs/implementation/spec-role-business-parity.md", "apps/web/src/pages/AccountsPage.tsx", "apps/web/src/pages/TokensPage.tsx", "packages/domain/src/command-permissions.ts", "待开发项/QinTopia-PMS-第9步-9.6-账号管理与误建会员删除-实施规格.md", "docs/operations/agent-command-protocol.md"],
     content: `账号密码及密钥管理仅网页登录，旧Token也不能管理密钥。设置→账号管理：管理员可建普通员工、重设密码、停用/启用、撤销会话；不能新增/管理其他管理员或自定角色权限。启停、撤销会话、删除在行内“更多”。员工凭当前密码改密。停用使会话/Token失效；启用不恢复旧凭证，重设密码不启用。仅此页新建未用空账号可删，其他保留历史。失效重登，权限不足找管理员，不共享账号。
-设置→智能体与外部访问签发密钥（Token）、设范围/有效期、轮换/撤销；权限与轮换详情可展开，复制失败手动保存；不能因新增功能自动给旧Token增加能力。同角色网页和API共用业务规则。能在网页办不代表Token已获授权。岸岸按普通员工权限办理。服务号和整笔核销逐项授权；房型价格、会员产品、会员通知、误建会员删除和已有卡补转限管理员逐项授权。各外部智能体共用API，依Token身份/门店/命令权限办理；风险确认可通过对话，原指令覆盖必要事实不重复问，不代人同意。PREVIEW:*成功回执不代表业务完成；正式执行并回读一致才报完成，未知用原提交身份恢复。Token非登录密码；勿发Token/模型密钥给助手。内置助手通过可见菜单定位设置，不代改权限、不提交业务。`
+设置→智能体与外部访问签发密钥（Token）、设范围/有效期、轮换/撤销；权限与轮换详情可展开，复制失败手动保存；不能因新增功能自动给旧Token增加能力。同角色网页和API共用业务规则。能在网页办不代表Token已获授权。外部岸岸按普通员工权限办理。服务号和整笔核销逐项授权；房型价格、会员产品、会员通知、误建会员删除和已有卡补转限管理员逐项授权。各外部智能体共用API，依Token身份/门店/命令权限办理；风险确认可通过对话，原指令覆盖必要事实不重复问，不代人同意。PREVIEW:*成功回执不代表业务完成；正式执行并回读一致才报完成，未知用原提交身份恢复。Token非登录密码；勿发Token/模型密钥给助手。内置助手通过可见菜单定位设置，不代改权限、不提交业务。`
   },
   {
     id: "assistant-help", title: "AI助手设置", commands: [],
-    sources: ["docs/implementation/pms-copilot.md", "docs/implementation/pms-copilot-coverage.md", "apps/web/src/assistant/page-controls.ts", "apps/web/src/assistant/calendar.ts", "docs/operations/ai-assistant.md", "docs/operations/ai-question-records.md", "apps/api/src/assistant.ts", "apps/web/src/assistant/AssistantSettingsPage.tsx"],
-    content: `PMS Copilot 粘贴/拖入/选图/拍照发单张原图给模型，JPEG/PNG/WebP≤8MB，有缩略图。管理员测试识图。“帮我操作”按当前登录账号权限选房态日期、预填新建住宿/续住/换房，协助会员、工作台、经营概览和设置。重名请手选。按需进入核对，预览未生效。即时保存/声明/密码密钥/正式提交由本人完成。顶部“停止帮我操作”或手改接管，可“继续帮我”，员工核对提交。留存明细/退款流水/会员权益须查页面。
+    sources: ["docs/implementation/pms-copilot.md", "docs/implementation/pms-copilot-coverage.md", "apps/web/src/assistant/AssistantTrigger.tsx", "apps/web/src/assistant/Assistant.tsx", "apps/web/src/assistant/copilot.tsx", "apps/web/src/assistant/page-controls.ts", "apps/web/src/assistant/calendar.ts", "docs/operations/ai-assistant.md", "docs/operations/ai-question-records.md", "apps/api/src/assistant.ts", "apps/web/src/assistant/AssistantSettingsPage.tsx"],
+    content: `电脑侧边/手机顶栏/表单点岸岸头像打开PMS Copilot。粘贴/拖入/选图/拍照发单张原图给模型，JPEG/PNG/WebP≤8MB，含缩略图。管理员测试识图。“帮我操作”按当前登录账号权限选房态日期、预填新建住宿/续住/换房，支持会员、工作台、经营概览和设置。重名请手选。按需进入核对，预览未生效。即时保存/声明/密码密钥/正式提交由本人完成。顶部“停止帮我操作”或手改接管。中断看对话原因及入口限制，点缺项定位，补齐点“继续帮我”，员工核对提交。权限不足联系管理员。留存明细/退款流水/会员权益查页面。
 归属门店管理员在设置→AI助手设主用/备用两张卡，测试后保存启用，改连接须重测，可能计费。全局启停立即生效，供应商勾选须保存；刷新先确认放弃草稿/测试结果，运行详情可展开。仅已启用的完整连接可用。“设为主用”互换，保留双方启用状态，无需重填Key，保留对话与上下文，当前回答继续，后续问题按新顺序。保存连接配置仍使旧对话失效。
 首响等待60秒，连续60秒无有效进展才超时；文字、思考、工具增量均可续期，保活心跳不算，持续响应无总时限。停止即取消；停止、断线、退出或权限失效不触发备用。
 短暂故障每问最多重试当前供应商一次，复用已完成查询；主仍失败时最多自动切备用一次，从原问题与历史上下文重答，清除失败草稿与暂存入口，不拼接主的中间回答。切备用后失败不循环；累计4次模型/6次工具预算不重置。普通界面仅思考/查询/回答，最终失败才报错，可用时提供“用备用重新回答”。鉴权/额度故障可直接备用；参数/内容过滤、安全、权限、保存配置、取消不重试。

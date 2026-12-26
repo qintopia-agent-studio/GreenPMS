@@ -1,3 +1,4 @@
+import { enabledUi, runGuide } from "./assistant-guide";
 import { expect, test, type Locator, type Page, type TestInfo } from "@playwright/test";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
@@ -325,6 +326,7 @@ test("4.3 collection states show a refund reference only when net collection exc
 test("4.3 CTRIP shortening requires a new channel amount and enforces the 15 percent explanation gate", async ({ page }, testInfo) => {
   test.skip(!isDesktop(testInfo), "desktop Stage 10 external-channel pricing");
   const stay = fixture.externalChannel;
+  await enabledUi(page);
   await login(page);
   await openOrder(page, stay);
   await page.getByRole("button", { name: "调整退房日期", exact: true }).click();
@@ -346,6 +348,12 @@ test("4.3 CTRIP shortening requires a new channel amount and enforces the 15 per
   await expect(blocked).toContainText("差异超过 15%，请填写“渠道价格差异说明”后继续核对");
   await expect(blocked).not.toContainText("请返回修改后重新核对");
   await expect(form.getByTestId("stay-date-channel-reason")).toHaveAttribute("aria-invalid", "true");
+  await runGuide(page, "检查缩短住宿还缺什么", () => ({ steps: [], note: "请核对" }));
+  const notice = page.locator(".assistant-messages .copilot-notice.copilot-progress");
+  await expect(notice).toContainText("差异超过 15%", { timeout: 9000 });
+  await notice.getByRole("button", { name: /填写.*渠道价格差异说明/ }).click();
+  await expect(form.getByTestId("stay-date-channel-reason")).toBeFocused();
+  await page.getByRole("button", { name: "关闭 AI 助手" }).click();
   await form.getByRole("button", { name: "去填写差异说明", exact: true }).click();
   await expect(form.getByTestId("stay-date-channel-reason")).toBeFocused();
   await page.screenshot({ path: testInfo.outputPath("channel-reason-required.png") });

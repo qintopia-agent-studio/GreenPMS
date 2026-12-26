@@ -3,10 +3,11 @@ import { calendarCells } from "./calendar";
 // Only page owners opt in. Business confirmation and immediate mutations stay point-only.
 export type Operation = "range" | "click" | "fill" | "point" | "hover";
 export interface Step { id: number; op: Operation; value?: string }
-export interface Batch { steps: Step[]; note?: string; next?: true }
+export interface Batch { steps: Step[]; note?: string; next?: true; pause?: true }
 export interface ScreenOffset { control: Control; option: number }
 interface OfferedAction {
   op: Operation;
+  label?: string;
   clearable?: boolean;
   optionWindow?: { start: number; end: number };
 }
@@ -24,18 +25,23 @@ export function parseBatch(raw: string, controls: readonly OfferedAction[]): Bat
   try { data = JSON.parse(raw.trim().replace(/^```(?:json)?\s*|\s*```$/g, "")); }
   catch { throw invalid; }
   if (!data || !Array.isArray(data.steps) || data.steps.length > 8 ||
+      (data.pause !== undefined && (data.pause !== true || typeof data.note !== "string" || !data.note.trim())) ||
       (data.next !== undefined && (data.next !== true || data.steps.length || data.note !== undefined)) ||
       (data.note !== undefined && (typeof data.note !== "string" || data.note.length > 200))) throw invalid;
   const seen = new Set<number>();
   for (const step of data.steps) {
     if (!step || !Number.isInteger(step.id) || seen.has(step.id)) throw invalid;
     const offered = controls[step.id];
+    if (offered?.op === "point" && offered.label && (step.op === "click" || step.op === "fill")) {
+      throw new Error("「" + offered.label + "」需要你亲自操作，请在页面核对后处理。");
+    }
     if (!offered || !["point", "hover", offered.op].includes(step.op) ||
       (step.op === "fill" && !validFill(offered, step.value)) ||
       (step.op === "range" && (typeof step.value !== "string" || !/^\d{4}-\d{2}-\d{2}\/\d{4}-\d{2}-\d{2}$/.test(step.value))) ||
       (["click", "range", "point"].includes(step.op) && step !== data.steps.at(-1))) throw invalid;
     seen.add(step.id);
   }
+  if (data.pause && ["range", "click"].includes(data.steps.at(-1)?.op)) throw invalid;
   return data;
 }
 
@@ -56,10 +62,13 @@ function valueOf(el: HTMLElement) {
   return JSON.stringify([el.dataset.memberId, el.dataset.orderAction, el.getAttribute("aria-selected"),
     el.getAttribute("aria-pressed"), el.getAttribute("aria-expanded")]);
 }
-function visible(el: HTMLElement) {
+function displayed(el: HTMLElement) {
   return el.isConnected && el.getClientRects().length > 0 && el.getBoundingClientRect().width > 0
-    && !el.matches(":disabled") && !el.closest("[inert],[hidden],[aria-hidden=true],[aria-disabled=true],.assistant-portal,.assistant-trigger")
+    && !el.closest("[inert],[hidden],[aria-hidden=true],[aria-disabled=true],.assistant-portal,.assistant-trigger")
     && getComputedStyle(el).visibility === "visible";
+}
+function visible(el: HTMLElement) {
+  return !el.matches(":disabled") && displayed(el);
 }
 export function activeLayer() {
   return [...document.querySelectorAll<HTMLDialogElement>("dialog:modal")].at(-1)
@@ -89,6 +98,7 @@ function internal(el: HTMLElement) {
     && el.origin === location.origin && /^\/(?:orders(?:\/[^/]+)?|members(?:\/bookings)?|today|dashboard|settings(?:\/(?:rooms|memberships|accounts|tokens|ai|member-notifications))?)?$/.test(el.pathname);
 }
 function operation(el: HTMLElement, label: string): Operation {
+  if (el.hasAttribute("data-copilot-human")) return "point";
   if (el.dataset.copilot === "range" && el.matches(".room-status-day-track")) return "range";
   if (internal(el) || el.tagName === "SUMMARY") return "click";
   if (el instanceof HTMLButtonElement) {
@@ -126,6 +136,154 @@ function groupOf(el: HTMLElement) {
 function optionsOf(el: HTMLElement) {
   return el instanceof HTMLSelectElement
     ? [...el.options].filter(o => o.value && !o.matches(":disabled")).map(o => ({ label: clean(o.text), value: o.value })) : [];
+}
+
+interface FieldIssue { el: HTMLElement; label: string; action: string; detail?: string }
+export interface Blocker {
+  scope: HTMLElement;
+  reason: string;
+  fields?: FieldIssue[];
+  handoff?: boolean;
+}
+
+function requiredField(el: Field) {
+  return el.required || el.getAttribute("aria-required") === "true";
+}
+
+function fieldIssue(el: HTMLElement): FieldIssue | undefined {
+  if (!visible(el) || el.matches("[readonly],[type=hidden]")) return;
+  const choice = el.dataset.copilotMissing;
+  if (choice) return { el, label: clean(choice), action: el instanceof HTMLButtonElement && caption(el) === choice ? "点击" : "选择" };
+  const native = field(el);
+  const required = native && requiredField(el);
+  const missing = native && (el.validity.valueMissing || required && (checkedField(el)
+    ? el.type !== "radio" && !el.checked : !el.value.trim()));
+  if (!missing && !(native && el.willValidate && !el.validity.valid) && !el.matches('[aria-invalid="true"]')) return;
+  const label = caption(el) || "必填项";
+  const group = clean(groupOf(el));
+  const manual = operation(el, label) === "point";
+  if (missing && el instanceof HTMLSelectElement && !optionsOf(el).length) {
+    return { el, label, action: "检查", detail: "「" + label + "」暂无可选项，请先核对筛选条件或上一步的选择。" };
+  }
+  const errorId = el.getAttribute("aria-errormessage");
+  const error = errorId && el.matches('[aria-invalid="true"]') ? document.getElementById(errorId) : null;
+  const action = !missing ? "检查" : checkedField(el) && manual ? "请本人勾选"
+    : el instanceof HTMLSelectElement || checkedField(el) ? "选择" : manual ? "请你填写" : "填写";
+  return { el, label: group && group !== label ? group + " · " + label : label, action,
+    ...(error && visible(error) ? { detail: clean(error.innerText) } : {}) };
+}
+
+// Local feedback only. Never read unrelated forms, submit to discover an error,
+// or send field values, validation text or recovery details to the planner.
+function operationScope(target?: HTMLElement) {
+  const layer = activeLayer();
+  const quote = document.querySelector<HTMLElement>("#main-content .quote-workbench");
+  // An inline editor can replace its opener. Only use an explicitly active,
+  // unique editor when the previous control no longer identifies the section.
+  const active = [...document.querySelectorAll<HTMLElement>('#main-content [data-copilot-scope="active"]')].filter(visible);
+  const controls = target?.isConnected && target.getAttribute("aria-controls");
+  const linked = controls && document.getElementById(controls);
+  const section = linked && linked.matches("#main-content [data-copilot-scope]") && visible(linked)
+    ? linked : target?.isConnected ? target.closest<HTMLElement>("[data-copilot-scope]") : active.length === 1 ? active[0] : undefined;
+  const context = layer ?? (quote && visible(quote) ? quote : section);
+  const form = target?.isConnected && (!context || context.contains(target))
+    ? (target instanceof HTMLButtonElement ? target.form : target.closest("form")) : null;
+  return { context, form, scope: form ?? context };
+}
+
+// A named, disabled entry can explain why we never reached a form. This is
+// local advice only. Never offer it to the planner or infer a target row.
+export function unavailableActionHint(target: HTMLElement | undefined, request: string) {
+  const area = operationScope(target).scope ?? document.querySelector<HTMLElement>("#main-content");
+  if (!area || !request) return;
+  const matches = [...area.querySelectorAll<HTMLButtonElement>('button[data-copilot="open"]')].filter(button => {
+    const name = button.innerText.trim();
+    return name && request.includes(name) && displayed(button);
+  });
+  const [button] = matches;
+  if (matches.length !== 1 || !button?.matches(":disabled")) return;
+  const name = clean(button.innerText);
+  const id = button.getAttribute("aria-describedby");
+  const description = id && document.getElementById(id);
+  const detail = description && area.contains(description) && visible(description) ? description.innerText : button.title;
+  const reason = clean(detail);
+  if (reason && reason !== name) return "当前「" + name + "」不可用。" + reason;
+}
+
+// A ready review action is a possible next step, never a blocker or authority
+// to click it. Only name an unambiguous action in the current editor.
+export function pageNextStep(target?: HTMLElement) {
+  const { context, form, scope } = operationScope(target);
+  if (!scope) {
+    const hint = [...document.querySelectorAll<HTMLElement>("#main-content [data-copilot-advice]")].find(visible);
+    return hint && clean(hint.innerText);
+  }
+  const ready = [...(context ?? scope).querySelectorAll<HTMLButtonElement>('button[data-copilot="review"]')]
+    .filter(el => visible(el) && (!form || el.form === form) && operation(el, caption(el)) === "click");
+  if (ready.length === 1) return "请检查草稿，需要继续时点「" + caption(ready[0]!) + "」。";
+}
+
+export function pageBlocker(target?: HTMLElement): Blocker | undefined {
+  const { context, form, scope } = operationScope(target);
+  const area = context ?? scope ?? document.querySelector<HTMLElement>("#main-content");
+  const recovery = area && [...area.querySelectorAll<HTMLElement>(".recovery-bar")].find(visible);
+  if (recovery) return { scope: recovery, reason: "上一笔操作的结果尚未核清。请先在页面查询原结果，避免重复办理。" };
+  // Page owners identify business rules which have no native form validity
+  // (e.g. a failed prerequisite read). Never simulate a submit to find them.
+  const reasonIn = (owner: HTMLElement, selector: string) => {
+    const node = [...owner.querySelectorAll<HTMLElement>(selector)].find(visible);
+    return node && clean(node.querySelector("p")?.innerText || node.innerText);
+  };
+  if (!scope) {
+    if (!area) return;
+    // Only a whole-page restriction can block here. An unavailable action in
+    // another row, optional panel or background form does not block this task.
+    const restriction = [...area.querySelectorAll<HTMLElement>("[data-copilot-restriction]")].find(visible);
+    if (restriction) return { scope: area, reason: clean(restriction.innerText) };
+    const error = reasonIn(area, '[role="alert"]:not(form *, dialog *)');
+    if (error) return { scope: area, reason: error };
+    return;
+  }
+  const prerequisite = reasonIn(scope, "[data-copilot-blocker]");
+  if (prerequisite) return { scope, reason: prerequisite };
+  const fields: FieldIssue[] = [];
+  const radios = new Set<string>();
+  for (const el of scope.querySelectorAll<HTMLElement>("input,textarea,select,[aria-invalid=true],[data-copilot-missing]")) {
+    const issue = fieldIssue(el);
+    if (!issue) continue;
+    if (el instanceof HTMLInputElement && el.type === "radio" && el.name) {
+      if (radios.has(el.name)) continue;
+      radios.add(el.name);
+    }
+    fields.push(issue);
+  }
+  const message = reasonIn(context ?? scope, '[role="alert"]');
+  if (fields.length) {
+    const title = clean(context?.querySelector<HTMLElement>(".modal-header h2, .quote-workbench .eyebrow")?.innerText ?? "");
+    const reason = title + "还有 " + fields.length + " 项待核对。";
+    // A generic submit hint can mention fields that only apply after a choice.
+    const details = new Set(fields.map(item => item.detail).filter(Boolean));
+    if (message && fields.some(item => item.el.matches('[aria-invalid="true"]'))) details.add(message);
+    // A failed inventory/price check can coexist with unfinished fields.
+    const remote = reasonIn(context ?? scope, "[data-copilot-error]");
+    if (remote) details.add(remote);
+    return { scope, fields, reason: [reason, ...details].join(" ") };
+  }
+  if (message) return { scope, reason: message };
+  const handoffs = [...(context ?? scope).querySelectorAll<HTMLButtonElement>(
+    "button.command-confirm-button, button[data-copilot-human]"
+  )].filter(el => el.getClientRects().length && !el.closest("[hidden],[inert],.assistant-portal") && (!form || el.form === form || !el.form));
+  if (handoffs.length) {
+    const ready = handoffs.filter(visible);
+    if (!ready.length) return { scope, reason: "「" + caption(handoffs[0]!) + "」暂不可用，请核对页面条件和提示。" };
+    const action = ready.map(button => "「" + caption(button) + "」").join("、");
+    return { scope, handoff: true, reason: action + (ready.length > 1
+      ? "均需本人操作。请先核对影响，按需要选择，岸岸不会代选。"
+      : "需要你亲自操作。请先核对当前页面的内容和影响。") };
+  }
+  const disabled = [...(context ?? scope).querySelectorAll<HTMLButtonElement>('button[data-copilot="review"]:disabled')]
+    .find(el => el.getClientRects().length && (!form || el.form === form));
+  if (disabled) return { scope, reason: "页面上的「" + caption(disabled) + "」暂不可用，请检查表单提示和当前权限。" };
 }
 export function controlFor(el: HTMLElement, locked = false, layer: HTMLElement | null = activeLayer() ?? null): Control {
   const label = caption(el);
@@ -174,9 +332,9 @@ export function pageSnapshot(locked: (el: HTMLElement) => boolean, done: string[
         ? { selected: el.matches('[aria-selected="true"],[aria-pressed="true"]') } : {}),
       ...(el.hasAttribute("aria-expanded") ? { expanded: el.getAttribute("aria-expanded") === "true" } : {}),
       ...(el.tagName === "SUMMARY" ? { expanded: el.parentElement?.hasAttribute("open") } : {}),
-      ...(field(el) && c.op === "fill" ? { kind: el.type, required: el.required,
-        value: el instanceof HTMLSelectElement ? clean(el.selectedOptions[0]?.text ?? "")
-          : checkedField(el) || el.type === "date" ? c.original : c.original ? "已有内容" : "",
+      ...(field(el) && c.op === "fill" ? { kind: el.type, required: requiredField(el),
+        value: el instanceof HTMLSelectElement ? (el.value ? clean(el.selectedOptions[0]?.text ?? "") : "")
+          : checkedField(el) || el.type === "date" ? c.original : c.original.trim() ? "已有内容" : "",
         options: options.length ? options : undefined } : {}) };
     const size = JSON.stringify(desc).length + 1;
     if (size > remaining) {
