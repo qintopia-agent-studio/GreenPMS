@@ -7,6 +7,7 @@ import type { CollectionFactDto, CommandRequest, OrderViewDto } from "../types";
 import { buildOrderOccupantCorrectionRequest, correctionDraftMatchesOccupant, OrderOccupantCorrectionDialog, restoredOptionalCorrectionValue } from "../components/OrderOccupantCorrectionDialog";
 import {
   enabledOrderActionCodes,
+  emptyOrderFundsDetail,
   effectiveArrangementTitle,
   fulfillmentResultLabel,
   initialRepriceTargetYuan,
@@ -2537,4 +2538,20 @@ it("普通WECOM调价387.5及草稿不截断，会员和免费保持原精度", 
   }
   expect(initialRepriceTargetYuan(40000,38750,"WECOM",false)).toBe("400");
   expect(formalMembershipAgreedPriceMinor("387.5")).toBeUndefined();
+});
+
+describe("订单资金空状态", () => {
+  it("以可执行动作区分已退房仍能收款、只读和暂停操作", () => {
+    expect(emptyOrderFundsDetail("CHECKED_OUT", new Set(["RECORD_COLLECTION"]), false, false)).toContain("第一笔收款");
+    expect(emptyOrderFundsDetail("CHECKED_IN", new Set(), false, false)).toContain("当前不能直接登记收款");
+    expect(emptyOrderFundsDetail("CHECKED_IN", new Set(["RECORD_COLLECTION", "RECORD_REFUND"]), true, true))
+      .not.toMatch(/第一笔|一起补齐/);
+  });
+
+  it("补齐指引同时要求服务端资格及可用退款动作", () => {
+    expect(emptyOrderFundsDetail("CANCELLED", new Set(["RECORD_REFUND"]), false, false)).not.toContain("一起补齐");
+    expect(emptyOrderFundsDetail("NO_SHOW", new Set(), true, false)).not.toContain("一起补齐");
+    expect(emptyOrderFundsDetail("CHECK_IN_REVOKED", new Set(["RECORD_REFUND"]), true, false))
+      .toContain("如企微收款和退款均已发生且漏记");
+  });
 });

@@ -13,7 +13,7 @@ export interface AssistantKnowledgeTopic {
   sources: readonly string[];
   content: string;
 }
-export const assistantKnowledgeRevision = "2026-12-26.10";
+export const assistantKnowledgeRevision = "2026-12-26.11";
 export const assistantKnowledgeBaseline = "1.9.1";
 
 export const assistantKnowledgeTopics: readonly AssistantKnowledgeTopic[] = [
@@ -127,9 +127,9 @@ export const assistantKnowledgeTopics: readonly AssistantKnowledgeTopic[] = [
   },
   {
     id: "refund-reconciliation", title: "收退款补记", commands: [],
-    sources: ["docs/implementation/spec-refund-business-reconciliation.md", "apps/web/src/components/OrderFundsFormDialog.tsx", "packages/db/src/wecom-refund-reconciliation.ts"],
+    sources: ["apps/web/src/pages/OrderDetailPage.tsx", "docs/implementation/spec-refund-business-reconciliation.md", "apps/web/src/components/OrderFundsFormDialog.tsx", "packages/db/src/wecom-refund-reconciliation.ts"],
     content: `跨日期保留未处理项。收款与退款分别逐笔对平，净额相等不代表已对平；同步延迟不能解释为无异常，只读核对不自动登记或发起退款。
-收退漏记：原单退款页一起补齐真实收退款，需收款和退款两项权限及分配、流水来源启用。取消/未到/撤销入住/退房均可，不恢复订单、不改变住宿、计价或库存。优先已有可退原款补退款；另有漏记份额才补原款，按本单份额。收1000退1000保留两笔。`
+取消/未到/撤销入住勿指引直接收款。补记含退房单，需收款和退款两项权限、启用分配和来源，有入口才在原单退款页一起补齐真实收退款，不恢复订单、不改变住宿、计价或库存。优先已有可退原款补退款；另有漏记份额才补原款，按本单份额。收1000退1000保留两笔。`
   },
   {
     id: "refunds", title: "退款登记", commands: ["RECORD_REFUND"],
@@ -190,8 +190,8 @@ C以后取消，不会自动恢复B已用的400元；应在C按符合条件的�
   },
   {
     id: "membership-conversion", title: "住宿升级会员", commands: ["CONVERT_STAY_COLLECTIONS_TO_MEMBERSHIP", "REPAIR_EXISTING_MEMBERSHIP"],
-    sources: ["docs/implementation/spec-step-2b-membership-orders.md", "docs/implementation/spec-private-bath-shared-membership.md", "待开发项/QinTopia-PMS-在住升级会员与历史补录-实施规格.md", "待开发项/spec-cross-room-membership-upgrade.md", "待开发项/spec-8-6-wecom-net-transfer-after-refunds.md", "docs/implementation/spec-payment-allocation-retained-funds.md"],
-    content: `房态或订单详情→升级会员（企微普通在住/已退房）。主住人缺手机号先更正，缺档先建档，按最终预览确认。住宿首晚起算，核销全部服务日。差额选真实企微新流水，按办理营业日登记。过期重载；结果未知先查回执，勿重复办理或收款。
+    sources: ["apps/web/src/pages/OrderDetailPage.tsx", "docs/implementation/spec-step-2b-membership-orders.md", "docs/implementation/spec-private-bath-shared-membership.md", "待开发项/QinTopia-PMS-在住升级会员与历史补录-实施规格.md", "待开发项/spec-cross-room-membership-upgrade.md", "待开发项/spec-8-6-wecom-net-transfer-after-refunds.md", "docs/implementation/spec-payment-allocation-retained-funds.md"],
+    content: `房态或订单详情→升级会员（企微普通在住/已退房）。主住客缺手机号先更正，无权请管理员在本单补齐再升级，勿称已通知。有权补齐后继续核对，缺档先建档，按最终预览确认。住宿首晚起算，核销全部服务日。差额选真实企微新流水，按办理营业日登记。过期重载；结果未知先查回执，勿重复办理或收款。
 房段全部属于所选在售产品的适用房型时按普通匹配升级，无需确认临时安置。
 跨房型保留实际房间，不是要求先换房。限在住连续的整房时间线及整房会员，权益须足。超范围且发生过房型变更须确认前期临时安置并填原因，目标会员房型至少出现一段。跨房型升级后延长、换房和历史房间安排纠错被阻止，不能自动套用普通会员续住说明。
 生效未用卡，同店同人同房型已退房企微整款恰补差额，限管理员，Token另授补转权（升级、会员收退款权限）。无退款未调价、单人单段：会员订单差额处点“补办会员升级”，选原住宿核对转入、首晚起算的新期限及逐晚核销。已匹配退款限一晚，管理员通过专项接口核对补转，按原服务日核销一晚，原卡期限不变。不重复收款或开卡。
@@ -199,10 +199,10 @@ C以后取消，不会自动恢复B已用的400元；应在C按符合条件的�
   },
   {
     id: "historical-corrections", title: "补录与纠错", commands: ["CORRECT_ORDER_OCCUPANT", "CORRECT_HISTORICAL_STAY_ARRANGEMENTS", "CORRECT_MEMBERSHIP_EFFECTIVE_DATE", "BACKFILL_HISTORICAL_MEMBERSHIP", "VOID_ERRONEOUS_MEMBERSHIP_AND_RECONVERT_STAY"],
-    sources: ["docs/implementation/spec-step-2b-membership-orders.md", "docs/implementation/spec-private-bath-shared-membership.md", "待开发项/QinTopia-PMS-在住升级会员与历史补录-实施规格.md", "待开发项/QinTopia-PMS-运营主管受控纠错与房态异常修复-实施规格.md", "apps/web/src/pages/MembersPage.tsx", "apps/web/src/pages/OrdersPage.tsx", "apps/web/src/components/OrderOccupantCorrectionDialog.tsx"],
-    content: `补录用于补进真实漏记业务，不是改写已有订单。房态→补录住宿，录入真实历史日期并核对价格、权益、资金依据。已完成补录无需再办入住/退房，不计当前在住。跨今天的在住补录直接记为在住。漏记收款在原单补记，勿重复建单。逾期在住确已退房可按页面补记。错误预订的完成住宿需填写真实依据、核对完整履约与权益影响，不能对所有历史订单普遍补办入住/退房。
-更正住客、历史住宿安排、会员生效日、补录会员或误办会员转回住宿，按权限从“修改会员记录”或订单更正，填原因、核对后确认。勿新建代替纠错。住宿人资料已变，旧草稿不能提交，重新打开表单核对最新资料。
-保留审计和关联，禁止指导SQL改数、删原始事实或绕过库存/权益检查。规划中或已关闭的入口不可用。`
+    sources: ["apps/web/src/pages/OrderDetailPage.tsx", "docs/implementation/spec-step-2b-membership-orders.md", "docs/implementation/spec-private-bath-shared-membership.md", "待开发项/QinTopia-PMS-在住升级会员与历史补录-实施规格.md", "待开发项/QinTopia-PMS-运营主管受控纠错与房态异常修复-实施规格.md", "apps/web/src/pages/MembersPage.tsx", "apps/web/src/pages/OrdersPage.tsx", "apps/web/src/components/OrderOccupantCorrectionDialog.tsx"],
+    content: `补录用于补进真实漏记业务，不是改写已有订单。房态→补录住宿，录入真实历史日期，核对价格/权益/资金依据。已完成免办入住退房、不计在住，跨今天记在住。原单可收款才补记。逾期在住确已退房可补记。错误预订的完成住宿需填写真实依据、核对完整履约与权益影响，不能对所有历史订单普遍补办入住/退房。
+有权在订单“更正资料”补手机号。更正住客/历史住宿安排/会员生效日、会员补录/误办转回住宿按权限从订单或“修改会员记录”填原因核对确认，勿重建。资料变更后旧草稿不能提交，重新打开表单核对最新资料。
+保留审计关联，禁SQL改数/删事实/绕过库存或权益检查/用未开放入口。`
   },
   {
     id: "maintenance", title: "维修与尚未启用的功能", commands: ["LOCK_MAINTENANCE", "RELEASE_MAINTENANCE", "COMPLETE_CLEANING"],
